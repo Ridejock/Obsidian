@@ -9,8 +9,16 @@
 
 #include <RasterForge/Framebuffer.h>
 
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
+
+#ifndef OBSIDIAN_WADVIEW_PATH
+#error "OBSIDIAN_WADVIEW_PATH must name the viewer executable"
+#endif
 
 namespace {
 
@@ -96,6 +104,101 @@ TEST(ViewerKeepsGoingAfterMalformedResource)
     CHECK(framebuffer_.has_value());
     session_.draw(*framebuffer_);
     std::filesystem::remove(path_);
+}
+
+TEST(ViewerPaletteBrowseUpdatesLabelAndPixels)
+{
+    const auto path_ = writeSyntheticWad();
+    Obsidian::ViewerConfig config_;
+    config_.wadPath = path_;
+    config_.category = Obsidian::ViewerCategory::Palettes;
+    Obsidian::ViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(640, 400);
+    CHECK(framebuffer_.has_value());
+    session_.draw(*framebuffer_);
+    CHECK(session_.statusLine().find("PLAYPAL 0") != std::string::npos);
+    CHECK(framebuffer_->pixel(16, 28) == (RasterForge::Color{1, 0, 255, 255}));
+
+    session_.handle(Obsidian::ViewerKey::Right);
+    session_.draw(*framebuffer_);
+    CHECK(session_.statusLine().find("PLAYPAL 1") != std::string::npos);
+    CHECK(framebuffer_->pixel(16, 28) == (RasterForge::Color{2, 0, 255, 255}));
+
+    session_.handle(Obsidian::ViewerKey::Left);
+    session_.draw(*framebuffer_);
+    CHECK(session_.statusLine().find("PLAYPAL 0") != std::string::npos);
+    CHECK(framebuffer_->pixel(16, 28) == (RasterForge::Color{1, 0, 255, 255}));
+    std::filesystem::remove(path_);
+}
+
+TEST(WadviewPrintsEveryDiagnosticToTerminal)
+{
+    auto bad1_ = GfxBytes::flatLump(0);
+    auto bad2_ = GfxBytes::flatLump(0);
+    auto bad3_ = GfxBytes::flatLump(0);
+    auto bad4_ = GfxBytes::flatLump(0);
+    auto bad5_ = GfxBytes::flatLump(0);
+    bad1_.resize(8);
+    bad2_.resize(9);
+    bad3_.resize(10);
+    bad4_.resize(11);
+    bad5_.resize(12);
+    auto wad_ = WadBytes::build("PWAD", {
+                                           GfxBytes::lump("PLAYPAL", GfxBytes::paletteLump(1)),
+                                           GfxBytes::marker("F_START"),
+                                           GfxBytes::lump("BAD1", std::move(bad1_)),
+                                           GfxBytes::lump("BAD2", std::move(bad2_)),
+                                           GfxBytes::lump("BAD3", std::move(bad3_)),
+                                           GfxBytes::lump("BAD4", std::move(bad4_)),
+                                           GfxBytes::lump("BAD5", std::move(bad5_)),
+                                           GfxBytes::marker("F_END"),
+                                       });
+    const auto wadPath_ = WadBytes::uniqueTempPath("obsidian-wadview-diags");
+    const auto errPath_ = WadBytes::uniqueTempPath("obsidian-wadview-diags-err");
+    const auto outPath_ = WadBytes::uniqueTempPath("obsidian-wadview-diags-out");
+    CHECK(WadBytes::writeFile(wadPath_, wad_));
+
+    std::string command_ = "\"";
+    command_ += OBSIDIAN_WADVIEW_PATH;
+    command_ += "\" --headless --output \"";
+    command_ += WadBytes::uniqueTempPath("obsidian-wadview-diags-ppm").string();
+    command_ += "\" \"";
+    command_ += wadPath_.string();
+    command_ += "\" > \"";
+    command_ += outPath_.string();
+    command_ += "\" 2> \"";
+    command_ += errPath_.string();
+    command_ += "\"";
+#ifdef _WIN32
+    command_ = "\"" + command_ + "\"";
+#endif
+    const int status_ = std::system(command_.c_str());
+#ifdef _WIN32
+    const int exitCode_ = status_;
+#else
+    const int exitCode_ = status_ < 0 ? 1 : ((status_ >> 8) & 0xff);
+#endif
+    CHECK_EQ(exitCode_, 0);
+
+    std::ifstream errFile_(errPath_, std::ios::binary);
+    std::ostringstream errBuf_;
+    errBuf_ << errFile_.rdbuf();
+    const std::string err_ = errBuf_.str();
+    CHECK(err_.find("BAD1: flat size 8 is not exactly 4096") != std::string::npos);
+    CHECK(err_.find("BAD2: flat size 9 is not exactly 4096") != std::string::npos);
+    CHECK(err_.find("BAD3: flat size 10 is not exactly 4096") != std::string::npos);
+    CHECK(err_.find("BAD4: flat size 11 is not exactly 4096") != std::string::npos);
+    CHECK(err_.find("BAD5: flat size 12 is not exactly 4096") != std::string::npos);
+    CHECK(err_.find("COLORMAP: lump not found") != std::string::npos);
+    CHECK(err_.find("PNAMES: lump not found") != std::string::npos);
+    CHECK(err_.find("TEXTURE1: lump not found") != std::string::npos);
+
+    std::filesystem::remove(wadPath_);
+    std::filesystem::remove(errPath_);
+    std::filesystem::remove(outPath_);
 }
 
 TEST(ViewerCliRequiresWad)

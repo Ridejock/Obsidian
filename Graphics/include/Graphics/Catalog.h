@@ -30,9 +30,14 @@ namespace Graphics {
 //   nested and PP_ rules. Texture composition resolves PNAMES first against
 //   that catalog, then falls back to M1 last-match lump lookup so marker-less
 //   archives still compose.
-// - Duplicate wall-texture names: first declaration wins, searching TEXTURE1
-//   then TEXTURE2. Later duplicates are diagnosed and ignored. This is
-//   intentional and differs from M1 lump lookup.
+// - Duplicate wall-texture names: first successfully decoded declaration wins,
+//   searching TEXTURE1 then TEXTURE2. A malformed definition does not reserve
+//   its name, so a later valid duplicate may load. Later duplicates of a
+//   successfully loaded name are diagnosed and ignored. This is intentional
+//   and differs from M1 lump lookup.
+// - A bad individual TEXTURE1/TEXTURE2 definition is diagnosed and skipped.
+//   The rest of that lump still loads. An unusable count or offset table
+//   rejects the whole lump.
 class Catalog {
 public:
     [[nodiscard]] static Catalog load(const Resources::ResourceManager& resources,

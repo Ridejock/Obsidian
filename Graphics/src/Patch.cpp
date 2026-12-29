@@ -8,6 +8,7 @@
 #include <Resources/BinaryReader.h>
 
 #include <format>
+#include <limits>
 #include <unordered_map>
 
 namespace Graphics {
@@ -155,6 +156,25 @@ std::optional<Patch> Patch::decode(std::span<const std::byte> data, GraphicsErro
         }
     }
 
+    auto columnBytes = [](const PatchColumn& column) -> std::size_t {
+        std::size_t bytes_ = sizeof(PatchColumn);
+        for (const PatchPost& post_ : column.posts) {
+            if (addWouldOverflow(bytes_, sizeof(PatchPost)) ||
+                addWouldOverflow(bytes_ + sizeof(PatchPost), post_.pixels.size())) {
+                return std::numeric_limits<std::size_t>::max();
+            }
+            bytes_ += sizeof(PatchPost) + post_.pixels.size();
+        }
+        return bytes_;
+    };
+
+    if (mulWouldOverflow(widthSize_, sizeof(PatchColumn)) ||
+        widthSize_ * sizeof(PatchColumn) > limits.maxDecodedPatchBytes) {
+        setError(error, GraphicsErrorCode::LimitExceeded, 0,
+                 "decoded patch exceeds the configured byte limit");
+        return std::nullopt;
+    }
+
     Patch patch_;
     patch_.m_name = std::move(name);
     patch_.m_width = width_;
@@ -163,18 +183,26 @@ std::optional<Patch> Patch::decode(std::span<const std::byte> data, GraphicsErro
     patch_.m_topOffset = top_;
     patch_.m_columns.resize(widthSize_);
 
+    std::size_t used_ = widthSize_ * sizeof(PatchColumn);
     std::unordered_map<std::uint32_t, PatchColumn> decoded_;
     for (std::size_t i_ = 0; i_ < widthSize_; ++i_) {
         const auto found_ = decoded_.find(offsets_[i_]);
-        if (found_ != decoded_.end()) {
-            patch_.m_columns[i_] = found_->second;
-            continue;
-        }
         PatchColumn column_;
-        if (!decodeColumn(data, offsets_[i_], height_, column_, error)) {
+        if (found_ != decoded_.end()) {
+            column_ = found_->second;
+        } else if (!decodeColumn(data, offsets_[i_], height_, column_, error)) {
+            return std::nullopt;
+        } else {
+            decoded_.emplace(offsets_[i_], column_);
+        }
+        const std::size_t bytes_ = columnBytes(column_);
+        if (bytes_ == std::numeric_limits<std::size_t>::max() || addWouldOverflow(used_, bytes_) ||
+            used_ + bytes_ > limits.maxDecodedPatchBytes) {
+            setError(error, GraphicsErrorCode::LimitExceeded, offsets_[i_],
+                     "decoded patch exceeds the configured byte limit");
             return std::nullopt;
         }
-        decoded_.emplace(offsets_[i_], column_);
+        used_ += bytes_;
         patch_.m_columns[i_] = std::move(column_);
     }
     return patch_;

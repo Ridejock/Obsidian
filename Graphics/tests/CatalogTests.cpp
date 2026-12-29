@@ -110,6 +110,70 @@ TEST(MalformedResourcesBecomeDiagnostics)
     CHECK(catalog_.diagnostics().size() >= 2);
 }
 
+TEST(MalformedTextureKeepsFollowingValidTexture)
+{
+    GfxBytes::TextureSpec first_;
+    first_.name = "GOOD1";
+    first_.width = 2;
+    first_.height = 2;
+    GfxBytes::TextureSpec bad_ = first_;
+    bad_.name = "BADTEX";
+    bad_.width = 0;
+    GfxBytes::TextureSpec last_ = first_;
+    last_.name = "GOOD2";
+
+    auto wad_ = WadBytes::build("PWAD", {
+                                           GfxBytes::lump("TEXTURE1", GfxBytes::textureLump({first_, bad_, last_})),
+                                       });
+    Resources::ResourceManager manager_;
+    Resources::WadError error_;
+    CHECK(manager_.loadMemory(std::move(wad_), error_));
+    const Graphics::Catalog catalog_ = Graphics::Catalog::load(manager_);
+    CHECK(catalog_.findTexture("GOOD1") != nullptr);
+    CHECK(catalog_.findTexture("GOOD2") != nullptr);
+    CHECK(catalog_.findTexture("BADTEX") == nullptr);
+    bool named_ = false;
+    for (const Graphics::Diagnostic& diagnostic_ : catalog_.diagnostics()) {
+        if (diagnostic_.reason.find("TEXTURE1 entry 1") != std::string::npos &&
+            diagnostic_.reason.find("BADTEX") != std::string::npos) {
+            named_ = true;
+        }
+    }
+    CHECK(named_);
+}
+
+TEST(AggregateTextureBudgetRejectsCollectivelyOversizedTextures)
+{
+    GfxBytes::TextureSpec first_;
+    first_.name = "TEXA";
+    first_.width = 4;
+    first_.height = 4;
+    GfxBytes::TextureSpec second_ = first_;
+    second_.name = "TEXB";
+
+    auto wad_ = WadBytes::build("PWAD", {
+                                           GfxBytes::lump("TEXTURE1", GfxBytes::textureLump({first_, second_})),
+                                       });
+    Resources::ResourceManager manager_;
+    Resources::WadError error_;
+    CHECK(manager_.loadMemory(std::move(wad_), error_));
+
+    Graphics::GraphicsLimits limits_;
+    limits_.maxTexturePixels = 16;
+    limits_.maxComposedTextureBytes = 32;
+    const Graphics::Catalog catalog_ = Graphics::Catalog::load(manager_, limits_);
+    CHECK(catalog_.findTexture("TEXA") != nullptr);
+    CHECK_EQ(catalog_.findTexture("TEXA")->width(), 4);
+    CHECK(catalog_.findTexture("TEXB") == nullptr);
+    bool rejected_ = false;
+    for (const Graphics::Diagnostic& diagnostic_ : catalog_.diagnostics()) {
+        if (diagnostic_.reason.find("aggregate limit") != std::string::npos) {
+            rejected_ = true;
+        }
+    }
+    CHECK(rejected_);
+}
+
 TEST(PnamesFallbackDecodesMarkerlessPatch)
 {
     std::vector<std::vector<GfxBytes::PostSpec>> columns_(1);

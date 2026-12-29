@@ -73,6 +73,7 @@ int main(int argc, char** argv)
             std::fprintf(stderr, "%s\n", error_.c_str());
             return 1;
         }
+        session_.writeDiagnostics();
 
         auto framebuffer_ = RasterForge::Framebuffer::tryCreate(config_.framebufferWidth,
                                                                 config_.framebufferHeight);

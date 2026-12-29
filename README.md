@@ -59,7 +59,11 @@ ctest --test-dir build/graphics --output-on-failure
 
 **Graphics catalog.** `Graphics::Catalog` decodes PLAYPAL, COLORMAP, flats, patches, PNAMES, TEXTURE1, and optional TEXTURE2. PLAYPAL, COLORMAP, PNAMES, and the TEXTURE lumps use M1 last-match lookup. Flats are collected from `F_START`/`F_END` ranges, including nested `F1_START` markers and PWAD `FF_START`/`FF_END` markers. Patches used for browsing are collected from the matching `P_` / `PP_` / `P1_` ranges. Later archives override earlier flats and patches of the same name. A lump that shares a name with a resource in another category does not replace it, because flats and patches are identified by marker range.
 
-**Duplicate wall textures.** Lookup searches TEXTURE1 and then TEXTURE2. The first declaration of a name wins. Later duplicates are diagnosed and ignored. This is intentional and differs from M1's last-matching-lump rule.
+**Duplicate wall textures.** Lookup searches TEXTURE1 and then TEXTURE2. The first successfully decoded declaration of a name wins. A malformed definition does not reserve its name, so a later valid duplicate may load. Later duplicates of a loaded name are diagnosed and ignored. This is intentional and differs from M1's last-matching-lump rule.
+
+**Texture lump errors.** A bad individual TEXTURE1 or TEXTURE2 definition is diagnosed with the lump name, entry index, and texture name when readable. Other definitions in that lump still load. An unusable count or offset table rejects the whole lump.
+
+**Aggregate limits.** Defaults cap decoded patch storage at 512 MiB and composed-texture storage at 512 MiB. Those budgets sit above classic IWADs and large PWADs, and they are checked before allocation. A resource that would exceed the remaining budget is diagnosed and skipped.
 
 **Patch composition.** PNAMES entries are resolved against the patch catalog first, then by M1 last-match lump lookup so marker-less archives still compose. Missing or malformed patches are diagnosed on the affected texture. The rest of the catalog still loads. Composed textures are stored column-major and keep a coverage mask for pixels that no patch wrote.
 
@@ -158,7 +162,7 @@ Controls:
 | T | Toggle the transparency checkerboard |
 | Escape | Quit |
 
-`--category` accepts `palette`, `flat`, `patch`, or `texture`. A malformed resource is listed as a diagnostic; the viewer does not exit.
+`--category` accepts `palette`, `flat`, `patch`, or `texture`. Left and Right in the palette category change both the label and the displayed swatches. P and Shift+P stay in sync with that selection. Every diagnostic is written to stderr. The window shows the last four and, when more exist, the total count. A malformed resource does not make the viewer exit.
 
 ## Tests
 
@@ -166,8 +170,8 @@ Controls:
 
 - RasterForge unit tests: invalid and overflowing dimensions, 1×1, odd sizes, pitch wider than width, fixed framebuffer hashes, PPM output, Framebuffer move construction and assignment, and indexed blit, transparency, clipping, colormap remap, and column-major sampling
 - Resources unit tests: BinaryReader endianness, signs, seeking, and failed reads; WAD validation rows; resource-manager precedence, ownership, and lifetimes; inspector output and diagnostics; truncation and a seeded malformed-archive pass
-- Graphics unit tests: palettes, colormaps, flats, patches, texture composition, duplicate-texture lookup, marker ranges, archive overrides, and malformed inputs
-- Viewer tests: headless drawing, selection, palette and lighting cycling, and continued operation after a malformed resource
+- Graphics unit tests: palettes, colormaps, flats, patches, texture composition, duplicate-texture lookup, marker ranges, archive overrides, malformed inputs, a valid texture after a bad definition, and an aggregate composed-texture budget
+- Viewer tests: headless drawing, selection, palette and lighting cycling, palette Left/Right matching the drawn swatches, continued operation after a malformed resource, and a real `obsidian-wadview` run that prints every diagnostic
 - CLI parsing tests for empty, negative, trailing, and overflowing integers
 - Headless application smoke (`obsidian --headless`)
 - Present-path tests using SDL's dummy video driver and software renderer, checking exact colours, nearest-neighbour scaling, pitch padding, and letterboxing before `SDL_RenderPresent`

@@ -58,10 +58,14 @@ public:
     [[nodiscard]] int zoom() const { return m_zoom; }
     [[nodiscard]] const Graphics::Catalog& catalog() const { return m_catalog; }
     [[nodiscard]] std::string statusLine() const;
+    [[nodiscard]] std::string diagnosticBanner() const;
+    void writeDiagnostics() const;
 
 private:
     [[nodiscard]] int categoryCount() const;
     void clampIndex();
+    void syncPaletteFromBrowse();
+    void syncBrowseFromPalette();
 
     Resources::ResourceManager m_resources;
     Graphics::Catalog m_catalog;

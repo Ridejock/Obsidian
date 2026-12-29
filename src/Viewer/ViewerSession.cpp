@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <charconv>
 #include <format>
+#include <iostream>
 #include <string_view>
 #include <system_error>
 
@@ -142,6 +143,7 @@ bool ViewerSession::load(const ViewerConfig& config, std::string& error)
     m_category = config.category;
     m_index = config.index;
     clampIndex();
+    syncPaletteFromBrowse();
     return true;
 }
 
@@ -175,6 +177,25 @@ void ViewerSession::clampIndex()
     }
 }
 
+void ViewerSession::syncPaletteFromBrowse()
+{
+    if (m_category != ViewerCategory::Palettes || m_catalog.palettes() == nullptr) {
+        return;
+    }
+    if (categoryCount() > 0) {
+        (void)m_catalog.palettes()->select(static_cast<std::size_t>(m_index));
+    }
+}
+
+void ViewerSession::syncBrowseFromPalette()
+{
+    if (m_category != ViewerCategory::Palettes || m_catalog.palettes() == nullptr) {
+        return;
+    }
+    m_index = static_cast<int>(m_catalog.palettes()->selectedIndex());
+    clampIndex();
+}
+
 void ViewerSession::handle(ViewerKey key)
 {
     switch (key) {
@@ -182,28 +203,34 @@ void ViewerSession::handle(ViewerKey key)
         if (categoryCount() > 0) {
             m_index = (m_index + categoryCount() - 1) % categoryCount();
         }
+        syncPaletteFromBrowse();
         break;
     case ViewerKey::Right:
         if (categoryCount() > 0) {
             m_index = (m_index + 1) % categoryCount();
         }
+        syncPaletteFromBrowse();
         break;
     case ViewerKey::Up:
         m_category = static_cast<ViewerCategory>((static_cast<int>(m_category) + 3) % 4);
         clampIndex();
+        syncPaletteFromBrowse();
         break;
     case ViewerKey::Down:
         m_category = static_cast<ViewerCategory>((static_cast<int>(m_category) + 1) % 4);
         clampIndex();
+        syncPaletteFromBrowse();
         break;
     case ViewerKey::PaletteNext:
         if (m_catalog.palettes() != nullptr) {
             m_catalog.palettes()->selectNext();
+            syncBrowseFromPalette();
         }
         break;
     case ViewerKey::PalettePrev:
         if (m_catalog.palettes() != nullptr) {
             m_catalog.palettes()->selectPrevious();
+            syncBrowseFromPalette();
         }
         break;
     case ViewerKey::LightNext:
@@ -277,7 +304,10 @@ void ViewerSession::draw(RasterForge::Framebuffer& framebuffer) const
     const int originY_ = 28;
 
     if (m_category == ViewerCategory::Palettes && m_catalog.palettes() != nullptr) {
-        const Graphics::Palette& palette_ = m_catalog.palettes()->selected();
+        const Graphics::Palette* palettePtr_ =
+            m_catalog.palettes()->palette(static_cast<std::size_t>(m_index));
+        const Graphics::Palette& palette_ =
+            palettePtr_ != nullptr ? *palettePtr_ : m_catalog.palettes()->selected();
         for (int i_ = 0; i_ < 256; ++i_) {
             const Graphics::RGB8 rgb_ = palette_[static_cast<std::size_t>(i_)];
             const int x_ = originX_ + (i_ % 16) * 12;
@@ -341,12 +371,32 @@ void ViewerSession::draw(RasterForge::Framebuffer& framebuffer) const
     const int start_ = diagnostics_.size() > static_cast<std::size_t>(maxLines_)
                            ? static_cast<int>(diagnostics_.size()) - maxLines_
                            : 0;
+    if (diagnostics_.size() > static_cast<std::size_t>(maxLines_)) {
+        drawText(framebuffer, 8, line_, diagnosticBanner(), RasterForge::Color{220, 160, 80, 255});
+        line_ -= kFontHeight + 2;
+    }
     for (int i_ = start_; i_ < static_cast<int>(diagnostics_.size()); ++i_) {
         const Graphics::Diagnostic& diagnostic_ = diagnostics_[static_cast<std::size_t>(i_)];
         drawText(framebuffer, 8, line_,
                  std::format("{}: {}", diagnostic_.resource, diagnostic_.reason),
                  RasterForge::Color{220, 160, 80, 255});
         line_ -= kFontHeight + 2;
+    }
+}
+
+std::string ViewerSession::diagnosticBanner() const
+{
+    const std::size_t count_ = m_catalog.diagnostics().size();
+    if (count_ <= 4) {
+        return {};
+    }
+    return std::format("{} diagnostics, showing 4", count_);
+}
+
+void ViewerSession::writeDiagnostics() const
+{
+    for (const Graphics::Diagnostic& diagnostic_ : m_catalog.diagnostics()) {
+        std::cerr << std::format("{}: {}\n", diagnostic_.resource, diagnostic_.reason);
     }
 }
 

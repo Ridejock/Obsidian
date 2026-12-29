@@ -43,6 +43,11 @@ struct GraphicsLimits {
     std::size_t maxTextures = 65536;
     std::size_t maxPatchesPerTexture = 1024;
     std::size_t maxCatalogEntries = 100000;
+    // Aggregate decoded patch storage, including copies of shared columns.
+    std::size_t maxDecodedPatchBytes = 512ull * 1024ull * 1024ull;
+    // Aggregate composed-texture storage: one index byte and one coverage byte
+    // per pixel.
+    std::size_t maxComposedTextureBytes = 512ull * 1024ull * 1024ull;
 };
 
 enum class GraphicsErrorCode {

@@ -38,6 +38,10 @@ target_include_directories(ObsidianViewerTests PRIVATE
     ${PROJECT_SOURCE_DIR}/src/Viewer
 )
 target_link_libraries(ObsidianViewerTests PRIVATE ObsidianViewer)
+target_compile_definitions(ObsidianViewerTests PRIVATE
+    "OBSIDIAN_WADVIEW_PATH=\"$<TARGET_FILE:obsidian-wadview>\""
+)
+add_dependencies(ObsidianViewerTests obsidian-wadview)
 obsidian_set_warnings(ObsidianViewerTests)
 add_test(NAME ObsidianViewerTests COMMAND ObsidianViewerTests)
 
