@@ -7,8 +7,10 @@ add_executable(ResourcesTests
     WadArchiveTests.cpp
     ResourceManagerTests.cpp
     WadInfoTests.cpp
+    CheckedSizeTests.cpp
 )
 target_link_libraries(ResourcesTests PRIVATE Obsidian::Resources)
+target_include_directories(ResourcesTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_compile_definitions(ResourcesTests PRIVATE
     "OBSIDIAN_WADINFO_PATH=\"$<TARGET_FILE:obsidian-wadinfo>\""
 )

@@ -3,10 +3,14 @@
 
 #include <Resources/WadArchive.h>
 
+#include "CheckedSize.h"
+
 #include <Resources/BinaryReader.h>
+#include <Resources/Text.h>
 
 #include <fstream>
 #include <limits>
+#include <sstream>
 #include <system_error>
 #include <utility>
 
@@ -22,16 +26,6 @@ void setError(WadError& error, WadErrorCode code, std::size_t offset, std::strin
     error.code = code;
     error.offset = offset;
     error.reason = std::move(reason);
-}
-
-[[nodiscard]] bool addWouldOverflow(std::size_t a, std::size_t b)
-{
-    return a > (std::numeric_limits<std::size_t>::max() - b);
-}
-
-[[nodiscard]] bool mulWouldOverflow(std::size_t a, std::size_t b)
-{
-    return b != 0 && a > (std::numeric_limits<std::size_t>::max() / b);
 }
 
 [[nodiscard]] char asciiLower(char ch)
@@ -67,6 +61,16 @@ void setError(WadError& error, WadErrorCode code, std::size_t offset, std::strin
         name_.push_back(ch_);
     }
     return name_;
+}
+
+[[nodiscard]] std::string lumpRejectReason(std::size_t index, std::string_view name,
+                                           std::int32_t offset, std::int32_t size,
+                                           std::size_t archiveSize, std::string_view detail)
+{
+    std::ostringstream out_;
+    out_ << "lump " << index << " \"" << escapeLumpName(name) << "\" offset " << offset << " size "
+         << size << " archive size " << archiveSize << ": " << detail;
+    return out_.str();
 }
 
 } // namespace
@@ -168,32 +172,41 @@ std::optional<WadArchive> WadArchive::parse(std::vector<std::byte> data, WadErro
                      "truncated directory entry");
             return std::nullopt;
         }
+        const std::string lumpName_ = decodeLumpName(nameBytes_);
         if (lumpSize_ < 0) {
-            setError(error, WadErrorCode::NegativeLumpSize, entryOffset_ + 4, "negative lump size");
+            setError(error, WadErrorCode::NegativeLumpSize, entryOffset_ + 4,
+                     lumpRejectReason(i_, lumpName_, lumpOffset_, lumpSize_, archive_.m_data.size(),
+                                      "negative lump size"));
             return std::nullopt;
         }
 
         LumpInfo info_;
-        info_.name = decodeLumpName(nameBytes_);
+        info_.name = lumpName_;
         info_.offset = static_cast<std::uint32_t>(lumpOffset_);
         info_.size = static_cast<std::uint32_t>(lumpSize_);
 
         if (lumpSize_ > 0) {
             if (lumpOffset_ < 0) {
                 setError(error, WadErrorCode::LumpOutOfBounds, entryOffset_,
-                         "nonempty lump has a negative offset");
+                         lumpRejectReason(i_, lumpName_, lumpOffset_, lumpSize_,
+                                          archive_.m_data.size(),
+                                          "nonempty lump has a negative offset"));
                 return std::nullopt;
             }
             const auto offsetSize_ = static_cast<std::size_t>(lumpOffset_);
             const auto sizeSize_ = static_cast<std::size_t>(lumpSize_);
             if (addWouldOverflow(offsetSize_, sizeSize_)) {
-                setError(error, WadErrorCode::Overflow, entryOffset_, "lump range overflow");
+                setError(error, WadErrorCode::Overflow, entryOffset_,
+                         lumpRejectReason(i_, lumpName_, lumpOffset_, lumpSize_,
+                                          archive_.m_data.size(), "lump range overflow"));
                 return std::nullopt;
             }
             const std::size_t lumpEnd_ = offsetSize_ + sizeSize_;
             if (offsetSize_ > archive_.m_data.size() || lumpEnd_ > archive_.m_data.size()) {
                 setError(error, WadErrorCode::LumpOutOfBounds, entryOffset_,
-                         "nonempty lump is outside the archive");
+                         lumpRejectReason(i_, lumpName_, lumpOffset_, lumpSize_,
+                                          archive_.m_data.size(),
+                                          "nonempty lump is outside the archive"));
                 return std::nullopt;
             }
         }

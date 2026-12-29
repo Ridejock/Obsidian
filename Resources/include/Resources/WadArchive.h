@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <Resources/Text.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>

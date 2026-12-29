@@ -162,3 +162,30 @@ TEST(InspectorEscapesNonPrintableLumpNames)
     CHECK(result_.out.find("A\\x01B\\\\C") != std::string::npos);
     std::filesystem::remove(path_);
 }
+
+TEST(InspectorReportsRejectedLumpWithEscapedName)
+{
+    std::vector<std::byte> data_;
+    WadBytes::appendU8(data_, 'P');
+    WadBytes::appendU8(data_, 'W');
+    WadBytes::appendU8(data_, 'A');
+    WadBytes::appendU8(data_, 'D');
+    WadBytes::appendI32LE(data_, 1);
+    WadBytes::appendI32LE(data_, 12);
+    WadBytes::appendI32LE(data_, 12);
+    WadBytes::appendI32LE(data_, 400);
+    const char raw_[8] = {'A', '\x01', 'B', '\0', '\0', '\0', '\0', '\0'};
+    WadBytes::appendRawName(data_, raw_);
+    const auto path_ = WadBytes::uniqueTempPath("wadinfo-lump");
+    CHECK(WadBytes::writeFile(path_, data_));
+    const RunResult result_ = runInspector("\"" + path_.string() + "\"");
+    CHECK(result_.exitCode != 0);
+    CHECK(result_.err.find("lump 0") != std::string::npos);
+    CHECK(result_.err.find("\"A\\x01B\"") != std::string::npos);
+    CHECK(result_.err.find('\x01') == std::string::npos);
+    CHECK(result_.err.find("offset 12") != std::string::npos);
+    CHECK(result_.err.find("size 400") != std::string::npos);
+    CHECK(result_.err.find("archive size 28") != std::string::npos);
+    CHECK(result_.err.find("lump out of bounds") != std::string::npos);
+    std::filesystem::remove(path_);
+}

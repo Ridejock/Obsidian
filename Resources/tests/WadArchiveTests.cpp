@@ -147,6 +147,12 @@ TEST(RejectOutOfBoundsNonemptyLump)
     auto archive_ = loadMem(data_, error_);
     CHECK(!archive_.has_value());
     CHECK(error_.code == Resources::WadErrorCode::LumpOutOfBounds);
+    CHECK_EQ(error_.offset, static_cast<std::size_t>(12));
+    CHECK(error_.reason.find("lump 0") != std::string::npos);
+    CHECK(error_.reason.find("\"BAD\"") != std::string::npos);
+    CHECK(error_.reason.find("offset 12") != std::string::npos);
+    CHECK(error_.reason.find("size 400") != std::string::npos);
+    CHECK(error_.reason.find("archive size 28") != std::string::npos);
 }
 
 TEST(RejectNegativeNonemptyLumpOffset)
@@ -166,6 +172,12 @@ TEST(RejectNegativeNonemptyLumpOffset)
     auto archive_ = loadMem(data_, error_);
     CHECK(!archive_.has_value());
     CHECK(error_.code == Resources::WadErrorCode::LumpOutOfBounds);
+    CHECK_EQ(error_.offset, static_cast<std::size_t>(16));
+    CHECK(error_.reason.find("lump 0") != std::string::npos);
+    CHECK(error_.reason.find("\"NEG\"") != std::string::npos);
+    CHECK(error_.reason.find("offset -4") != std::string::npos);
+    CHECK(error_.reason.find("size 4") != std::string::npos);
+    CHECK(error_.reason.find("archive size 32") != std::string::npos);
 }
 
 TEST(RejectNegativeLumpSize)
@@ -179,6 +191,30 @@ TEST(RejectNegativeLumpSize)
     auto archive_ = loadMem(data_, error_);
     CHECK(!archive_.has_value());
     CHECK(error_.code == Resources::WadErrorCode::NegativeLumpSize);
+    CHECK(error_.reason.find("lump 0") != std::string::npos);
+    CHECK(error_.reason.find("\"BAD\"") != std::string::npos);
+    CHECK(error_.reason.find("size -1") != std::string::npos);
+}
+
+TEST(RejectLumpWithNonPrintableNameEscapesDiagnostic)
+{
+    std::vector<std::byte> data_;
+    WadBytes::appendU8(data_, 'P');
+    WadBytes::appendU8(data_, 'W');
+    WadBytes::appendU8(data_, 'A');
+    WadBytes::appendU8(data_, 'D');
+    WadBytes::appendI32LE(data_, 1);
+    WadBytes::appendI32LE(data_, 12);
+    WadBytes::appendI32LE(data_, 12);
+    WadBytes::appendI32LE(data_, 400);
+    const char raw_[8] = {'A', '\x01', 'B', '\0', '\0', '\0', '\0', '\0'};
+    WadBytes::appendRawName(data_, raw_);
+    Resources::WadError error_;
+    auto archive_ = loadMem(data_, error_);
+    CHECK(!archive_.has_value());
+    CHECK(error_.code == Resources::WadErrorCode::LumpOutOfBounds);
+    CHECK(error_.reason.find("\"A\\x01B\"") != std::string::npos);
+    CHECK(error_.reason.find('\x01') == std::string::npos);
 }
 
 TEST(RejectArithmeticOverflowDirectory)
@@ -202,9 +238,11 @@ TEST(RejectArithmeticOverflowDirectory)
     Resources::WadError error_;
     auto archive_ = loadMem(data_, error_, limits_);
     CHECK(!archive_.has_value());
-    CHECK(error_.code == Resources::WadErrorCode::TooManyLumps ||
-          error_.code == Resources::WadErrorCode::Overflow ||
-          error_.code == Resources::WadErrorCode::InvalidDirectoryRange);
+    // 32-bit WAD fields cannot overflow 64-bit size_t arithmetic. The directory
+    // range check rejects this 12-byte file. Overflow guards are tested at the
+    // size_t limits in CheckedSizeAddAndMulAtLimits.
+    CHECK(error_.code == Resources::WadErrorCode::InvalidDirectoryRange);
+    CHECK_EQ(error_.offset, static_cast<std::size_t>(8));
 }
 
 TEST(AcceptZeroLengthMarkerWithoutDereferencingOffset)

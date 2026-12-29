@@ -25,13 +25,17 @@ endif()
 
 add_library(ObsidianResources STATIC
     src/BinaryReader.cpp
+    src/Text.cpp
     src/WadArchive.cpp
     src/ResourceManager.cpp
 )
 add_library(Obsidian::Resources ALIAS ObsidianResources)
 
-target_include_directories(ObsidianResources PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+target_include_directories(ObsidianResources
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_features(ObsidianResources PUBLIC cxx_std_20)
 obsidian_set_warnings(ObsidianResources)
