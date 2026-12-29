@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Ervin Ashley
 
-# Strict warnings for Obsidian / RasterForge targets only. Third-party code
-# (SDL) is not passed through this function.
+# Strict warnings for Obsidian / RasterForge / Resources targets only.
+# Third-party code (SDL) is not passed through this function.
 
 function(obsidian_set_warnings target)
     if(MSVC)
