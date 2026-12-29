@@ -15,12 +15,52 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <system_error>
+#include <utility>
 
 #ifndef OBSIDIAN_WADVIEW_PATH
 #error "OBSIDIAN_WADVIEW_PATH must name the viewer executable"
 #endif
 
 namespace {
+
+struct TempFile {
+    std::filesystem::path path;
+
+    explicit TempFile(std::filesystem::path filePath)
+        : path(std::move(filePath))
+    {
+    }
+
+    ~TempFile()
+    {
+        std::error_code ec_;
+        std::filesystem::remove(path, ec_);
+    }
+
+    TempFile(const TempFile&) = delete;
+    TempFile& operator=(const TempFile&) = delete;
+};
+
+std::string readAll(const std::filesystem::path& path)
+{
+    std::ifstream in_(path, std::ios::binary);
+    std::ostringstream buffer_;
+    buffer_ << in_.rdbuf();
+    return buffer_.str();
+}
+
+int decodeExit(int status)
+{
+#ifdef _WIN32
+    return status;
+#else
+    if (status < 0) {
+        return 1;
+    }
+    return (status >> 8) & 0xff;
+#endif
+}
 
 std::filesystem::path writeSyntheticWad()
 {
@@ -156,37 +196,31 @@ TEST(WadviewPrintsEveryDiagnosticToTerminal)
                                            GfxBytes::lump("BAD5", std::move(bad5_)),
                                            GfxBytes::marker("F_END"),
                                        });
-    const auto wadPath_ = WadBytes::uniqueTempPath("obsidian-wadview-diags");
-    const auto errPath_ = WadBytes::uniqueTempPath("obsidian-wadview-diags-err");
-    const auto outPath_ = WadBytes::uniqueTempPath("obsidian-wadview-diags-out");
-    CHECK(WadBytes::writeFile(wadPath_, wad_));
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-wadview-diags"));
+    const TempFile errFile_(WadBytes::uniqueTempPath("obsidian-wadview-diags-err"));
+    const TempFile outFile_(WadBytes::uniqueTempPath("obsidian-wadview-diags-out"));
+    const TempFile ppmFile_(WadBytes::uniqueTempPath("obsidian-wadview-diags-ppm"));
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
 
     std::string command_ = "\"";
     command_ += OBSIDIAN_WADVIEW_PATH;
     command_ += "\" --headless --output \"";
-    command_ += WadBytes::uniqueTempPath("obsidian-wadview-diags-ppm").string();
+    command_ += ppmFile_.path.string();
     command_ += "\" \"";
-    command_ += wadPath_.string();
+    command_ += wadFile_.path.string();
     command_ += "\" > \"";
-    command_ += outPath_.string();
+    command_ += outFile_.path.string();
     command_ += "\" 2> \"";
-    command_ += errPath_.string();
+    command_ += errFile_.path.string();
     command_ += "\"";
 #ifdef _WIN32
+    // cmd.exe /C strips the first and last quote; wrap the whole command.
     command_ = "\"" + command_ + "\"";
 #endif
-    const int status_ = std::system(command_.c_str());
-#ifdef _WIN32
-    const int exitCode_ = status_;
-#else
-    const int exitCode_ = status_ < 0 ? 1 : ((status_ >> 8) & 0xff);
-#endif
+    const int exitCode_ = decodeExit(std::system(command_.c_str()));
     CHECK_EQ(exitCode_, 0);
 
-    std::ifstream errFile_(errPath_, std::ios::binary);
-    std::ostringstream errBuf_;
-    errBuf_ << errFile_.rdbuf();
-    const std::string err_ = errBuf_.str();
+    const std::string err_ = readAll(errFile_.path);
     CHECK(err_.find("BAD1: flat size 8 is not exactly 4096") != std::string::npos);
     CHECK(err_.find("BAD2: flat size 9 is not exactly 4096") != std::string::npos);
     CHECK(err_.find("BAD3: flat size 10 is not exactly 4096") != std::string::npos);
@@ -195,10 +229,7 @@ TEST(WadviewPrintsEveryDiagnosticToTerminal)
     CHECK(err_.find("COLORMAP: lump not found") != std::string::npos);
     CHECK(err_.find("PNAMES: lump not found") != std::string::npos);
     CHECK(err_.find("TEXTURE1: lump not found") != std::string::npos);
-
-    std::filesystem::remove(wadPath_);
-    std::filesystem::remove(errPath_);
-    std::filesystem::remove(outPath_);
+    CHECK(std::filesystem::exists(ppmFile_.path));
 }
 
 TEST(ViewerCliRequiresWad)
