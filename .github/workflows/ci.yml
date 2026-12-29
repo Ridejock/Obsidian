@@ -55,6 +55,12 @@ jobs:
           cmake --build build/rasterforge
           ctest --test-dir build/rasterforge --output-on-failure
 
+      - name: Resources standalone
+        run: |
+          cmake -S Resources -B build/resources -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/resources
+          ctest --test-dir build/resources --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -99,6 +105,12 @@ jobs:
           cmake --build build/rasterforge
           ctest --test-dir build/rasterforge --output-on-failure
 
+      - name: Resources standalone
+        run: |
+          cmake -S Resources -B build/resources -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/resources
+          ctest --test-dir build/resources --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -134,6 +146,12 @@ jobs:
           cmake --build build/rasterforge
           ctest --test-dir build/rasterforge --output-on-failure
 
+      - name: Resources standalone
+        run: |
+          cmake -S Resources -B build/resources -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/resources
+          ctest --test-dir build/resources --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -166,6 +184,12 @@ jobs:
           cmake -S RasterForge -B build/rasterforge -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
           cmake --build build/rasterforge
           ctest --test-dir build/rasterforge --output-on-failure
+
+      - name: Resources standalone
+        run: |
+          cmake -S Resources -B build/resources -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/resources
+          ctest --test-dir build/resources --output-on-failure
 
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
