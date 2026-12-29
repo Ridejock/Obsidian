@@ -1,0 +1,35 @@
+# Build output
+build/
+build-*/
+out/
+cmake-build-*/
+CMakeUserPresets.json
+compile_commands.json
+
+# IDE / editor
+.vs/
+.vscode/
+.idea/
+*.code-workspace
+*.sln
+*.vcxproj*
+*.suo
+*.user
+.cache/
+.clangd/
+*.swp
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Runtime
+*.log
+logs/
+*.ppm
+*.png
+!docs/**/*.png
+
+# Commercial game data must never be committed (any capitalization of .wad)
+*.[Ww][Aa][Dd]

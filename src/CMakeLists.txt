@@ -1,0 +1,26 @@
+add_library(ObsidianPlatform STATIC
+    Platform/Platform.cpp
+    Platform/Window.cpp
+)
+add_library(Obsidian::Platform ALIAS ObsidianPlatform)
+
+target_include_directories(ObsidianPlatform
+    PUBLIC
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src
+)
+target_link_libraries(ObsidianPlatform
+    PUBLIC RasterForge::RasterForge
+    PRIVATE SDL3::SDL3
+)
+target_compile_features(ObsidianPlatform PUBLIC cxx_std_20)
+obsidian_set_warnings(ObsidianPlatform)
+
+add_executable(obsidian
+    App/main.cpp
+    App/Application.cpp
+)
+target_include_directories(obsidian PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(obsidian PRIVATE Obsidian::Platform)
+obsidian_set_warnings(obsidian)

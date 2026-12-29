@@ -1,0 +1,4 @@
+add_executable(RasterForgeTests TestMain.cpp FramebufferTests.cpp)
+target_link_libraries(RasterForgeTests PRIVATE RasterForge::RasterForge)
+obsidian_set_warnings(RasterForgeTests)
+add_test(NAME RasterForgeTests COMMAND RasterForgeTests)
