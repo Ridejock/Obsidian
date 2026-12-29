@@ -37,6 +37,26 @@ struct WindowConfig {
     bool highPixelDensity = true;
 };
 
+enum class Key {
+    Unknown,
+    Left,
+    Right,
+    Up,
+    Down,
+    P,
+    L,
+    T,
+    Minus,
+    Equals,
+    Plus,
+};
+
+struct KeyEvent {
+    Key key = Key::Unknown;
+    bool pressed = false;
+    bool shift = false;
+};
+
 // Window + streaming texture presenter. Public API has no third-party types.
 class Window {
 public:
@@ -50,6 +70,9 @@ public:
     void pollEvents();
     // Block up to timeoutMs for an event, then drain the queue. Used while minimized.
     void waitEvents(int timeoutMs);
+    // Key-down and key-up events collected since the last call. Escape still
+    // requests close and is not reported here.
+    [[nodiscard]] std::vector<KeyEvent> takeKeyEvents();
     [[nodiscard]] bool shouldClose() const;
     [[nodiscard]] bool isMinimized() const;
     [[nodiscard]] int windowWidth() const;

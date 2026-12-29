@@ -2,15 +2,18 @@
 
 Obsidian is a modern C++20, software-rendered 2.5D game engine inspired by classic BSP-based rendering technology. The approach is hybrid: proven rendering algorithms combined with a modern architecture.
 
-M0 is project scaffolding: a window, a procedural test pattern in a CPU framebuffer, and presentation of that buffer. M1 adds an independent Resources library that reads little-endian IWAD and PWAD archives, a resource manager with last-match override, and the `obsidian-wadinfo` inspector. Lump contents, BSP traversal, gameplay, and later renderer work remain out of scope. The application is not wired to WAD files in this milestone.
+M0 is project scaffolding: a window, a procedural test pattern in a CPU framebuffer, and presentation of that buffer. M1 adds an independent Resources library that reads little-endian IWAD and PWAD archives, a resource manager with last-match override, and the `obsidian-wadinfo` inspector. M2 adds indexed graphics decoding, RasterForge indexed-pixel operations, and the `obsidian-wadview` resource viewer. Map geometry, BSP traversal, gameplay, and later renderer work remain out of scope. The M0 application is not wired to WAD files.
 
 ## Architecture
 
 ```
 obsidian (application)
-    ├── RasterForge          CPU framebuffer, test pattern, hashing, PPM output
+    ├── RasterForge          CPU framebuffer, indexed blits, hashing, PPM output
     ├── Resources            BinaryReader, WAD archives, resource manager
+    ├── Graphics             Palettes, colormaps, flats, patches, wall textures
     └── Obsidian platform    SDL3 window, streaming texture, present, resize
+
+obsidian-wadview             Graphical resource viewer
 ```
 
 **RasterForge** is a standalone static library. It has no SDL dependency and can be configured, built, and tested on its own:
@@ -30,11 +33,21 @@ ctest --test-dir build/resources --output-on-failure
 ./build/resources/bin/obsidian-wadinfo path/to/file.wad
 ```
 
-**SDL3 is isolated in the platform layer.** Public headers under `include/`, `RasterForge/include/`, and `Resources/include/` contain no SDL types. SDL headers appear only in `src/Platform/*.cpp`. `ctest` runs `CheckNoSdlLeak` to enforce that boundary.
+**Graphics** (`Obsidian::Graphics`) is a standalone static library. It depends on Resources and has no SDL or RasterForge dependency:
+
+```bash
+cmake -S Graphics -B build/graphics -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/graphics
+ctest --test-dir build/graphics --output-on-failure
+```
+
+**SDL3 is isolated in the platform layer.** Public headers under `include/`, `RasterForge/include/`, `Resources/include/`, and `Graphics/include/` contain no SDL types. SDL headers appear only in `src/Platform/*.cpp`. `ctest` runs `CheckNoSdlLeak` to enforce that boundary.
 
 **Headless mode** never constructs the platform layer and never calls `SDL_Init`. It renders one frame and writes a binary PPM.
 
-**Pixel format.** Every M0 framebuffer is `Rgba8888`: four bytes per pixel in memory order R, G, B, A. Pitch is measured in pixels and may be wider than the width. Hashing and PPM output walk only the visible `width × height` pixels, so padding cannot change the image or the hash. Creation fails for non-positive sizes, pitch smaller than width, arithmetic overflow, or a buffer larger than 1 GiB.
+**Pixel format.** Every framebuffer is `Rgba8888`: four bytes per pixel in memory order R, G, B, A. Pitch is measured in pixels and may be wider than the width. Hashing and PPM output walk only the visible `width × height` pixels, so padding cannot change the image or the hash. Creation fails for non-positive sizes, pitch smaller than width, arithmetic overflow, or a buffer larger than 1 GiB.
+
+**Indexed pixels.** PLAYPAL, COLORMAP, flats, patches, and composed wall textures stay indexed. Conversion to 32-bit colour happens only when drawing. Transparency is a coverage bit, not a reserved palette index; every index from 0 to 255 is a valid colour.
 
 **Presentation.** The platform uploads the framebuffer to an SDL3 streaming texture with the buffer's pitch in bytes, draws with nearest-neighbour sampling, and letterboxes to preserve the framebuffer aspect ratio. Unused window area is cleared to black. The window is created resizable and with high-DPI pixel density. Present is skipped while the window is minimized or the render output size is zero. SDL failures throw with `SDL_GetError()`.
 
@@ -44,17 +57,27 @@ ctest --test-dir build/resources --output-on-failure
 
 **Resource manager.** `Resources::ResourceManager` holds an ordered list of immutable archives. Later archives override earlier ones, matching the original engine's load order. Indexed access still reaches every duplicate. A failed load leaves the manager unchanged.
 
-**Lifetimes.** Lump byte views point into storage owned by the archive. Moving a `WadArchive` transfers that storage without relocating the bytes, so a view taken before the move remains valid and refers to the destination. A moved-from archive is empty and safe to query. `ResourceView` values stay valid until the manager is destroyed or assigned. Adding an archive or moving the manager does not invalidate existing views. A moved-from manager is empty.
+**Graphics catalog.** `Graphics::Catalog` decodes PLAYPAL, COLORMAP, flats, patches, PNAMES, TEXTURE1, and optional TEXTURE2. PLAYPAL, COLORMAP, PNAMES, and the TEXTURE lumps use M1 last-match lookup. Flats are collected from `F_START`/`F_END` ranges, including nested `F1_START` markers and PWAD `FF_START`/`FF_END` markers. Patches used for browsing are collected from the matching `P_` / `PP_` / `P1_` ranges. Later archives override earlier flats and patches of the same name. A lump that shares a name with a resource in another category does not replace it, because flats and patches are identified by marker range.
+
+**Duplicate wall textures.** Lookup searches TEXTURE1 and then TEXTURE2. The first declaration of a name wins. Later duplicates are diagnosed and ignored. This is intentional and differs from M1's last-matching-lump rule.
+
+**Patch composition.** PNAMES entries are resolved against the patch catalog first, then by M1 last-match lump lookup so marker-less archives still compose. Missing or malformed patches are diagnosed on the affected texture. The rest of the catalog still loads. Composed textures are stored column-major and keep a coverage mask for pixels that no patch wrote.
+
+**Malformed graphics.** Truncated lumps, invalid patch offsets, posts that run past the image, integer overflow, and allocation-limit breaches are rejected. One bad resource becomes a diagnostic; the viewer stays open.
+
+**Lifetimes.** Lump byte views point into storage owned by the archive. Moving a `WadArchive` transfers that storage without relocating the bytes, so a view taken before the move remains valid and refers to the destination. A moved-from archive is empty and safe to query. `ResourceView` values stay valid until the manager is destroyed or assigned. Adding an archive or moving the manager does not invalidate existing views. A moved-from manager is empty. The graphics catalog copies decoded pixels, so it does not keep views into WAD storage.
 
 **Inspector.** `obsidian-wadinfo <file.wad>` prints the archive type, size, and directory. Malformed files write a diagnostic with the reason and offset to stderr and exit nonzero. Lump names are escaped before printing.
+
+**Viewer font.** `obsidian-wadview` draws labels with an original 8×8 bitmap font created for this project and licensed GPL-2.0-or-later. It is not derived from a third-party typeface.
 
 **Minimized windows.** While the window is minimized the present path is skipped and the event loop waits for the next event with a short timeout, so the process does not busy-spin. Restore and quit still wake the loop. A `--frames` run counts those idle iterations toward the frame limit so a minimized window cannot hang the run. The idle counter is 64-bit and does not wrap in any practical run.
 
 ## Licensing and upstream source
 
-Original Obsidian, RasterForge, and Resources code is licensed under **GPL-2.0-or-later**. Source, build, and workflow files carry `SPDX-License-Identifier: GPL-2.0-or-later` and `Copyright (C) 2026 Ervin Ashley`. The repository `LICENSE` file is the unmodified GNU General Public License, version 2.
+Original Obsidian, RasterForge, Resources, and Graphics code is licensed under **GPL-2.0-or-later**. Source, build, and workflow files carry `SPDX-License-Identifier: GPL-2.0-or-later` and `Copyright (C) 2026 Ervin Ashley`. The repository `LICENSE` file is the unmodified GNU General Public License, version 2.
 
-M0 and M1 incorporate **no Doom or other upstream game source**. When later milestones do incorporate original Doom source, each derived file will keep the upstream copyright and permission notices, record the origin, and remain under the upstream license terms. Commercial game assets, including WAD files, are not part of this repository; `*.wad` is ignored in any capitalization. Tests build archive bytes in code.
+M0 through M2 incorporate **no Doom or other upstream game source**. Format layouts follow the publicly documented classic WAD structures. When later milestones do incorporate original Doom source, each derived file will keep the upstream copyright and permission notices, record the origin, and remain under the upstream license terms. Commercial game assets, including WAD files, are not part of this repository; `*.wad` is ignored in any capitalization. Tests build archive bytes in code.
 
 SDL 3.4.22 is fetched at configure time and keeps its own zlib license. It is not vendored. Audio, joystick, haptic, camera, HIDAPI, and D-Bus are disabled for this milestone.
 
@@ -77,7 +100,7 @@ ctest --preset debug
 
 Other presets: `release`, `debug-asan-ubsan`, `debug-tsan`.
 
-Warnings are strict on Obsidian, RasterForge, and Resources targets. CI also passes `-DOBSIDIAN_WARNINGS_AS_ERRORS=ON`. SDL is not built with those flags.
+Warnings are strict on Obsidian, RasterForge, Resources, and Graphics targets. CI also passes `-DOBSIDIAN_WARNINGS_AS_ERRORS=ON`. SDL is not built with those flags.
 
 ### Run
 
@@ -97,12 +120,54 @@ Useful options: `--pitch N`, `--window-width N`, `--window-height N`, `--frames 
 
 Default framebuffer size is 320×200. Default window size is 960×600.
 
+### Graphical resource viewer
+
+Open a locally supplied WAD. Additional archives override earlier ones:
+
+```bash
+./build/debug/bin/obsidian-wadview path/to/file.wad
+./build/debug/bin/obsidian-wadview --wad base.wad --wad extra.wad
+```
+
+Windows PowerShell:
+
+```powershell
+.\build\debug\bin\obsidian-wadview.exe C:\wads\file.wad
+.\build\debug\bin\obsidian-wadview.exe --wad C:\wads\base.wad --wad C:\wads\extra.wad
+```
+
+Headless viewer frame, no SDL video init:
+
+```bash
+./build/debug/bin/obsidian-wadview --headless --category patch --index 0 --output view.ppm path/to/file.wad
+```
+
+```powershell
+.\build\debug\bin\obsidian-wadview.exe --headless --category texture --output view.ppm C:\wads\file.wad
+```
+
+Controls:
+
+| Key | Action |
+| --- | --- |
+| Left / Right | Previous / next resource |
+| Up / Down | Previous / next category |
+| P / Shift+P | Next / previous palette |
+| L / Shift+L | Next / previous lighting table |
+| + / - | Zoom in / out with nearest-neighbour scaling |
+| T | Toggle the transparency checkerboard |
+| Escape | Quit |
+
+`--category` accepts `palette`, `flat`, `patch`, or `texture`. A malformed resource is listed as a diagnostic; the viewer does not exit.
+
 ## Tests
 
 `ctest` runs:
 
-- RasterForge unit tests: invalid and overflowing dimensions, 1×1, odd sizes, pitch wider than width, fixed framebuffer hashes, PPM output, and Framebuffer move construction and assignment
+- RasterForge unit tests: invalid and overflowing dimensions, 1×1, odd sizes, pitch wider than width, fixed framebuffer hashes, PPM output, Framebuffer move construction and assignment, and indexed blit, transparency, clipping, colormap remap, and column-major sampling
 - Resources unit tests: BinaryReader endianness, signs, seeking, and failed reads; WAD validation rows; resource-manager precedence, ownership, and lifetimes; inspector output and diagnostics; truncation and a seeded malformed-archive pass
+- Graphics unit tests: palettes, colormaps, flats, patches, texture composition, duplicate-texture lookup, marker ranges, archive overrides, and malformed inputs
+- Viewer tests: headless drawing, selection, palette and lighting cycling, and continued operation after a malformed resource
 - CLI parsing tests for empty, negative, trailing, and overflowing integers
 - Headless application smoke (`obsidian --headless`)
 - Present-path tests using SDL's dummy video driver and software renderer, checking exact colours, nearest-neighbour scaling, pitch padding, and letterboxing before `SDL_RenderPresent`
@@ -124,4 +189,4 @@ GitHub Actions builds and tests:
 | `linux-asan-ubsan` | Linux, Clang, ASan + UBSan |
 | `linux-tsan` | Linux, Clang, ThreadSanitizer |
 
-M0 has no threads. The TSan job still runs the existing tests.
+The engine has no threads. The TSan job still runs the existing tests.
