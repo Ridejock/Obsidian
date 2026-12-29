@@ -16,6 +16,8 @@
 #include <climits>
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
+#include <string>
 
 namespace {
 
@@ -120,13 +122,14 @@ TEST(WritePpm)
     RasterForge::renderTestPattern(*framebuffer_);
     const std::string path_ = "rasterforge-test.ppm";
     CHECK(RasterForge::writePpm(*framebuffer_, path_));
-    std::FILE* file_ = std::fopen(path_.c_str(), "rb");
-    CHECK(file_ != nullptr);
-    if (file_ != nullptr) {
-        char magic_[3] = {};
-        CHECK(std::fread(magic_, 1, 2, file_) == 2);
+    std::ifstream file_(path_, std::ios::binary);
+    CHECK(static_cast<bool>(file_));
+    if (file_) {
+        char magic_[2] = {};
+        file_.read(magic_, 2);
+        CHECK(file_.gcount() == 2);
         CHECK(magic_[0] == 'P' && magic_[1] == '6');
-        std::fclose(file_);
+        file_.close();
         std::remove(path_.c_str());
     }
 }
