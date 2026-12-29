@@ -1,10 +1,5 @@
-// RasterForge — CPU rasterization library for Obsidian
-// Copyright (C) 2026 Ridejock
-//
-// This program is free software; you can redistribute it and/or modify
-// it under the terms of the GNU General Public License version 2 as
-// published by the Free Software Foundation.
-// See LICENSE for details.
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
 
 #include <RasterForge/Framebuffer.h>
 
@@ -37,6 +32,38 @@ Framebuffer::Framebuffer(int width, int height, int pitchPixels, std::size_t byt
     , m_byteCount(byteCount)
     , m_pixels(std::move(pixels))
 {
+}
+
+Framebuffer::Framebuffer(Framebuffer&& other) noexcept
+    : m_width(other.m_width)
+    , m_height(other.m_height)
+    , m_pitchPixels(other.m_pitchPixels)
+    , m_byteCount(other.m_byteCount)
+    , m_pixels(std::move(other.m_pixels))
+{
+    other.resetEmpty();
+}
+
+Framebuffer& Framebuffer::operator=(Framebuffer&& other) noexcept
+{
+    if (this != &other) {
+        m_width = other.m_width;
+        m_height = other.m_height;
+        m_pitchPixels = other.m_pitchPixels;
+        m_byteCount = other.m_byteCount;
+        m_pixels = std::move(other.m_pixels);
+        other.resetEmpty();
+    }
+    return *this;
+}
+
+void Framebuffer::resetEmpty() noexcept
+{
+    m_width = 0;
+    m_height = 0;
+    m_pitchPixels = 0;
+    m_byteCount = 0;
+    m_pixels.reset();
 }
 
 std::optional<Framebuffer> Framebuffer::tryCreate(int width, int height, int pitchPixels)

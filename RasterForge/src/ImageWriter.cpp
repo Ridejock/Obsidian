@@ -1,10 +1,5 @@
-// RasterForge — CPU rasterization library for Obsidian
-// Copyright (C) 2026 Ridejock
-//
-// This program is free software; you can redistribute it and/or modify
-// it under the terms of the GNU General Public License version 2 as
-// published by the Free Software Foundation.
-// See LICENSE for details.
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
 
 #include <RasterForge/ImageWriter.h>
 
@@ -31,7 +26,15 @@ bool writePpm(const Framebuffer& framebuffer, const std::string& path)
             row_[i_ + 2] = static_cast<char>(color_.b);
         }
         out_.write(row_.data(), static_cast<std::streamsize>(row_.size()));
+        if (!out_) {
+            return false;
+        }
     }
+    out_.flush();
+    if (!out_) {
+        return false;
+    }
+    out_.close();
     return static_cast<bool>(out_);
 }
 

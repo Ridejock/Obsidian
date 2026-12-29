@@ -1,10 +1,5 @@
-// Obsidian — software-rendered 2.5D game engine
-// Copyright (C) 2026 Ridejock
-//
-// This program is free software; you can redistribute it and/or modify
-// it under the terms of the GNU General Public License version 2 as
-// published by the Free Software Foundation.
-// See LICENSE for details.
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
 
 #pragma once
 
@@ -19,14 +14,15 @@ namespace Obsidian {
 
 // Owns video lifetime. Constructed only for windowed presentation.
 // Headless mode never creates a Platform and never initialises a video driver.
+// Non-movable: video lifetime is process-wide and must stay paired.
 class Platform {
 public:
     Platform();
     ~Platform();
     Platform(const Platform&) = delete;
     Platform& operator=(const Platform&) = delete;
-    Platform(Platform&&) noexcept;
-    Platform& operator=(Platform&&) noexcept;
+    Platform(Platform&&) = delete;
+    Platform& operator=(Platform&&) = delete;
 
 private:
     struct Impl;
@@ -48,10 +44,12 @@ public:
     ~Window();
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
-    Window(Window&&) noexcept;
-    Window& operator=(Window&&) noexcept;
+    Window(Window&&) = delete;
+    Window& operator=(Window&&) = delete;
 
     void pollEvents();
+    // Block up to timeoutMs for an event, then drain the queue. Used while minimized.
+    void waitEvents(int timeoutMs);
     [[nodiscard]] bool shouldClose() const;
     [[nodiscard]] bool isMinimized() const;
     [[nodiscard]] int windowWidth() const;
@@ -62,12 +60,20 @@ public:
     void setSize(int width, int height);
     // Best-effort. Some platforms cannot minimize.
     void minimize();
+    void restore();
 
-    // Nearest-neighbour letterboxed present of the CPU framebuffer.
-    // No-op when the window is minimized or the output size is zero.
+    // Upload and draw the framebuffer. Does not present. No-op when minimized
+    // or the output size is zero. Returns true if a frame was drawn.
+    bool draw(const RasterForge::Framebuffer& framebuffer);
+
+    // Present the last drawn frame. Call after draw and after any readback.
+    void swap();
+
+    // Draw then present. Readback must happen after draw and before swap.
     void present(const RasterForge::Framebuffer& framebuffer);
 
-    // Reads the last presented output as tightly packed RGBA8888 bytes.
+    // Reads the current backbuffer as tightly packed RGBA8888 bytes.
+    // Must be called after draw and before swap.
     [[nodiscard]] bool readOutputRgba(std::vector<std::uint8_t>& out, int& width, int& height);
 
 private:

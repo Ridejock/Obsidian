@@ -1,10 +1,5 @@
-// Obsidian — software-rendered 2.5D game engine
-// Copyright (C) 2026 Ridejock
-//
-// This program is free software; you can redistribute it and/or modify
-// it under the terms of the GNU General Public License version 2 as
-// published by the Free Software Foundation.
-// See LICENSE for details.
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
 
 #include "Application.h"
 
@@ -15,30 +10,40 @@
 #include <RasterForge/ImageWriter.h>
 #include <RasterForge/TestPattern.h>
 
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <stdexcept>
+#include <limits>
 #include <string>
+#include <string_view>
+#include <system_error>
 
 namespace Obsidian {
 namespace {
 
 bool parseInt(const char* text, int& value)
 {
-    if (text == nullptr || *text == '\0') {
+    if (text == nullptr) {
         return false;
     }
-    char* end_ = nullptr;
-    const long parsed_ = std::strtol(text, &end_, 10);
-    if (end_ == text || *end_ != '\0') {
+    const std::string_view view_(text);
+    if (view_.empty()) {
         return false;
     }
-    if (parsed_ < static_cast<long>(INT32_MIN) || parsed_ > static_cast<long>(INT32_MAX)) {
+    int parsed_ = 0;
+    const char* const begin_ = view_.data();
+    const char* const end_ = begin_ + view_.size();
+    const std::from_chars_result result_ = std::from_chars(begin_, end_, parsed_);
+    if (result_.ec != std::errc() || result_.ptr != end_) {
         return false;
     }
-    value = static_cast<int>(parsed_);
+    value = parsed_;
     return true;
+}
+
+bool parsePositive(const char* text, int& value)
+{
+    return parseInt(text, value) && value > 0;
 }
 
 } // namespace
@@ -59,31 +64,31 @@ bool parseArgs(int argc, char** argv, AppConfig& config, std::string& error)
             config.headless = true;
         } else if (arg_ == "--width") {
             const char* value_ = needValue("--width");
-            if (value_ == nullptr || !parseInt(value_, config.framebufferWidth)) {
+            if (value_ == nullptr || !parsePositive(value_, config.framebufferWidth)) {
                 error = "invalid --width";
                 return false;
             }
         } else if (arg_ == "--height") {
             const char* value_ = needValue("--height");
-            if (value_ == nullptr || !parseInt(value_, config.framebufferHeight)) {
+            if (value_ == nullptr || !parsePositive(value_, config.framebufferHeight)) {
                 error = "invalid --height";
                 return false;
             }
         } else if (arg_ == "--pitch") {
             const char* value_ = needValue("--pitch");
-            if (value_ == nullptr || !parseInt(value_, config.framebufferPitch)) {
+            if (value_ == nullptr || !parsePositive(value_, config.framebufferPitch)) {
                 error = "invalid --pitch";
                 return false;
             }
         } else if (arg_ == "--window-width") {
             const char* value_ = needValue("--window-width");
-            if (value_ == nullptr || !parseInt(value_, config.windowWidth)) {
+            if (value_ == nullptr || !parsePositive(value_, config.windowWidth)) {
                 error = "invalid --window-width";
                 return false;
             }
         } else if (arg_ == "--window-height") {
             const char* value_ = needValue("--window-height");
-            if (value_ == nullptr || !parseInt(value_, config.windowHeight)) {
+            if (value_ == nullptr || !parsePositive(value_, config.windowHeight)) {
                 error = "invalid --window-height";
                 return false;
             }
@@ -163,12 +168,20 @@ int Application::runWindowed()
     windowConfig_.height = m_config.windowHeight;
     Window window_(windowConfig_);
 
-    int presented_ = 0;
+    std::uint64_t ticks_ = 0;
+    const std::uint64_t frameLimit_ =
+        m_config.frames > 0 ? static_cast<std::uint64_t>(m_config.frames) : 0;
     while (!window_.shouldClose()) {
-        window_.pollEvents();
-        window_.present(*framebuffer_);
-        ++presented_;
-        if (m_config.frames > 0 && presented_ >= m_config.frames) {
+        if (window_.isMinimized()) {
+            window_.waitEvents(16);
+        } else {
+            window_.pollEvents();
+            window_.present(*framebuffer_);
+        }
+        if (ticks_ < std::numeric_limits<std::uint64_t>::max()) {
+            ++ticks_;
+        }
+        if (frameLimit_ > 0 && ticks_ >= frameLimit_) {
             break;
         }
     }

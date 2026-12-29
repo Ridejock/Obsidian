@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Ervin Ashley
+
 # Obsidian CI. Job names are unique and stable so they can become required checks.
 # Push runs only on main; pull requests cover feature branches, so a commit is
 # not built twice for the same change.

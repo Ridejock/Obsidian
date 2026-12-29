@@ -1,10 +1,5 @@
-// RasterForge tests
-// Copyright (C) 2026 Ridejock
-//
-// This program is free software; you can redistribute it and/or modify
-// it under the terms of the GNU General Public License version 2 as
-// published by the Free Software Foundation.
-// See LICENSE for details.
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
 
 #include "Test.h"
 
@@ -18,6 +13,7 @@
 #include <cstdio>
 #include <fstream>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -115,6 +111,55 @@ TEST(DeterministicPatternHashes)
     }
 }
 
+void checkEmpty(RasterForge::Framebuffer& framebuffer)
+{
+    CHECK_EQ(framebuffer.width(), 0);
+    CHECK_EQ(framebuffer.height(), 0);
+    CHECK_EQ(framebuffer.pitchPixels(), 0);
+    CHECK_EQ(framebuffer.pitchBytes(), 0);
+    CHECK_EQ(framebuffer.byteCount(), static_cast<std::size_t>(0));
+    CHECK(framebuffer.pixels() == nullptr);
+    framebuffer.setPixel(0, 0, RasterForge::Color{1, 2, 3, 4});
+    CHECK(framebuffer.pixel(0, 0) == (RasterForge::Color{0, 0, 0, 0}));
+    framebuffer.clear(RasterForge::Color{1, 2, 3, 4});
+    framebuffer.fillRaw(RasterForge::Color{1, 2, 3, 4});
+}
+
+TEST(MoveConstructionLeavesEmptySource)
+{
+    auto created_ = RasterForge::Framebuffer::tryCreate(3, 2, 5);
+    CHECK(created_.has_value());
+    created_->setPixel(1, 1, RasterForge::Color{9, 8, 7, 6});
+    RasterForge::Framebuffer moved_(std::move(*created_));
+    CHECK_EQ(moved_.width(), 3);
+    CHECK_EQ(moved_.height(), 2);
+    CHECK_EQ(moved_.pitchPixels(), 5);
+    CHECK(moved_.pixels() != nullptr);
+    CHECK(moved_.pixel(1, 1) == (RasterForge::Color{9, 8, 7, 6}));
+    checkEmpty(*created_);
+}
+
+TEST(MoveAssignmentOverNonEmptyAndSelfMove)
+{
+    auto source_ = RasterForge::Framebuffer::tryCreate(2, 2, 4);
+    auto target_ = RasterForge::Framebuffer::tryCreate(8, 8);
+    CHECK(source_.has_value());
+    CHECK(target_.has_value());
+    source_->setPixel(0, 1, RasterForge::Color{4, 5, 6, 7});
+    *target_ = std::move(*source_);
+    CHECK_EQ(target_->width(), 2);
+    CHECK_EQ(target_->height(), 2);
+    CHECK_EQ(target_->pitchPixels(), 4);
+    CHECK(target_->pixel(0, 1) == (RasterForge::Color{4, 5, 6, 7}));
+    checkEmpty(*source_);
+
+    RasterForge::Framebuffer& alias_ = *target_;
+    alias_ = std::move(*target_);
+    CHECK_EQ(target_->width(), 2);
+    CHECK_EQ(target_->height(), 2);
+    CHECK(target_->pixel(0, 1) == (RasterForge::Color{4, 5, 6, 7}));
+}
+
 TEST(WritePpm)
 {
     auto framebuffer_ = RasterForge::Framebuffer::tryCreate(2, 2);
@@ -132,4 +177,5 @@ TEST(WritePpm)
         file_.close();
         std::remove(path_.c_str());
     }
+    CHECK(!RasterForge::writePpm(*framebuffer_, "/no/such/obsidian-dir/frame.ppm"));
 }

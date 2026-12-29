@@ -1,10 +1,5 @@
-// Obsidian — software-rendered 2.5D game engine
-// Copyright (C) 2026 Ridejock
-//
-// This program is free software; you can redistribute it and/or modify
-// it under the terms of the GNU General Public License version 2 as
-// published by the Free Software Foundation.
-// See LICENSE for details.
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
 
 #include <Obsidian/Platform.h>
 
@@ -50,6 +45,16 @@ struct Window::Impl {
         }
         if (window != nullptr) {
             SDL_DestroyWindow(window);
+        }
+    }
+
+    void handleEvent(const SDL_Event& event)
+    {
+        if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+            closeRequested = true;
+        }
+        if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
+            closeRequested = true;
         }
     }
 
@@ -106,20 +111,22 @@ Window::Window(const WindowConfig& config)
 }
 
 Window::~Window() = default;
-Window::Window(Window&&) noexcept = default;
-Window& Window::operator=(Window&&) noexcept = default;
 
 void Window::pollEvents()
 {
     SDL_Event event_;
     while (SDL_PollEvent(&event_)) {
-        if (event_.type == SDL_EVENT_QUIT || event_.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
-            m_impl->closeRequested = true;
-        }
-        if (event_.type == SDL_EVENT_KEY_DOWN && event_.key.key == SDLK_ESCAPE) {
-            m_impl->closeRequested = true;
-        }
+        m_impl->handleEvent(event_);
     }
+}
+
+void Window::waitEvents(int timeoutMs)
+{
+    SDL_Event event_;
+    if (SDL_WaitEventTimeout(&event_, timeoutMs)) {
+        m_impl->handleEvent(event_);
+    }
+    pollEvents();
 }
 
 bool Window::shouldClose() const
@@ -184,14 +191,22 @@ void Window::minimize()
     SDL_SyncWindow(m_impl->window);
 }
 
-void Window::present(const RasterForge::Framebuffer& framebuffer)
+void Window::restore()
+{
+    if (!SDL_RestoreWindow(m_impl->window)) {
+        return;
+    }
+    SDL_SyncWindow(m_impl->window);
+}
+
+bool Window::draw(const RasterForge::Framebuffer& framebuffer)
 {
     int outputW_ = 0;
     int outputH_ = 0;
     checkSdl(SDL_GetCurrentRenderOutputSize(m_impl->renderer, &outputW_, &outputH_),
              "SDL_GetCurrentRenderOutputSize failed");
     if (isMinimized() || outputW_ <= 0 || outputH_ <= 0) {
-        return;
+        return false;
     }
 
     m_impl->ensureTexture(framebuffer.width(), framebuffer.height());
@@ -203,7 +218,19 @@ void Window::present(const RasterForge::Framebuffer& framebuffer)
     checkSdl(SDL_RenderClear(m_impl->renderer), "SDL_RenderClear failed");
     checkSdl(SDL_RenderTexture(m_impl->renderer, m_impl->texture, nullptr, nullptr),
              "SDL_RenderTexture failed");
+    return true;
+}
+
+void Window::swap()
+{
     checkSdl(SDL_RenderPresent(m_impl->renderer), "SDL_RenderPresent failed");
+}
+
+void Window::present(const RasterForge::Framebuffer& framebuffer)
+{
+    if (draw(framebuffer)) {
+        swap();
+    }
 }
 
 bool Window::readOutputRgba(std::vector<std::uint8_t>& out, int& width, int& height)

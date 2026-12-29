@@ -28,15 +28,17 @@ ctest --test-dir build/rasterforge --output-on-failure
 
 **Presentation.** The platform uploads the framebuffer to an SDL3 streaming texture with the buffer's pitch in bytes, draws with nearest-neighbour sampling, and letterboxes to preserve the framebuffer aspect ratio. Unused window area is cleared to black. The window is created resizable and with high-DPI pixel density. Present is skipped while the window is minimized or the render output size is zero. SDL failures throw with `SDL_GetError()`.
 
-**Ownership.** Framebuffers, windows, renderers, and textures are RAII types. Copying is disabled; moves are allowed where the underlying handle can move.
+**Ownership.** Framebuffers, windows, renderers, and textures are RAII types. Copying is disabled. A moved-from `Framebuffer` is left empty: zero width, height, and pitch, and no pixel storage. Accessors on that empty buffer stay safe. `Platform` and `Window` are not movable, because SDL video lifetime is process-wide and must stay paired with one owner.
+
+**Minimized windows.** While the window is minimized the present path is skipped and the event loop waits for the next event with a short timeout, so the process does not busy-spin. Restore and quit still wake the loop. A `--frames` run counts those idle iterations toward the frame limit so a minimized window cannot hang the run. The idle counter is 64-bit and does not wrap in any practical run.
 
 ## Licensing and upstream source
 
-The repository `LICENSE` file is the GNU General Public License, version 2. The original README described the project as “Licensed under GPL-2.0.” Whether Obsidian is **GPL-2.0-only** or **GPL-2.0-or-later** is not stated by a project copyright notice. That choice is left to the owner.
+Original Obsidian and RasterForge code is licensed under **GPL-2.0-or-later**. Source, build, and workflow files carry `SPDX-License-Identifier: GPL-2.0-or-later` and `Copyright (C) 2026 Ervin Ashley`. The repository `LICENSE` file is the unmodified GNU General Public License, version 2.
 
-M0 incorporates **no Doom or other upstream game source**. When later milestones do incorporate original Doom source, each derived file will keep the upstream copyright and permission notices, record the origin, and remain under a GPL-2.0-compatible license. Commercial game assets, including WAD files, are not part of this repository; `*.wad` is ignored in any capitalization.
+M0 incorporates **no Doom or other upstream game source**. When later milestones do incorporate original Doom source, each derived file will keep the upstream copyright and permission notices, record the origin, and remain under the upstream license terms. Commercial game assets, including WAD files, are not part of this repository; `*.wad` is ignored in any capitalization.
 
-SDL 3.4.22 is fetched at configure time (zlib license). It is not vendored. Audio, joystick, haptic, camera, HIDAPI, and D-Bus are disabled for this milestone.
+SDL 3.4.22 is fetched at configure time and keeps its own zlib license. It is not vendored. Audio, joystick, haptic, camera, HIDAPI, and D-Bus are disabled for this milestone.
 
 ## Requirements
 
@@ -81,9 +83,11 @@ Default framebuffer size is 320×200. Default window size is 960×600.
 
 `ctest` runs:
 
-- RasterForge unit tests: invalid and overflowing dimensions, 1×1, odd sizes, pitch wider than width, fixed framebuffer hashes, PPM output
+- RasterForge unit tests: invalid and overflowing dimensions, 1×1, odd sizes, pitch wider than width, fixed framebuffer hashes, PPM output, and Framebuffer move construction and assignment
+- CLI parsing tests for empty, negative, trailing, and overflowing integers
 - Headless application smoke (`obsidian --headless`)
-- Present-path tests using SDL's dummy video driver and software renderer
+- Present-path tests using SDL's dummy video driver and software renderer, checking exact colours, nearest-neighbour scaling, pitch padding, and letterboxing before `SDL_RenderPresent`
+- A short dummy-driver `--frames` run
 - The SDL isolation check
 
 Deterministic hashes use integer math and FNV-1a 64 over the visible RGBA bytes plus width, height, and format.

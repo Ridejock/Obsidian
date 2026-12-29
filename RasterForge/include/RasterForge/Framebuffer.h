@@ -1,10 +1,5 @@
-// RasterForge — CPU rasterization library for Obsidian
-// Copyright (C) 2026 Ridejock
-//
-// This program is free software; you can redistribute it and/or modify
-// it under the terms of the GNU General Public License version 2 as
-// published by the Free Software Foundation.
-// See LICENSE for details.
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
 
 #pragma once
 
@@ -25,8 +20,8 @@ public:
     [[nodiscard]] static std::optional<Framebuffer> tryCreate(int width, int height,
                                                               int pitchPixels = 0);
 
-    Framebuffer(Framebuffer&&) noexcept = default;
-    Framebuffer& operator=(Framebuffer&&) noexcept = default;
+    Framebuffer(Framebuffer&& other) noexcept;
+    Framebuffer& operator=(Framebuffer&& other) noexcept;
     Framebuffer(const Framebuffer&) = delete;
     Framebuffer& operator=(const Framebuffer&) = delete;
     ~Framebuffer() = default;
@@ -51,6 +46,8 @@ public:
 private:
     Framebuffer(int width, int height, int pitchPixels, std::size_t byteCount,
                 std::unique_ptr<std::uint8_t[]> pixels);
+
+    void resetEmpty() noexcept;
 
     int m_width = 0;
     int m_height = 0;

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Ervin Ashley
+
 # AddressSanitizer + UndefinedBehaviorSanitizer, and ThreadSanitizer.
 # Flags are applied globally so FetchContent SDL is instrumented too.
 # TSan cannot be combined with ASan.

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Ervin Ashley
+
 cmake_minimum_required(VERSION 3.24)
 
 # Standalone: cmake -S RasterForge -B build/rasterforge

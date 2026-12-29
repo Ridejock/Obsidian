@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Ervin Ashley
+
 # SDL3 is fetched only for the platform layer. RasterForge never includes this file.
 include(FetchContent)
 
