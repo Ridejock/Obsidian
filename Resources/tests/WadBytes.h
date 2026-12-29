@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -151,7 +152,7 @@ inline std::filesystem::path uniqueTempPath(std::string_view stem)
     static int counter_ = 0;
     ++counter_;
     const std::filesystem::path dir_ = std::filesystem::temp_directory_path();
-    return dir_ / (std::string(stem) + "-" + std::to_string(counter_) + ".bin");
+    return dir_ / std::format("{}-{}.bin", stem, counter_);
 }
 
 inline bool writeFile(const std::filesystem::path& path, const std::vector<std::byte>& data)

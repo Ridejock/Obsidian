@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -41,10 +42,7 @@ inline void fail(const char* file, int line, const std::string& message)
 
 inline std::string toString(std::uint64_t value)
 {
-    char buffer_[32];
-    std::snprintf(buffer_, sizeof(buffer_), "0x%016llx",
-                  static_cast<unsigned long long>(value));
-    return buffer_;
+    return std::format("0x{:016x}", value);
 }
 
 } // namespace Test

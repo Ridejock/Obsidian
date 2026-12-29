@@ -13,6 +13,7 @@
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
+#include <format>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -54,7 +55,7 @@ bool parseArgs(int argc, char** argv, AppConfig& config, std::string& error)
         const std::string arg_ = argv[i_];
         auto needValue = [&](const char* name) -> const char* {
             if (i_ + 1 >= argc) {
-                error = std::string("missing value for ") + name;
+                error = std::format("missing value for {}", name);
                 return nullptr;
             }
             return argv[++i_];
@@ -108,7 +109,7 @@ bool parseArgs(int argc, char** argv, AppConfig& config, std::string& error)
             error = "help";
             return false;
         } else {
-            error = "unknown argument: " + arg_;
+            error = std::format("unknown argument: {}", arg_);
             return false;
         }
     }

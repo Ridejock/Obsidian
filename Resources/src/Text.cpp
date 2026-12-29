@@ -3,7 +3,7 @@
 
 #include <Resources/Text.h>
 
-#include <cstdio>
+#include <format>
 
 namespace Resources {
 
@@ -18,9 +18,7 @@ std::string escapeLumpName(std::string_view name)
         } else if (ch_ >= 32 && ch_ <= 126) {
             out_.push_back(static_cast<char>(ch_));
         } else {
-            char buf_[5];
-            std::snprintf(buf_, sizeof(buf_), "\\x%02X", static_cast<unsigned>(ch_));
-            out_ += buf_;
+            out_ += std::format("\\x{:02X}", static_cast<unsigned>(ch_));
         }
     }
     return out_;

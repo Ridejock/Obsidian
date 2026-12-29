@@ -3,6 +3,7 @@
 
 #include <Obsidian/Platform.h>
 
+#include <format>
 #include <stdexcept>
 #include <string>
 
@@ -21,7 +22,7 @@ Platform::Platform()
 {
     SDL_SetMainReady();
     if (!SDL_Init(SDL_INIT_VIDEO)) {
-        throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
+        throw std::runtime_error(std::format("SDL_Init failed: {}", SDL_GetError()));
     }
     m_impl->initialized = true;
 }

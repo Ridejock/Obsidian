@@ -3,6 +3,7 @@
 
 #include <Obsidian/Platform.h>
 
+#include <format>
 #include <stdexcept>
 #include <string>
 
@@ -15,7 +16,7 @@ namespace {
 
 [[noreturn]] void throwSdl(const char* what)
 {
-    throw std::runtime_error(std::string(what) + ": " + SDL_GetError());
+    throw std::runtime_error(std::format("{}: {}", what, SDL_GetError()));
 }
 
 void checkSdl(bool ok, const char* what)
