@@ -6,6 +6,7 @@
 
 #include <Resources/WadArchive.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -31,6 +32,20 @@ std::string readAll(const std::filesystem::path& path)
     std::ostringstream buffer_;
     buffer_ << in_.rdbuf();
     return buffer_.str();
+}
+
+// Windows text-mode stdout turns '\n' into "\r\n" when redirected.
+std::string normalizeNewlines(std::string text)
+{
+    std::string out_;
+    out_.reserve(text.size());
+    for (std::size_t i_ = 0; i_ < text.size(); ++i_) {
+        if (text[i_] == '\r' && i_ + 1 < text.size() && text[i_ + 1] == '\n') {
+            continue;
+        }
+        out_.push_back(text[i_]);
+    }
+    return out_;
 }
 
 int decodeExit(int status)
@@ -64,8 +79,8 @@ RunResult runInspector(const std::string& arguments)
 #endif
     RunResult result_;
     result_.exitCode = decodeExit(std::system(command_.c_str()));
-    result_.out = readAll(outPath_);
-    result_.err = readAll(errPath_);
+    result_.out = normalizeNewlines(readAll(outPath_));
+    result_.err = normalizeNewlines(readAll(errPath_));
     std::filesystem::remove(outPath_);
     std::filesystem::remove(errPath_);
     return result_;
