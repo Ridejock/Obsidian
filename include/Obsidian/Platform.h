@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
+
+#pragma once
+
+#include <RasterForge/Framebuffer.h>
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace Obsidian {
+
+// Owns video lifetime. Constructed only for windowed presentation.
+// Headless mode never creates a Platform and never initialises a video driver.
+// Non-movable: video lifetime is process-wide and must stay paired.
+class Platform {
+public:
+    Platform();
+    ~Platform();
+    Platform(const Platform&) = delete;
+    Platform& operator=(const Platform&) = delete;
+    Platform(Platform&&) = delete;
+    Platform& operator=(Platform&&) = delete;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
+
+struct WindowConfig {
+    std::string title = "Obsidian";
+    int width = 960;
+    int height = 600;
+    bool resizable = true;
+    bool highPixelDensity = true;
+};
+
+// Window + streaming texture presenter. Public API has no third-party types.
+class Window {
+public:
+    explicit Window(const WindowConfig& config);
+    ~Window();
+    Window(const Window&) = delete;
+    Window& operator=(const Window&) = delete;
+    Window(Window&&) = delete;
+    Window& operator=(Window&&) = delete;
+
+    void pollEvents();
+    // Block up to timeoutMs for an event, then drain the queue. Used while minimized.
+    void waitEvents(int timeoutMs);
+    [[nodiscard]] bool shouldClose() const;
+    [[nodiscard]] bool isMinimized() const;
+    [[nodiscard]] int windowWidth() const;
+    [[nodiscard]] int windowHeight() const;
+    [[nodiscard]] int pixelWidth() const;
+    [[nodiscard]] int pixelHeight() const;
+
+    void setSize(int width, int height);
+    // Best-effort. Some platforms cannot minimize.
+    void minimize();
+    void restore();
+
+    // Upload and draw the framebuffer. Does not present. No-op when minimized
+    // or the output size is zero. Returns true if a frame was drawn.
+    bool draw(const RasterForge::Framebuffer& framebuffer);
+
+    // Present the last drawn frame. Call after draw and after any readback.
+    void swap();
+
+    // Draw then present. Readback must happen after draw and before swap.
+    void present(const RasterForge::Framebuffer& framebuffer);
+
+    // Reads the current backbuffer as tightly packed RGBA8888 bytes.
+    // Must be called after draw and before swap.
+    [[nodiscard]] bool readOutputRgba(std::vector<std::uint8_t>& out, int& width, int& height);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
+
+} // namespace Obsidian

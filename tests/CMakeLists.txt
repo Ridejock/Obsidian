@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Ervin Ashley
+
+add_executable(ObsidianPresentTests TestMain.cpp PresentTests.cpp)
+target_include_directories(ObsidianPresentTests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+target_link_libraries(ObsidianPresentTests PRIVATE Obsidian::Platform)
+obsidian_set_warnings(ObsidianPresentTests)
+add_test(NAME ObsidianPresentTests COMMAND ObsidianPresentTests)
+set_property(TEST ObsidianPresentTests PROPERTY ENVIRONMENT
+    "SDL_VIDEODRIVER=dummy"
+    "SDL_RENDER_DRIVER=software"
+)
+
+add_executable(ObsidianCliTests TestMain.cpp CliTests.cpp ${PROJECT_SOURCE_DIR}/src/App/Application.cpp)
+target_include_directories(ObsidianCliTests PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests
+    ${PROJECT_SOURCE_DIR}/src
+)
+target_link_libraries(ObsidianCliTests PRIVATE Obsidian::Platform)
+obsidian_set_warnings(ObsidianCliTests)
+add_test(NAME ObsidianCliTests COMMAND ObsidianCliTests)
+
+add_test(NAME ObsidianWindowedFrames
+    COMMAND obsidian --frames 2 --window-width 64 --window-height 48
+)
+set_property(TEST ObsidianWindowedFrames PROPERTY ENVIRONMENT
+    "SDL_VIDEODRIVER=dummy"
+    "SDL_RENDER_DRIVER=software"
+)
+
+add_test(NAME ObsidianHeadless
+    COMMAND obsidian --headless --width 320 --height 200 --output ${CMAKE_CURRENT_BINARY_DIR}/headless.ppm
+)
+
+add_test(NAME CheckNoSdlLeak
+    COMMAND ${CMAKE_COMMAND}
+        -DOBSIDIAN_SOURCE_DIR=${PROJECT_SOURCE_DIR}
+        -P ${PROJECT_SOURCE_DIR}/cmake/CheckNoSdlLeak.cmake
+)

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Ervin Ashley
+
+cmake_minimum_required(VERSION 3.24)
+
+project(Obsidian
+    VERSION 0.1.0
+    DESCRIPTION "Software-rendered 2.5D game engine"
+    LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+
+if(NOT DEFINED CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+endif()
+if(NOT DEFINED CMAKE_LIBRARY_OUTPUT_DIRECTORY)
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+endif()
+if(NOT DEFINED CMAKE_ARCHIVE_OUTPUT_DIRECTORY)
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+endif()
+
+option(OBSIDIAN_BUILD_TESTS "Build unit tests (run with ctest)" ${PROJECT_IS_TOP_LEVEL})
+option(OBSIDIAN_WARNINGS_AS_ERRORS "Treat warnings as errors on Obsidian/RasterForge targets" OFF)
+option(OBSIDIAN_ASAN "Build with AddressSanitizer" OFF)
+option(OBSIDIAN_UBSAN "Build with UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
+option(OBSIDIAN_TSAN "Build with ThreadSanitizer (GCC/Clang)" OFF)
+
+include(cmake/CompilerWarnings.cmake)
+include(cmake/Sanitizers.cmake)
+
+set(RASTERFORGE_BUILD_TESTS ${OBSIDIAN_BUILD_TESTS} CACHE BOOL "" FORCE)
+add_subdirectory(RasterForge)
+
+include(cmake/Dependencies.cmake)
+add_subdirectory(src)
+
+if(OBSIDIAN_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
