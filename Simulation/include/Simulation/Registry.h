@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace Simulation {
@@ -54,6 +55,11 @@ public:
     void recordOverlap(OverlapEvent event);
     [[nodiscard]] const std::vector<OverlapEvent>& overlaps() const { return m_overlaps; }
     void clearOverlaps();
+    [[nodiscard]] const std::vector<std::pair<EntityId, EntityId>>& activeOverlaps() const
+    {
+        return m_activeOverlaps;
+    }
+    void setActiveOverlaps(std::vector<std::pair<EntityId, EntityId>> overlaps);
 
     // Test seam for generation overflow. Production code never calls this.
     void debugForceGeneration(std::uint32_t index, std::uint32_t generation);
@@ -85,6 +91,7 @@ private:
     std::vector<SpawnRequest> m_pendingCreates;
     std::vector<EntityId> m_pendingDestroys;
     std::vector<OverlapEvent> m_overlaps;
+    std::vector<std::pair<EntityId, EntityId>> m_activeOverlaps;
     EntityId m_player;
 };
 

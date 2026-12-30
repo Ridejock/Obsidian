@@ -51,6 +51,7 @@
         "schema_version": 1,
         "id": "doom_candelabra",
         "components": {
+            "collider": { "radius": 16.0, "height": 16.0, "solid": true },
             "visual": { "sprite": "CBRA", "animation": "idle", "full_bright": true }
         }
     },
@@ -58,7 +59,16 @@
         "schema_version": 1,
         "id": "doom_torch",
         "components": {
+            "collider": { "radius": 16.0, "height": 16.0, "solid": true },
             "visual": { "sprite": "TBLU", "animation": "idle", "full_bright": true }
+        }
+    },
+    {
+        "schema_version": 1,
+        "id": "doom_burning_barrel",
+        "components": {
+            "collider": { "radius": 16.0, "height": 16.0, "solid": true },
+            "visual": { "sprite": "FCAN", "animation": "idle", "full_bright": true }
         }
     }
 ]

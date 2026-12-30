@@ -263,6 +263,75 @@ TEST(TriggerEmitsOverlapEvents)
     (void)sim_.spawnEntity(trigger_);
     sim_.tick({});
     CHECK(!sim_.entitySnapshot().overlaps.empty());
+    CHECK(sim_.entitySnapshot().overlaps.front().kind == Simulation::OverlapKind::Enter);
+    sim_.tick({});
+    CHECK(sim_.entitySnapshot().overlaps.front().kind == Simulation::OverlapKind::Stay);
+}
+
+TEST(TriggerEnterExitAndDestroy)
+{
+    Simulation::Simulator sim_;
+    sim_.setWorld(Geom::closedRoom());
+    CHECK(sim_.spawn(40.0, 40.0, 0.0));
+    Simulation::SpawnRequest trigger_;
+    trigger_.transform = {128.0, 128.0, 0.0, 0.0};
+    trigger_.collider = Simulation::Collider{16.0, 56.0, false, true};
+    trigger_.trigger = Simulation::OverlapSensor{};
+    (void)sim_.spawnEntity(trigger_);
+    Simulation::SpawnRequest body_ = solidAt(128.0, 128.0, 0.0, 8.0, 32.0);
+    const Simulation::EntityId id_ = sim_.spawnEntity(body_);
+    sim_.tick({});
+    bool entered_ = false;
+    for (const Simulation::OverlapEvent& event_ : sim_.entitySnapshot().overlaps) {
+        if (event_.other == id_ && event_.kind == Simulation::OverlapKind::Enter) {
+            entered_ = true;
+        }
+    }
+    CHECK(entered_);
+    sim_.queueDestroy(id_);
+    sim_.tick({});
+    bool exited_ = false;
+    for (const Simulation::OverlapEvent& event_ : sim_.entitySnapshot().overlaps) {
+        if (event_.other == id_ && event_.kind == Simulation::OverlapKind::Exit) {
+            exited_ = true;
+        }
+    }
+    CHECK(exited_);
+}
+
+TEST(ElevatedNonGravityEntityStaysPut)
+{
+    Simulation::Simulator sim_;
+    sim_.setWorld(Geom::closedRoom(256.0, 0.0, 256.0));
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    Simulation::SpawnRequest floating_;
+    floating_.transform = {128.0, 128.0, 56.0, 0.0};
+    floating_.collider = Simulation::Collider{16.0, 32.0, true, false};
+    const Simulation::EntityId id_ = sim_.spawnEntity(floating_);
+    sim_.tick({});
+    CHECK(std::abs(sim_.registry().transform(id_)->z - 56.0) < 1.0e-9);
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    for (int i_ = 0; i_ < 80; ++i_) {
+        sim_.tick(command_);
+    }
+    CHECK(sim_.player().x > 140.0);
+    CHECK(std::abs(sim_.registry().transform(id_)->z - 56.0) < 1.0e-9);
+}
+
+TEST(GravityEntityFallsFromAboveFloor)
+{
+    Simulation::Simulator sim_;
+    sim_.setWorld(Geom::closedRoom());
+    CHECK(sim_.spawn(64.0, 64.0, 0.0));
+    Simulation::SpawnRequest falling_ = solidAt(160.0, 160.0, 48.0, 10.0, 32.0);
+    falling_.motion->gravity = true;
+    falling_.motion->grounded = false;
+    const Simulation::EntityId id_ = sim_.spawnEntity(falling_);
+    for (int i_ = 0; i_ < 80; ++i_) {
+        sim_.tick({});
+    }
+    CHECK(sim_.registry().transform(id_)->z < 1.0);
 }
 
 TEST(DeterministicReplayWithEntities)
@@ -380,6 +449,53 @@ TEST(LiftCarriesGroundedEntity)
         }
     }
     CHECK(carried_);
+}
+
+TEST(LiftCarriesNonColliderDecoration)
+{
+    Simulation::World world_;
+    world_.sectors.push_back({0.0, 192.0, 0});
+    world_.sectors.push_back({64.0, 192.0, 2});
+    world_.sectors.push_back({0.0, 192.0, 0});
+    Geom::addBox(world_, 0.0, 0.0, 128.0, 128.0, 0);
+    world_.segments[2] = Geom::wall(128.0, 128.0, 128.0, 0.0, 0, 1, false);
+    world_.segments.push_back(Geom::wall(128.0, 128.0, 192.0, 128.0, 1));
+    world_.segments.push_back(Geom::wall(192.0, 128.0, 192.0, 0.0, 1, 2, false));
+    world_.segments.push_back(Geom::wall(192.0, 0.0, 128.0, 0.0, 1));
+    world_.segments.push_back(Geom::wall(192.0, 128.0, 320.0, 128.0, 2));
+    world_.segments.push_back(Geom::wall(320.0, 128.0, 320.0, 0.0, 2));
+    world_.segments.push_back(Geom::wall(320.0, 0.0, 192.0, 0.0, 2));
+    world_.segments.push_back(Geom::wall(150.0, 16.0, 150.0, 112.0, 1, 1, false));
+    Simulation::Trigger trigger_;
+    trigger_.segment = static_cast<int>(world_.segments.size() - 1);
+    trigger_.kind = Simulation::TriggerKind::WalkOver;
+    trigger_.repeat = Simulation::RepeatMode::Repeatable;
+    trigger_.action.kind = Simulation::ActionKind::LiftLowerWaitRaise;
+    trigger_.action.tag = 2;
+    trigger_.action.speed = 70.0;
+    trigger_.action.waitSeconds = 2.0;
+    world_.triggers.push_back(trigger_);
+
+    Simulation::Simulator sim_;
+    sim_.setWorld(std::move(world_));
+    CHECK(sim_.spawn(140.0, 64.0, 0.0));
+    Simulation::SpawnRequest fern_;
+    fern_.transform = {176.0, 96.0, 64.0, 0.0};
+    fern_.visual = Simulation::Visual{"fern", "idle", 0, 1, 1, 0, false};
+    const Simulation::EntityId id_ = sim_.spawnEntity(fern_);
+    Simulation::MoveCommand walk_;
+    walk_.forward = 1.0;
+    for (int i_ = 0; i_ < 20; ++i_) {
+        sim_.tick(walk_);
+    }
+    for (int i_ = 0; i_ < 400; ++i_) {
+        sim_.tick({});
+        if (sim_.world().sectors[1].floorHeight < 1.0) {
+            break;
+        }
+    }
+    CHECK(sim_.world().sectors[1].floorHeight < 1.0);
+    CHECK(std::abs(sim_.registry().transform(id_)->z) < 1.0);
 }
 
 TEST(DoorObstructsForSolidEntity)

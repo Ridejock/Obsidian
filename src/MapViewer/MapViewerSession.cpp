@@ -322,9 +322,16 @@ std::filesystem::path MapViewerSession::resolveDataFile(const std::filesystem::p
     if (!requested.empty()) {
         return requested;
     }
-    const std::filesystem::path local_ = std::filesystem::path("data") / std::string(fallback);
-    if (std::filesystem::exists(local_)) {
-        return local_;
+    const std::filesystem::path candidates_[] = {
+        std::filesystem::path("data") / std::string(fallback),
+        std::filesystem::path("bin") / "data" / std::string(fallback),
+        std::filesystem::path("..") / "bin" / "data" / std::string(fallback),
+        std::filesystem::path("..") / "data" / std::string(fallback),
+    };
+    for (const std::filesystem::path& candidate_ : candidates_) {
+        if (std::filesystem::exists(candidate_)) {
+            return candidate_;
+        }
     }
     return {};
 }
@@ -363,7 +370,8 @@ void MapViewerSession::prepareScene()
     m_scene.setAnimations(m_spriteData.animations);
     std::vector<Render::SpriteInstance> sprites_;
     std::vector<std::string> notes_;
-    buildMapSprites(level_, m_catalog, m_spriteData, m_spriteDefs, sprites_, notes_);
+    buildMapSprites(level_, m_catalog, m_spriteData, m_spriteDefs, sprites_, notes_,
+                    &m_staticThingTypes);
     m_scene.setSpriteDefs(m_spriteDefs);
     m_sprites = sprites_;
     m_staticSprites = sprites_;
@@ -454,6 +462,7 @@ void MapViewerSession::rebuildCollisionWorld()
     m_collisionWorld = collisionWorldFromLevel(level_);
     m_simulator.setWorld(m_collisionWorld);
     m_entityWorld = false;
+    m_entitiesSpawned = false;
 }
 
 void MapViewerSession::spawnPlayer()
@@ -679,7 +688,6 @@ void MapViewerSession::setPlayerMode(bool enabled)
         m_playerMode = false;
         if (m_entityWorld && !m_maps.maps().empty() &&
             m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "ENTITIES") {
-            m_entityWorld = false;
             m_sprites = m_staticSprites;
             m_scene.setSprites(m_sprites);
         }
@@ -796,19 +804,18 @@ void MapViewerSession::loadEntityDefinitions()
 
 void MapViewerSession::spawnWorldEntities()
 {
-    m_entityWorld = false;
-    m_overlapEvents = 0;
     m_simulator.setDefinitions(m_entityDefinitions);
     if (m_maps.maps().empty()) {
         return;
     }
+    if (m_entitiesSpawned) {
+        applyEntitySprites();
+        return;
+    }
     const Map::Level& level_ = m_maps.maps()[static_cast<std::size_t>(m_index)];
     if (level_.name() == "ENTITIES") {
-        if (m_entityWorld) {
-            applyEntitySprites();
-            return;
-        }
         m_entityWorld = true;
+        m_entitiesSpawned = true;
         auto spawn_ = [&](std::string_view id, double x, double y, double yaw) {
             Simulation::Transform transform_;
             transform_.x = x;
@@ -839,6 +846,7 @@ void MapViewerSession::spawnWorldEntities()
         return;
     }
     m_entityWorld = true;
+    m_entitiesSpawned = true;
     for (const Map::Thing& thing_ : level_.things()) {
         const auto found_ = m_doomEntityThings.find(static_cast<int>(thing_.type));
         if (found_ == m_doomEntityThings.end()) {
@@ -865,7 +873,16 @@ void MapViewerSession::applyEntitySprites()
         return;
     }
     m_sprites.clear();
+    if (m_staticSprites.size() == m_staticThingTypes.size()) {
+        for (std::size_t i_ = 0; i_ < m_staticSprites.size(); ++i_) {
+            if (m_doomEntityThings.find(m_staticThingTypes[i_]) != m_doomEntityThings.end()) {
+                continue;
+            }
+            m_sprites.push_back(m_staticSprites[i_]);
+        }
+    }
     const Simulation::EntitySnapshot& snapshot_ = m_simulator.entitySnapshot();
+    bool defsChanged_ = false;
     for (const Simulation::EntityVisualState& visual_ : snapshot_.visuals) {
         int defIndex_ = -1;
         const auto existing_ = m_spriteIndex.find(visual_.sprite);
@@ -882,18 +899,20 @@ void MapViewerSession::applyEntitySprites()
                     break;
                 }
             }
+            std::vector<std::string> notes_;
             for (int frameIndex_ = 0; frameIndex_ < frames_; ++frameIndex_) {
-                Render::SpriteFrameDef frame_;
-                const char letter_ = static_cast<char>('A' + frameIndex_);
-                frame_.patch = visual_.sprite + letter_ + "0";
-                frame_.frame = frameIndex_;
-                frame_.rotation = 0;
-                def_.frames.push_back(frame_);
+                discoverSpriteFrames(m_catalog, visual_.sprite,
+                                     static_cast<char>('A' + frameIndex_), frameIndex_, def_,
+                                     notes_);
+            }
+            if (def_.frames.empty()) {
+                m_spriteIndex[visual_.sprite] = -1;
+                continue;
             }
             defIndex_ = static_cast<int>(m_spriteDefs.size());
             m_spriteIndex[visual_.sprite] = defIndex_;
             m_spriteDefs.push_back(std::move(def_));
-            m_scene.setSpriteDefs(m_spriteDefs);
+            defsChanged_ = true;
         }
         if (defIndex_ < 0) {
             continue;
@@ -908,7 +927,20 @@ void MapViewerSession::applyEntitySprites()
         sprite_.fullBright = visual_.fullBright;
         m_sprites.push_back(sprite_);
     }
-    m_overlapEvents = static_cast<int>(snapshot_.overlaps.size());
+    if (defsChanged_) {
+        m_scene.setSpriteDefs(m_spriteDefs);
+    }
+    m_overlapEnters = 0;
+    m_overlapExits = 0;
+    m_overlapEvents = 0;
+    for (const Simulation::OverlapEvent& event_ : snapshot_.overlaps) {
+        if (event_.kind == Simulation::OverlapKind::Enter) {
+            ++m_overlapEnters;
+            ++m_overlapEvents;
+        } else if (event_.kind == Simulation::OverlapKind::Exit) {
+            ++m_overlapExits;
+        }
+    }
     m_scene.setSprites(m_sprites);
 }
 
@@ -1275,8 +1307,9 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
             }
         }
         drawText(framebuffer, 8, playerY_ + 12,
-                 std::format("doors open {} moving {}  lifts moving {}  use E  overlaps {}",
-                             doorsOpen_, doorsMoving_, liftsMoving_, m_overlapEvents),
+                 std::format("doors open {} moving {}  lifts moving {}  use E  enter {} exit {}",
+                             doorsOpen_, doorsMoving_, liftsMoving_, m_overlapEnters,
+                             m_overlapExits),
                  kText);
     }
 }

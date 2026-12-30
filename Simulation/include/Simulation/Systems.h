@@ -17,6 +17,9 @@ void updateEntityMotion(World& world, EntityRegistry& registry, const Simulation
 
 // Overlap-only volumes emit events when another collidable footprint enters.
 void detectOverlapEvents(EntityRegistry& registry);
+// After destruction, emit Exit for any tracked pair whose trigger or other
+// entity is no longer alive.
+void emitDestroyedOverlapExits(EntityRegistry& registry);
 
 // Tick-driven animation frames and lifetime counters. Expired lifetimes
 // queue destruction; they do not destroy during this pass.

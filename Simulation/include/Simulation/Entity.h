@@ -155,9 +155,16 @@ struct EntityVisualState {
     bool fullBright = false;
 };
 
+enum class OverlapKind {
+    Enter,
+    Stay,
+    Exit,
+};
+
 struct OverlapEvent {
     EntityId trigger;
     EntityId other;
+    OverlapKind kind = OverlapKind::Enter;
 };
 
 // Read-only visual and event state published once per tick.

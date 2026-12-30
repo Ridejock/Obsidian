@@ -30,6 +30,12 @@ struct ViewerSpriteData {
 
 void buildMapSprites(const Map::Level& level, const Graphics::Catalog& catalog,
                      const ViewerSpriteData& data, std::vector<Render::SpriteDef>& defs,
-                     std::vector<Render::SpriteInstance>& sprites, std::vector<std::string>& notes);
+                     std::vector<Render::SpriteInstance>& sprites, std::vector<std::string>& notes,
+                     std::vector<int>* thingTypes = nullptr);
+
+// Discovers rotation frames for one animation letter. rotation 0 is the
+// any-angle lump; otherwise rotations 1-8 and mirrored pairs are used.
+void discoverSpriteFrames(const Graphics::Catalog& catalog, std::string_view spriteName, char frame,
+                          int frameIndex, Render::SpriteDef& def, std::vector<std::string>& notes);
 
 } // namespace Obsidian

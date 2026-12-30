@@ -25,4 +25,4 @@
 55 doom_torch
 56 doom_torch
 57 doom_torch
-70 doom_candle
+70 doom_burning_barrel

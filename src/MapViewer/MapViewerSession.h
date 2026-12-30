@@ -118,6 +118,10 @@ public:
     [[nodiscard]] std::string statusLine() const;
     [[nodiscard]] const std::string& playerModeNote() const { return m_playerModeNote; }
     [[nodiscard]] const Render::FrameStats& stats() const { return m_stats; }
+    [[nodiscard]] std::size_t liveEntityCount() const { return m_simulator.registry().liveCount(); }
+    [[nodiscard]] std::size_t spriteInstanceCount() const { return m_sprites.size(); }
+    [[nodiscard]] int overlapEnterCount() const { return m_overlapEnters; }
+    [[nodiscard]] int overlapExitCount() const { return m_overlapExits; }
     void writeDiagnostics() const;
     void fitCurrent();
 
@@ -175,11 +179,15 @@ private:
     std::vector<Render::SpriteDef> m_spriteDefs;
     std::vector<Render::SpriteInstance> m_sprites;
     std::vector<Render::SpriteInstance> m_staticSprites;
+    std::vector<int> m_staticThingTypes;
     std::unordered_map<std::string, int> m_spriteIndex;
     Simulation::DefinitionTable m_entityDefinitions;
     std::unordered_map<int, std::string> m_doomEntityThings;
     bool m_entityWorld = false;
+    bool m_entitiesSpawned = false;
     int m_overlapEvents = 0;
+    int m_overlapEnters = 0;
+    int m_overlapExits = 0;
     std::uint64_t m_appliedHeightVersion = 0;
     std::filesystem::path m_spritesPath;
     std::filesystem::path m_animsPath;

@@ -40,6 +40,7 @@ void EntityRegistry::reset()
     m_pendingCreates.clear();
     m_pendingDestroys.clear();
     m_overlaps.clear();
+    m_activeOverlaps.clear();
     m_player = {};
 }
 
@@ -251,6 +252,11 @@ void EntityRegistry::recordOverlap(OverlapEvent event)
 void EntityRegistry::clearOverlaps()
 {
     m_overlaps.clear();
+}
+
+void EntityRegistry::setActiveOverlaps(std::vector<std::pair<EntityId, EntityId>> overlaps)
+{
+    m_activeOverlaps = std::move(overlaps);
 }
 
 void EntityRegistry::debugForceGeneration(std::uint32_t index, std::uint32_t generation)

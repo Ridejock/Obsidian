@@ -91,7 +91,10 @@ values.
 JSON is parsed by a small strict reader in `Content`. The project does not
 vendor a JSON library, and adding one for this schema would be larger than
 the reader. NaN, infinity, trailing garbage, wrong types, and duplicate
-ids are rejected.
+ids are rejected. Nesting deeper than 64 levels is rejected. Whitespace is
+RFC 8259 only: space, tab, LF, and CR. `\uXXXX` escapes, including
+surrogate pairs, decode to UTF-8. Integer fields must be integral and in
+range; `1.5` and `1e30` are errors.
 
 ## Tick order
 
@@ -107,7 +110,9 @@ Every 120 Hz tick runs in this order:
 6. Process player movement and gravity, then other entity motion in
    ascending index order.
 7. Record M10 crossing-trigger events for the next tick.
-8. Detect overlap events from trigger volumes.
+8. Detect overlap events from trigger volumes. Each pair emits Enter once,
+   Stay while overlapping, and Exit when the overlap ends or either entity
+   is destroyed. Events are ordered by trigger index, then other index.
 9. Update animation and lifetime counters.
 10. Process destruction requests.
 11. Publish the height snapshot and the entity snapshot.

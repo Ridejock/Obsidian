@@ -170,7 +170,9 @@ void Simulator::queueDestroy(EntityId id)
 void Simulator::queueEffect(std::string_view contentId, Transform transform, int periodTicks)
 {
     PeriodicEffect effect_;
-    effect_.contentId = std::string(contentId);
+    if (const auto id_ = m_definitions.findId(contentId)) {
+        effect_.definition = *id_;
+    }
     effect_.transform = transform;
     effect_.periodTicks = periodTicks > 0 ? periodTicks : 1;
     effect_.remaining = 0;
@@ -213,14 +215,10 @@ void Simulator::spawnPeriodicEffects()
             --effect_.remaining;
             continue;
         }
-        const auto id_ = m_definitions.findId(effect_.contentId);
-        if (!id_) {
-            effect_.remaining = effect_.periodTicks;
-            continue;
-        }
-        const EntityDefinition* definition_ = m_definitions.find(*id_);
+        const EntityDefinition* definition_ = m_definitions.find(effect_.definition);
         if (definition_ != nullptr) {
-            m_registry.queueCreate(spawnFromDefinition(*definition_, *id_, effect_.transform));
+            m_registry.queueCreate(
+                spawnFromDefinition(*definition_, effect_.definition, effect_.transform));
         }
         effect_.remaining = effect_.periodTicks;
     }
@@ -450,6 +448,7 @@ void Simulator::tick(const MoveCommand& command)
 
     // 10. Process destruction requests.
     m_registry.processDestroys();
+    emitDestroyedOverlapExits(m_registry);
 
     // 11. Publish the completed snapshots. One writer, one copy.
     publishHeightSnapshot(m_world);

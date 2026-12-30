@@ -84,6 +84,28 @@ bool readNumber(const JsonObject& object, const char* key, bool required, double
     return true;
 }
 
+bool readIntegral(const JsonObject& object, const char* key, bool required, int minValue,
+                  int maxValue, int& out, const std::string& file, const std::string& path,
+                  LoadResult& result)
+{
+    const auto found_ = object.find(key);
+    if (found_ == object.end()) {
+        if (required) {
+            addDiag(result, file, path + "." + key, "missing integer");
+            return false;
+        }
+        return true;
+    }
+    const double* number_ = asNumber(found_->second);
+    if (number_ == nullptr || !std::isfinite(*number_) || std::floor(*number_) != *number_ ||
+        *number_ < static_cast<double>(minValue) || *number_ > static_cast<double>(maxValue)) {
+        addDiag(result, file, path + "." + key, "expected an integer in range");
+        return false;
+    }
+    out = static_cast<int>(*number_);
+    return true;
+}
+
 bool readBool(const JsonObject& object, const char* key, bool required, bool& out,
               const std::string& file, const std::string& path, LoadResult& result)
 {
@@ -212,22 +234,18 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
             return false;
         }
         Simulation::VisualDef def_;
-        double ticks_ = 4.0;
-        double frames_ = 1.0;
         if (!readString(*body_, "sprite", true, def_.sprite, file, path + ".components.visual",
                         result) ||
             !readString(*body_, "animation", false, def_.animation, file, path + ".components.visual",
                         result) ||
             !readBool(*body_, "full_bright", false, def_.fullBright, file,
                       path + ".components.visual", result) ||
-            !readNumber(*body_, "ticks_per_frame", false, ticks_, file, path + ".components.visual",
-                        result) ||
-            !readNumber(*body_, "frame_count", false, frames_, file, path + ".components.visual",
-                        result)) {
+            !readIntegral(*body_, "ticks_per_frame", false, 1, 1024, def_.ticksPerFrame, file,
+                          path + ".components.visual", result) ||
+            !readIntegral(*body_, "frame_count", false, 1, 256, def_.frameCount, file,
+                          path + ".components.visual", result)) {
             return false;
         }
-        def_.ticksPerFrame = static_cast<int>(ticks_);
-        def_.frameCount = static_cast<int>(frames_);
         out.visual = def_;
     }
     if (const auto lifetime_ = comps_->find("lifetime"); lifetime_ != comps_->end()) {
@@ -239,11 +257,12 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
         if (!rejectUnknown(*body_, {"ticks"}, file, path + ".components.lifetime", result)) {
             return false;
         }
-        double ticks_ = 0.0;
-        if (!readNumber(*body_, "ticks", true, ticks_, file, path + ".components.lifetime", result)) {
+        int ticks_ = 0;
+        if (!readIntegral(*body_, "ticks", true, 1, 1'000'000, ticks_, file,
+                          path + ".components.lifetime", result)) {
             return false;
         }
-        out.lifetime = Simulation::LifetimeDef{static_cast<int>(ticks_)};
+        out.lifetime = Simulation::LifetimeDef{ticks_};
     }
     if (const auto trigger_ = comps_->find("trigger"); trigger_ != comps_->end()) {
         const JsonObject* body_ = asObject(trigger_->second);

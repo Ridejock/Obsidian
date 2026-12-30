@@ -86,7 +86,7 @@ private:
     EntityRegistry m_registry;
     EntitySnapshot m_entitySnapshot;
     struct PeriodicEffect {
-        std::string contentId;
+        DefinitionId definition = kInvalidDefinition;
         Transform transform;
         int periodTicks = 0;
         int remaining = 0;

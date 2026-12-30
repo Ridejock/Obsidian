@@ -6,7 +6,10 @@
 #include <Simulation/Collision.h>
 #include <Simulation/Query.h>
 
+#include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <utility>
 
 namespace Simulation {
 namespace {
@@ -34,7 +37,7 @@ void applyScript(EntityRegistry& registry, EntityId id, Transform& transform, Mo
     const double speed_ = script_->speed;
     motion.velocityX = dx_ / dist_ * speed_;
     motion.velocityY = dy_ / dist_ * speed_;
-    transform.yaw = std::atan2(dy_, dx_) * (180.0 / 3.14159265358979323846);
+    transform.yaw = std::atan2(dy_, dx_) * (180.0 / std::numbers::pi);
     if (transform.yaw < 0.0) {
         transform.yaw += 360.0;
     }
@@ -106,9 +109,6 @@ void moveActor(World& world, EntityRegistry& registry, EntityId id, const Simula
                 motion_->velocityZ = 0.0;
             }
         }
-    } else if (motion_ != nullptr && motion_->grounded && support_.valid) {
-        body_.z = support_.floorHeight;
-        motion_->velocityZ = 0.0;
     }
 
     transform_->x = body_.x;
@@ -134,6 +134,7 @@ void updateEntityMotion(World& world, EntityRegistry& registry, const Simulation
 void detectOverlapEvents(EntityRegistry& registry)
 {
     registry.clearOverlaps();
+    std::vector<std::pair<EntityId, EntityId>> current_;
     for (std::uint32_t triggerIndex_ : registry.liveIndices()) {
         const EntityId triggerId_ = registry.idAt(triggerIndex_);
         const OverlapSensor* trigger_ = registry.trigger(triggerId_);
@@ -154,10 +155,59 @@ void detectOverlapEvents(EntityRegistry& registry)
             }
             Collider probe_ = otherC_ != nullptr ? *otherC_ : Collider{0.0, 1.0, false, false};
             if (entitiesOverlap(*triggerT_, *triggerC_, *otherT_, probe_)) {
-                registry.recordOverlap(OverlapEvent{triggerId_, otherId_});
+                current_.push_back({triggerId_, otherId_});
             }
         }
     }
+    std::sort(current_.begin(), current_.end(), [](const auto& a, const auto& b) {
+        if (a.first.index != b.first.index) {
+            return a.first.index < b.first.index;
+        }
+        return a.second.index < b.second.index;
+    });
+    const std::vector<std::pair<EntityId, EntityId>>& previous_ = registry.activeOverlaps();
+    std::size_t i_ = 0;
+    std::size_t j_ = 0;
+    while (i_ < previous_.size() || j_ < current_.size()) {
+        const bool havePrev_ = i_ < previous_.size();
+        const bool haveCur_ = j_ < current_.size();
+        const bool prevLess_ =
+            havePrev_ && (!haveCur_ || previous_[i_].first.index < current_[j_].first.index ||
+                          (previous_[i_].first.index == current_[j_].first.index &&
+                           previous_[i_].second.index < current_[j_].second.index));
+        const bool curLess_ =
+            haveCur_ && (!havePrev_ || current_[j_].first.index < previous_[i_].first.index ||
+                         (current_[j_].first.index == previous_[i_].first.index &&
+                          current_[j_].second.index < previous_[i_].second.index));
+        if (prevLess_) {
+            registry.recordOverlap(
+                OverlapEvent{previous_[i_].first, previous_[i_].second, OverlapKind::Exit});
+            ++i_;
+        } else if (curLess_) {
+            registry.recordOverlap(
+                OverlapEvent{current_[j_].first, current_[j_].second, OverlapKind::Enter});
+            ++j_;
+        } else {
+            registry.recordOverlap(
+                OverlapEvent{current_[j_].first, current_[j_].second, OverlapKind::Stay});
+            ++i_;
+            ++j_;
+        }
+    }
+    registry.setActiveOverlaps(std::move(current_));
+}
+
+void emitDestroyedOverlapExits(EntityRegistry& registry)
+{
+    std::vector<std::pair<EntityId, EntityId>> kept_;
+    for (const auto& pair_ : registry.activeOverlaps()) {
+        if (registry.alive(pair_.first) && registry.alive(pair_.second)) {
+            kept_.push_back(pair_);
+            continue;
+        }
+        registry.recordOverlap(OverlapEvent{pair_.first, pair_.second, OverlapKind::Exit});
+    }
+    registry.setActiveOverlaps(std::move(kept_));
 }
 
 void updateAnimationAndLifetime(EntityRegistry& registry)

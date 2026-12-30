@@ -5,6 +5,8 @@
 
 #include <Content/Definitions.h>
 
+#include <string>
+
 TEST(ValidDefinitionLoads)
 {
     const Content::LoadResult result_ = Content::loadDefinitionsText(R"({
@@ -40,4 +42,48 @@ TEST(MalformedDefinitionsAreRejected)
         CHECK(!result_.ok);
         CHECK(!result_.diagnostics.empty());
     }
+}
+
+TEST(NestingDepthIsRejectedWithoutOverflow)
+{
+    auto nest_ = [](int depth) {
+        std::string text_;
+        text_.reserve(static_cast<std::size_t>(depth) * 2u + 64u);
+        for (int i_ = 0; i_ < depth; ++i_) {
+            text_.push_back('[');
+        }
+        text_ += "{\"schema_version\":1,\"id\":\"x\"}";
+        for (int i_ = 0; i_ < depth; ++i_) {
+            text_.push_back(']');
+        }
+        return text_;
+    };
+    const Content::LoadResult deep_ = Content::loadDefinitionsText(nest_(65));
+    CHECK(!deep_.ok);
+    CHECK(!deep_.diagnostics.empty());
+    const Content::LoadResult huge_ = Content::loadDefinitionsText(nest_(50000));
+    CHECK(!huge_.ok);
+    CHECK(!huge_.diagnostics.empty());
+}
+
+TEST(NonIntegralAndOutOfRangeCountsAreRejected)
+{
+    const Content::LoadResult frac_ = Content::loadDefinitionsText(
+        R"({ "schema_version": 1, "id": "x", "components": { "visual": { "sprite": "LAMP", "ticks_per_frame": 1.5 } } })");
+    CHECK(!frac_.ok);
+    const Content::LoadResult huge_ = Content::loadDefinitionsText(
+        R"({ "schema_version": 1, "id": "x", "components": { "lifetime": { "ticks": 1e30 } } })");
+    CHECK(!huge_.ok);
+}
+
+TEST(UnicodeEscapesAndStrictWhitespace)
+{
+    const Content::LoadResult unicode_ = Content::loadDefinitionsText(
+        "{ \"schema_version\": 1, \"id\": \"lamp_\\u0041\", \"components\": { \"visual\": { \"sprite\": \"LAMP\" } } }");
+    CHECK(unicode_.ok);
+    CHECK(unicode_.definitions.findId("lamp_A").has_value());
+    std::string vt_ = "{ \"schema_version\": 1, \"id\": \"x\" }";
+    vt_.insert(1, 1, '\v');
+    const Content::LoadResult badSpace_ = Content::loadDefinitionsText(vt_);
+    CHECK(!badSpace_.ok);
 }

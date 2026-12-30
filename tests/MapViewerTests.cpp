@@ -603,6 +603,37 @@ TEST(LinedefSpecialTableMatchesDoomTypes)
     }
 }
 
+TEST(PlayerModeToggleKeepsEntityAndSpriteCounts)
+{
+    Obsidian::MapViewerConfig config_;
+    config_.syntheticEntities = true;
+    config_.framebufferWidth = 320;
+    config_.framebufferHeight = 200;
+    config_.mode = Obsidian::ViewerMode::Textured;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    session_.setPlayerMode(true);
+    CHECK(session_.playerMode());
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(320, 200);
+    CHECK(framebuffer_.has_value());
+    session_.draw(*framebuffer_);
+    const std::size_t entities_ = session_.liveEntityCount();
+    const std::size_t sprites_ = session_.spriteInstanceCount();
+    const std::size_t pixels_ = session_.stats().spritePixels;
+    CHECK(entities_ > 1);
+    CHECK(sprites_ > 0);
+    CHECK(pixels_ > 0);
+    for (int i_ = 0; i_ < 4; ++i_) {
+        session_.setPlayerMode(false);
+        session_.setPlayerMode(true);
+        session_.draw(*framebuffer_);
+        CHECK_EQ(session_.liveEntityCount(), entities_);
+        CHECK_EQ(session_.spriteInstanceCount(), sprites_);
+        CHECK_EQ(session_.stats().spritePixels, pixels_);
+    }
+}
+
 TEST(SpectatorKeepsSimulatedSectorHeights)
 {
     Obsidian::MapViewerConfig config_;

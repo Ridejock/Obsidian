@@ -578,46 +578,41 @@ void carryEntities(World& world, EntityRegistry& entities, const SimulationConfi
         Transform* transform_ = entities.transform(id_);
         Collider* collider_ = entities.collider(id_);
         Motion* motion_ = entities.motion(id_);
-        if (transform_ == nullptr || collider_ == nullptr) {
+        if (transform_ == nullptr) {
             continue;
         }
-        const Support support_ =
-            querySupport(world, transform_->x, transform_->y, collider_->radius);
+        const double radius_ = collider_ != nullptr ? collider_->radius : 0.0;
+        const Support support_ = querySupport(world, transform_->x, transform_->y, radius_);
         if (!support_.valid) {
             continue;
         }
         if (motion_ != nullptr && !motion_->grounded) {
             continue;
         }
-        bool supportMoved_ = false;
-        if (support_.sector >= 0 &&
-            static_cast<std::size_t>(support_.sector) < previousFloors.size()) {
-            supportMoved_ = std::abs(support_.floorHeight -
-                                     previousFloors[static_cast<std::size_t>(support_.sector)]) >
-                            1.0e-12;
-        }
-        const bool crossed_ = std::abs(transform_->z - support_.floorHeight) > 1.0e-12;
-        if (!supportMoved_ && !crossed_) {
-            transform_->z = support_.floorHeight;
+        if (support_.sector < 0 ||
+            static_cast<std::size_t>(support_.sector) >= previousFloors.size()) {
             continue;
         }
-        if (!supportMoved_ && support_.floorHeight + 1.0e-12 < transform_->z) {
-            transform_->z = support_.floorHeight;
-            if (motion_ != nullptr) {
-                motion_->velocityZ = 0.0;
-                motion_->grounded = true;
-            }
+        const double previous_ = previousFloors[static_cast<std::size_t>(support_.sector)];
+        const double delta_ = support_.floorHeight - previous_;
+        if (std::abs(delta_) <= 1.0e-12) {
             continue;
         }
-        if (!supportMoved_) {
+        const bool onFloor_ = std::abs(transform_->z - previous_) <= 1.0e-6 ||
+                              (motion_ != nullptr && motion_->grounded &&
+                               std::abs(transform_->z - previous_) <= 1.0e-4);
+        if (!onFloor_ && !(motion_ != nullptr && motion_->grounded)) {
             continue;
         }
-        transform_->z = support_.floorHeight;
+        if (motion_ == nullptr && std::abs(transform_->z - previous_) > 1.0e-4) {
+            continue;
+        }
+        transform_->z += delta_;
         if (motion_ != nullptr) {
             motion_->velocityZ = 0.0;
             motion_->grounded = true;
         }
-        if (transform_->z + collider_->height > support_.ceilingHeight) {
+        if (collider_ != nullptr && transform_->z + collider_->height > support_.ceilingHeight) {
             transform_->z = support_.ceilingHeight - collider_->height;
         }
     }
@@ -648,7 +643,7 @@ void resolveClosingObstruction(World& world, PlayerState& player, const Simulati
             top_ = playerTop(player, config.player, support_);
             blocked_ = sector_.ceilingHeight + kHeightEps < top_;
         }
-        if (!blocked_ && entities != nullptr) {
+        if (entities != nullptr) {
             for (std::uint32_t index_ : entities->liveIndices()) {
                 const EntityId id_ = entities->idAt(index_);
                 const Transform* transform_ = entities->transform(id_);

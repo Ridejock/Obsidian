@@ -5,6 +5,7 @@
 
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 
@@ -37,12 +38,27 @@ public:
     }
 
 private:
+    static constexpr int kMaxDepth = 64;
+
+    [[nodiscard]] static bool jsonSpace(char ch)
+    {
+        return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
+    }
+
     void skip()
     {
-        while (m_pos < m_text.size() &&
-               std::isspace(static_cast<unsigned char>(m_text[m_pos])) != 0) {
+        while (m_pos < m_text.size() && jsonSpace(m_text[m_pos])) {
             ++m_pos;
         }
+    }
+
+    bool enterDepth(const std::string& path)
+    {
+        if (m_depth >= kMaxDepth) {
+            return fail(path, "maximum nesting depth exceeded");
+        }
+        ++m_depth;
+        return true;
     }
 
     bool fail(std::string path, std::string reason)
@@ -91,11 +107,15 @@ private:
 
     bool parseObject(JsonValue& out, const std::string& path)
     {
+        if (!enterDepth(path)) {
+            return false;
+        }
         ++m_pos;
         JsonObject object_;
         skip();
         if (m_pos < m_text.size() && m_text[m_pos] == '}') {
             ++m_pos;
+            --m_depth;
             out.data = std::move(object_);
             return true;
         }
@@ -128,6 +148,7 @@ private:
             }
             if (m_text[m_pos] == '}') {
                 ++m_pos;
+                --m_depth;
                 out.data = std::move(object_);
                 return true;
             }
@@ -137,11 +158,15 @@ private:
 
     bool parseArray(JsonValue& out, const std::string& path)
     {
+        if (!enterDepth(path)) {
+            return false;
+        }
         ++m_pos;
         JsonArray array_;
         skip();
         if (m_pos < m_text.size() && m_text[m_pos] == ']') {
             ++m_pos;
+            --m_depth;
             out.data = std::move(array_);
             return true;
         }
@@ -164,6 +189,7 @@ private:
             }
             if (m_text[m_pos] == ']') {
                 ++m_pos;
+                --m_depth;
                 out.data = std::move(array_);
                 return true;
             }
@@ -216,6 +242,31 @@ private:
             case 't':
                 out.push_back('\t');
                 break;
+            case 'u': {
+                std::uint32_t unit_ = 0;
+                if (!parseHex4(unit_, path)) {
+                    return false;
+                }
+                if (unit_ >= 0xD800 && unit_ <= 0xDBFF) {
+                    if (m_pos + 1 >= m_text.size() || m_text[m_pos] != '\\' ||
+                        m_text[m_pos + 1] != 'u') {
+                        return fail(path, "unpaired UTF-16 surrogate");
+                    }
+                    m_pos += 2;
+                    std::uint32_t low_ = 0;
+                    if (!parseHex4(low_, path)) {
+                        return false;
+                    }
+                    if (low_ < 0xDC00 || low_ > 0xDFFF) {
+                        return fail(path, "unpaired UTF-16 surrogate");
+                    }
+                    unit_ = 0x10000u + (((unit_ - 0xD800u) << 10) | (low_ - 0xDC00u));
+                } else if (unit_ >= 0xDC00 && unit_ <= 0xDFFF) {
+                    return fail(path, "unpaired UTF-16 surrogate");
+                }
+                appendUtf8(out, unit_);
+                break;
+            }
             default:
                 return fail(path, "unsupported string escape");
             }
@@ -305,8 +356,50 @@ private:
         return m_text.substr(m_pos, token.size()) == token;
     }
 
+    bool parseHex4(std::uint32_t& out, const std::string& path)
+    {
+        if (m_pos + 4 > m_text.size()) {
+            return fail(path, "truncated \\u escape");
+        }
+        out = 0;
+        for (int i_ = 0; i_ < 4; ++i_) {
+            const char ch_ = m_text[m_pos++];
+            out <<= 4;
+            if (ch_ >= '0' && ch_ <= '9') {
+                out |= static_cast<std::uint32_t>(ch_ - '0');
+            } else if (ch_ >= 'a' && ch_ <= 'f') {
+                out |= static_cast<std::uint32_t>(ch_ - 'a' + 10);
+            } else if (ch_ >= 'A' && ch_ <= 'F') {
+                out |= static_cast<std::uint32_t>(ch_ - 'A' + 10);
+            } else {
+                return fail(path, "invalid \\u escape");
+            }
+        }
+        return true;
+    }
+
+    static void appendUtf8(std::string& out, std::uint32_t unit)
+    {
+        if (unit <= 0x7F) {
+            out.push_back(static_cast<char>(unit));
+        } else if (unit <= 0x7FF) {
+            out.push_back(static_cast<char>(0xC0 | (unit >> 6)));
+            out.push_back(static_cast<char>(0x80 | (unit & 0x3F)));
+        } else if (unit <= 0xFFFF) {
+            out.push_back(static_cast<char>(0xE0 | (unit >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((unit >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (unit & 0x3F)));
+        } else {
+            out.push_back(static_cast<char>(0xF0 | (unit >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((unit >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((unit >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (unit & 0x3F)));
+        }
+    }
+
     std::string_view m_text;
     std::size_t m_pos = 0;
+    int m_depth = 0;
     std::string m_path;
     std::string m_reason;
 };
