@@ -66,6 +66,22 @@ add_test(NAME ObsidianMapviewHeadless
     COMMAND obsidian-mapview --help
 )
 
+add_test(NAME ObsidianBenchHelp
+    COMMAND obsidian-bench --help
+)
+
+add_test(NAME ObsidianBenchSmoke
+    COMMAND obsidian-bench --scene room --width 320 --height 200 --frames 2 --warmup 1 --hash --scalar
+)
+
+add_test(NAME ObsidianPresentBench
+    COMMAND obsidian --present-bench --frames 2 --warmup 1 --width 320 --height 200
+)
+set_property(TEST ObsidianPresentBench PROPERTY ENVIRONMENT
+    "SDL_VIDEODRIVER=dummy"
+    "SDL_RENDER_DRIVER=software"
+)
+
 add_test(NAME CheckNoSdlLeak
     COMMAND ${CMAKE_COMMAND}
         -DOBSIDIAN_SOURCE_DIR=${PROJECT_SOURCE_DIR}

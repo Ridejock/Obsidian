@@ -97,6 +97,13 @@ jobs:
       - name: Headless frame
         run: ./build/debug/bin/obsidian --headless --width 320 --height 200 --output linux-gcc.ppm
 
+      - name: Bench hashes
+        run: |
+          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --scalar --width 320 --height 200
+          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --path auto --width 320 --height 200
+          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --path sse2 --width 320 --height 200
+          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --path avx2 --width 320 --height 200
+
   linux-clang:
     name: linux-clang
     runs-on: ubuntu-24.04
@@ -168,6 +175,11 @@ jobs:
       - name: Test
         run: ctest --preset debug
 
+      - name: Bench hashes
+        run: |
+          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --scalar --width 320 --height 200
+          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --path auto --width 320 --height 200
+
   windows-msvc:
     name: windows-msvc
     runs-on: windows-latest
@@ -232,6 +244,11 @@ jobs:
 
       - name: Test
         run: ctest --preset debug
+
+      - name: Bench hashes
+        run: |
+          ./build/debug/bin/obsidian-bench.exe --hash --frames 1 --warmup 0 --scalar --width 320 --height 200
+          ./build/debug/bin/obsidian-bench.exe --hash --frames 1 --warmup 0 --path auto --width 320 --height 200
 
   macos-appleclang:
     name: macos-appleclang
@@ -369,3 +386,37 @@ jobs:
 
       - name: Test
         run: ctest --preset debug-tsan
+
+  linux-arm64:
+    name: linux-arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev \
+            libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols \
+            libegl1-mesa-dev libgl1-mesa-dev libdrm-dev libgbm-dev libdecor-0-dev libdbus-1-dev
+
+      - name: RasterForge standalone
+        run: |
+          cmake -S RasterForge -B build/rasterforge -G Ninja -DCMAKE_BUILD_TYPE=Release -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/rasterforge
+          ctest --test-dir build/rasterforge --output-on-failure
+
+      - name: Configure
+        run: cmake --preset release -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build --preset release
+
+      - name: Bench hashes
+        run: |
+          ./build/release/bin/obsidian-bench --hash --frames 1 --warmup 0 --scalar --width 320 --height 200
+          ./build/release/bin/obsidian-bench --hash --frames 1 --warmup 0 --path neon --width 320 --height 200
+

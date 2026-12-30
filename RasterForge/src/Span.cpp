@@ -1,54 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Ervin Ashley
 
+#include <RasterForge/Dispatch.h>
 #include <RasterForge/Span.h>
+
+#include "Kernels.h"
+#include "Sample.h"
 
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 
 namespace RasterForge {
-namespace {
+namespace detail {
 
-void writePixel(std::uint8_t* dest, Color color)
-{
-    dest[0] = color.r;
-    dest[1] = color.g;
-    dest[2] = color.b;
-    dest[3] = color.a;
-}
-
-[[nodiscard]] int wrapTexel(double value, int size)
-{
-    if (!std::isfinite(value) || size <= 0) {
-        return 0;
-    }
-    const double size_ = static_cast<double>(size);
-    double wrapped_ = std::fmod(value, size_);
-    if (!std::isfinite(wrapped_)) {
-        return 0;
-    }
-    if (wrapped_ < 0.0) {
-        wrapped_ += size_;
-    }
-    if (wrapped_ >= size_) {
-        wrapped_ = 0.0;
-    }
-    int texel_ = static_cast<int>(std::floor(wrapped_));
-    if (texel_ < 0) {
-        texel_ = 0;
-    }
-    if (texel_ >= size) {
-        texel_ = size - 1;
-    }
-    return texel_;
-}
-
-} // namespace
-
-int drawTextureSpan(Framebuffer& dest, int y, int firstX, int endX, const TextureSpanView& texture,
-                    double u, double v, double uStep, double vStep, const ColorTable& colors,
-                    Color uncovered)
+int drawTextureSpanScalar(Framebuffer& dest, int y, int firstX, int endX,
+                          const TextureSpanView& texture, double u, double v, double uStep,
+                          double vStep, const ColorTable& colors, Color uncovered)
 {
     if (dest.width() <= 0 || dest.height() <= 0 || dest.pixels() == nullptr) {
         return 0;
@@ -76,6 +44,10 @@ int drawTextureSpan(Framebuffer& dest, int y, int firstX, int endX, const Textur
     }
 
     const std::int64_t first64_ = firstX;
+    const int width_ = texture.width;
+    const int height_ = texture.height;
+    const std::uint8_t* indices_ = texture.indices;
+    const bool cheap_ = cheapFiniteStep(u, uStep) && cheapFiniteStep(v, vStep);
     std::uint8_t* pixel_ =
         dest.pixels() + (static_cast<std::size_t>(y) * static_cast<std::size_t>(dest.pitchPixels()) +
                          static_cast<std::size_t>(x0_)) *
@@ -86,13 +58,13 @@ int drawTextureSpan(Framebuffer& dest, int y, int firstX, int endX, const Textur
         const double sampleU_ = u + offset_ * uStep;
         const double sampleV_ = v + offset_ * vStep;
         Color color_ = uncovered;
-        if (std::isfinite(sampleU_) && std::isfinite(sampleV_)) {
-            const int texelX_ = wrapTexel(sampleU_, texture.width);
-            const int texelY_ = wrapTexel(sampleV_, texture.height);
+        if (cheap_ || (std::isfinite(sampleU_) && std::isfinite(sampleV_))) {
+            const int texelX_ = wrapTexel(sampleU_, width_);
+            const int texelY_ = wrapTexel(sampleV_, height_);
             const std::size_t index_ = static_cast<std::size_t>(texelY_) *
-                                           static_cast<std::size_t>(texture.width) +
+                                           static_cast<std::size_t>(width_) +
                                        static_cast<std::size_t>(texelX_);
-            color_ = colors[texture.indices[index_]];
+            color_ = colors[indices_[index_]];
         }
         writePixel(pixel_, color_);
         ++written_;
@@ -101,6 +73,43 @@ int drawTextureSpan(Framebuffer& dest, int y, int firstX, int endX, const Textur
         }
     }
     return written_;
+}
+
+} // namespace detail
+
+int drawTextureSpan(Framebuffer& dest, int y, int firstX, int endX, const TextureSpanView& texture,
+                    double u, double v, double uStep, double vStep, const ColorTable& colors,
+                    Color uncovered)
+{
+    const RasterPath path_ = activeRasterPath();
+    if (path_ == RasterPath::Fixed16) {
+        return detail::drawTextureSpanFixed(dest, y, firstX, endX, texture, u, v, uStep, vStep,
+                                            colors, uncovered, 16);
+    }
+    if (path_ == RasterPath::Fixed32) {
+        return detail::drawTextureSpanFixed(dest, y, firstX, endX, texture, u, v, uStep, vStep,
+                                            colors, uncovered, 32);
+    }
+#if defined(RASTERFORGE_HAS_AVX2)
+    if (path_ == RasterPath::Avx2) {
+        return detail::drawTextureSpanAvx2(dest, y, firstX, endX, texture, u, v, uStep, vStep,
+                                           colors, uncovered);
+    }
+#endif
+#if defined(RASTERFORGE_HAS_SSE2)
+    if (path_ == RasterPath::Sse2) {
+        return detail::drawTextureSpanSse2(dest, y, firstX, endX, texture, u, v, uStep, vStep,
+                                           colors, uncovered);
+    }
+#endif
+#if defined(RASTERFORGE_HAS_NEON)
+    if (path_ == RasterPath::Neon) {
+        return detail::drawTextureSpanNeon(dest, y, firstX, endX, texture, u, v, uStep, vStep,
+                                           colors, uncovered);
+    }
+#endif
+    return detail::drawTextureSpanScalar(dest, y, firstX, endX, texture, u, v, uStep, vStep, colors,
+                                         uncovered);
 }
 
 } // namespace RasterForge

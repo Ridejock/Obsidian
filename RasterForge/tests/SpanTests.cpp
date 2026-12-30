@@ -202,3 +202,58 @@ TEST(TextureSpanRejectsInvalidInputs)
                                           kUncovered),
              0);
 }
+
+TEST(TextureSpanWrapMatchesM7Reference)
+{
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(1, 1);
+    CHECK(framebuffer_.has_value());
+    std::uint8_t texels_[12 * 10];
+    for (int i_ = 0; i_ < 12 * 10; ++i_) {
+        texels_[i_] = static_cast<std::uint8_t>(i_);
+    }
+    RasterForge::TextureSpanView view_;
+    view_.width = 12;
+    view_.height = 10;
+    view_.indices = texels_;
+    RasterForge::ColorTable colors_{};
+    for (int i_ = 0; i_ < RasterForge::kIndexedPaletteSize; ++i_) {
+        colors_[static_cast<std::size_t>(i_)] = RasterForge::Color{
+            static_cast<std::uint8_t>(i_), static_cast<std::uint8_t>(255 - i_), 3, 255};
+    }
+    auto wrap_ = [](double value, int size) {
+        if (!std::isfinite(value) || size <= 0) {
+            return 0;
+        }
+        const double sizeD_ = static_cast<double>(size);
+        double wrapped_ = std::fmod(value, sizeD_);
+        if (!std::isfinite(wrapped_)) {
+            return 0;
+        }
+        if (wrapped_ < 0.0) {
+            wrapped_ += sizeD_;
+        }
+        if (wrapped_ >= sizeD_) {
+            wrapped_ = 0.0;
+        }
+        int texel_ = static_cast<int>(std::floor(wrapped_));
+        if (texel_ < 0) {
+            texel_ = 0;
+        }
+        if (texel_ >= size) {
+            texel_ = size - 1;
+        }
+        return texel_;
+    };
+    const double samples_[] = {0.0, -0.25, 11.5, -12.0, 64.2, -80.3, 1.0e12, -1.0e20, 1.0e308};
+    for (double u_ : samples_) {
+        for (double v_ : samples_) {
+            framebuffer_->clear(RasterForge::Color{0, 0, 0, 255});
+            (void)RasterForge::drawTextureSpan(*framebuffer_, 0, 0, 1, view_, u_, v_, 0.0, 0.0,
+                                               colors_, RasterForge::Color{255, 0, 255, 255});
+            const int tx_ = wrap_(u_, 12);
+            const int ty_ = wrap_(v_, 10);
+            const std::uint8_t index_ = texels_[ty_ * 12 + tx_];
+            CHECK(framebuffer_->pixel(0, 0) == colors_[index_]);
+        }
+    }
+}

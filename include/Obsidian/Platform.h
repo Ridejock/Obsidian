@@ -135,6 +135,22 @@ public:
     // Draw then present. Readback must happen after draw and before swap.
     void present(const RasterForge::Framebuffer& framebuffer);
 
+    // SDL renderer name, video driver, and a best-effort GPU adapter string.
+    // Empty when the backend does not report a value.
+    [[nodiscard]] std::string rendererName() const;
+    [[nodiscard]] std::string videoDriver() const;
+    [[nodiscard]] std::string gpuName() const;
+
+    struct PresentTiming {
+        double uploadMs = 0.0;
+        double compositeMs = 0.0;
+        double presentMs = 0.0;
+        double totalMs = 0.0;
+    };
+    // Upload, composite, and present with separate timings. Returns false when
+    // the window is minimized or the output size is zero.
+    bool presentTimed(const RasterForge::Framebuffer& framebuffer, PresentTiming& timing);
+
     // Reads the current backbuffer as tightly packed RGBA8888 bytes.
     // Must be called after draw and before swap.
     [[nodiscard]] bool readOutputRgba(std::vector<std::uint8_t>& out, int& width, int& height);

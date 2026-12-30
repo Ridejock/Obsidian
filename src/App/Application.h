@@ -16,6 +16,8 @@ struct AppConfig {
     int windowHeight = 600;
     int frames = 0; // 0 = run until quit
     std::string outputPath;
+    bool presentBench = false;
+    int warmup = 8;
 };
 
 class Application {

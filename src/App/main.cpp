@@ -13,7 +13,7 @@ void printUsage()
     std::puts("Obsidian M0 — software framebuffer present");
     std::puts("Usage: obsidian [--headless] [--width N] [--height N] [--pitch N]");
     std::puts("                [--window-width N] [--window-height N] [--frames N]");
-    std::puts("                [--output path.ppm]");
+    std::puts("                [--output path.ppm] [--present-bench] [--warmup N]");
     std::puts("Headless mode does not initialise SDL video.");
 }
 

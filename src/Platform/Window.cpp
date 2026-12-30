@@ -3,6 +3,7 @@
 
 #include <Obsidian/Platform.h>
 
+#include <chrono>
 #include <format>
 #include <stdexcept>
 #include <string>
@@ -404,6 +405,70 @@ void Window::present(const RasterForge::Framebuffer& framebuffer)
     if (draw(framebuffer)) {
         swap();
     }
+}
+
+std::string Window::rendererName() const
+{
+    const char* name_ = SDL_GetRendererName(m_impl->renderer);
+    return name_ != nullptr ? std::string(name_) : std::string{};
+}
+
+std::string Window::videoDriver() const
+{
+    const char* name_ = SDL_GetCurrentVideoDriver();
+    return name_ != nullptr ? std::string(name_) : std::string{};
+}
+
+std::string Window::gpuName() const
+{
+    const SDL_PropertiesID props_ = SDL_GetRendererProperties(m_impl->renderer);
+    if (props_ == 0) {
+        return {};
+    }
+    const char* name_ = SDL_GetStringProperty(props_, SDL_PROP_RENDERER_NAME_STRING, nullptr);
+    return name_ != nullptr ? std::string(name_) : rendererName();
+}
+
+bool Window::presentTimed(const RasterForge::Framebuffer& framebuffer, PresentTiming& timing)
+{
+    timing = PresentTiming{};
+    const auto totalStart_ = std::chrono::steady_clock::now();
+    int outputW_ = 0;
+    int outputH_ = 0;
+    checkSdl(SDL_GetCurrentRenderOutputSize(m_impl->renderer, &outputW_, &outputH_),
+             "SDL_GetCurrentRenderOutputSize failed");
+    if (isMinimized() || outputW_ <= 0 || outputH_ <= 0) {
+        return false;
+    }
+
+    m_impl->ensureTexture(framebuffer.width(), framebuffer.height());
+    const auto uploadStart_ = std::chrono::steady_clock::now();
+    checkSdl(SDL_UpdateTexture(m_impl->texture, nullptr, framebuffer.pixels(),
+                               framebuffer.pitchBytes()),
+             "SDL_UpdateTexture failed");
+    timing.uploadMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - uploadStart_)
+            .count();
+
+    const auto compositeStart_ = std::chrono::steady_clock::now();
+    checkSdl(SDL_SetRenderDrawColor(m_impl->renderer, 0, 0, 0, 255),
+             "SDL_SetRenderDrawColor failed");
+    checkSdl(SDL_RenderClear(m_impl->renderer), "SDL_RenderClear failed");
+    checkSdl(SDL_RenderTexture(m_impl->renderer, m_impl->texture, nullptr, nullptr),
+             "SDL_RenderTexture failed");
+    timing.compositeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                                  compositeStart_)
+                             .count();
+
+    const auto presentStart_ = std::chrono::steady_clock::now();
+    checkSdl(SDL_RenderPresent(m_impl->renderer), "SDL_RenderPresent failed");
+    timing.presentMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - presentStart_)
+            .count();
+    timing.totalMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - totalStart_)
+            .count();
+    return true;
 }
 
 bool Window::readOutputRgba(std::vector<std::uint8_t>& out, int& width, int& height)
