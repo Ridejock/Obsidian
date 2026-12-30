@@ -8,11 +8,13 @@
 #include <RasterForge/ImageWriter.h>
 #include <Render/Types.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <exception>
 #include <limits>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -26,6 +28,7 @@ void printUsage(std::FILE* out)
         "                       [--view map|perspective|textured] [--camera X Y Z] [--yaw DEG]\n");
     std::fprintf(out, "                       [--tick N] [--sprites path] [--anims path]\n");
     std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
+    std::fprintf(out, "                       [--present-bench] [--warmup N]\n");
     std::fprintf(out, "Controls: WASD move, Left/Right turn, PageUp/PageDown height, Tab view,\n");
     std::fprintf(out, "          [/] maps, drag or Shift+arrows pan, wheel/+/- zoom, F fit,\n");
     std::fprintf(out, "          Home map reset, R camera reset, P partitions, B boxes,\n");
@@ -117,6 +120,64 @@ int main(int argc, char** argv)
         windowConfig_.width = config_.framebufferWidth * 2;
         windowConfig_.height = config_.framebufferHeight * 2;
         Obsidian::Window window_(windowConfig_);
+        std::printf("video %s renderer %s gpu %s\n", window_.videoDriver().c_str(),
+                    window_.rendererName().c_str(), window_.gpuName().c_str());
+
+        if (config_.presentBench) {
+            const int frames_ = config_.frames > 0 ? config_.frames : 120;
+            std::vector<double> cpu_;
+            std::vector<double> upload_;
+            std::vector<double> composite_;
+            std::vector<double> present_;
+            std::vector<double> total_;
+            cpu_.reserve(static_cast<std::size_t>(frames_));
+            for (int i_ = 0; i_ < config_.warmup + frames_; ++i_) {
+                window_.pollEvents();
+                const auto cpuStart_ = std::chrono::steady_clock::now();
+                session_.draw(*framebuffer_);
+                const double cpuMs_ = std::chrono::duration<double, std::milli>(
+                                          std::chrono::steady_clock::now() - cpuStart_)
+                                          .count();
+                Obsidian::Window::PresentTiming timing_;
+                if (!window_.presentTimed(*framebuffer_, timing_)) {
+                    continue;
+                }
+                if (i_ < config_.warmup) {
+                    continue;
+                }
+                cpu_.push_back(cpuMs_);
+                upload_.push_back(timing_.uploadMs);
+                composite_.push_back(timing_.compositeMs);
+                present_.push_back(timing_.presentMs);
+                total_.push_back(cpuMs_ + timing_.totalMs);
+            }
+            auto median_ = [](std::vector<double> values) {
+                if (values.empty()) {
+                    return 0.0;
+                }
+                std::sort(values.begin(), values.end());
+                return values[values.size() / 2];
+            };
+            auto p95_ = [](std::vector<double> values) {
+                if (values.empty()) {
+                    return 0.0;
+                }
+                std::sort(values.begin(), values.end());
+                const std::size_t index_ =
+                    std::min(values.size() - 1,
+                             static_cast<std::size_t>(0.95 * static_cast<double>(values.size() - 1)));
+                return values[index_];
+            };
+            std::printf("present-bench frames %d warmup %d size %dx%d\n", frames_, config_.warmup,
+                        config_.framebufferWidth, config_.framebufferHeight);
+            std::printf("cpu_ms median %.3f p95 %.3f\n", median_(cpu_), p95_(cpu_));
+            std::printf("upload_ms median %.3f p95 %.3f\n", median_(upload_), p95_(upload_));
+            std::printf("composite_ms median %.3f p95 %.3f\n", median_(composite_),
+                        p95_(composite_));
+            std::printf("present_ms median %.3f p95 %.3f\n", median_(present_), p95_(present_));
+            std::printf("total_ms median %.3f p95 %.3f\n", median_(total_), p95_(total_));
+            return 0;
+        }
 
         bool dirty_ = true;
         bool dragging_ = false;

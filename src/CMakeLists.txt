@@ -69,6 +69,19 @@ add_executable(obsidian-mapview
 )
 target_link_libraries(obsidian-mapview PRIVATE ObsidianMapViewer Obsidian::Platform)
 obsidian_set_warnings(obsidian-mapview)
+
+add_executable(obsidian-bench
+    Bench/main.cpp
+    Bench/WadBuild.cpp
+    Bench/Scenes.cpp
+    Bench/Alloc.cpp
+    Bench/Perf.cpp
+)
+target_include_directories(obsidian-bench PRIVATE ${PROJECT_SOURCE_DIR}/src/Bench)
+target_link_libraries(obsidian-bench
+    PRIVATE Obsidian::Render Obsidian::Map Obsidian::Graphics Obsidian::View RasterForge::RasterForge
+)
+obsidian_set_warnings(obsidian-bench)
 add_custom_command(TARGET obsidian-mapview POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:obsidian-mapview>/data
     COMMAND ${CMAKE_COMMAND} -E copy_if_different

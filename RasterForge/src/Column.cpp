@@ -3,48 +3,13 @@
 
 #include <RasterForge/Column.h>
 
+#include "Sample.h"
+
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 
 namespace RasterForge {
-namespace {
-
-void writePixel(std::uint8_t* dest, Color color)
-{
-    dest[0] = color.r;
-    dest[1] = color.g;
-    dest[2] = color.b;
-    dest[3] = color.a;
-}
-
-[[nodiscard]] int wrapTexel(double v, int height)
-{
-    if (!std::isfinite(v) || height <= 0) {
-        return 0;
-    }
-    const double size_ = static_cast<double>(height);
-    double wrapped_ = std::fmod(v, size_);
-    if (!std::isfinite(wrapped_)) {
-        return 0;
-    }
-    if (wrapped_ < 0.0) {
-        wrapped_ += size_;
-    }
-    if (wrapped_ >= size_) {
-        wrapped_ = 0.0;
-    }
-    int texel_ = static_cast<int>(std::floor(wrapped_));
-    if (texel_ < 0) {
-        texel_ = 0;
-    }
-    if (texel_ >= height) {
-        texel_ = height - 1;
-    }
-    return texel_;
-}
-
-} // namespace
 
 int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
                       const TextureColumnView& column, double v, double vStep,
@@ -77,6 +42,10 @@ int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
 
     const std::int64_t first64_ = firstY;
     const int pitchBytes_ = dest.pitchBytes();
+    const int height_ = column.height;
+    const std::uint8_t* indices_ = column.indices;
+    const std::uint8_t* coverage_ = column.coverage;
+    const bool cheap_ = cheapFiniteStep(v, vStep);
     std::uint8_t* row_ = dest.pixels() + (static_cast<std::size_t>(y0_) *
                                               static_cast<std::size_t>(dest.pitchPixels()) +
                                           static_cast<std::size_t>(x)) *
@@ -86,12 +55,12 @@ int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
         const double sample_ =
             v + static_cast<double>(static_cast<std::int64_t>(y_) - first64_) * vStep;
         Color color_ = uncovered;
-        if (std::isfinite(sample_)) {
-            const int texel_ = wrapTexel(sample_, column.height);
-            const bool covered_ = column.coverage == nullptr ||
-                                  column.coverage[static_cast<std::size_t>(texel_)] != 0;
+        if (cheap_ || std::isfinite(sample_)) {
+            const int texel_ = wrapTexel(sample_, height_);
+            const bool covered_ =
+                coverage_ == nullptr || coverage_[static_cast<std::size_t>(texel_)] != 0;
             if (covered_) {
-                color_ = colors[column.indices[static_cast<std::size_t>(texel_)]];
+                color_ = colors[indices_[static_cast<std::size_t>(texel_)]];
             }
         }
         writePixel(row_, color_);
@@ -134,6 +103,10 @@ int drawMaskedTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
 
     const std::int64_t first64_ = firstY;
     const int pitchBytes_ = dest.pitchBytes();
+    const int height_ = column.height;
+    const std::uint8_t* indices_ = column.indices;
+    const std::uint8_t* coverage_ = column.coverage;
+    const bool cheap_ = cheapFiniteStep(v, vStep);
     std::uint8_t* row_ = dest.pixels() + (static_cast<std::size_t>(y0_) *
                                               static_cast<std::size_t>(dest.pitchPixels()) +
                                           static_cast<std::size_t>(x)) *
@@ -142,10 +115,10 @@ int drawMaskedTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
     for (int y_ = y0_; y_ < y1_; ++y_) {
         const double sample_ =
             v + static_cast<double>(static_cast<std::int64_t>(y_) - first64_) * vStep;
-        if (std::isfinite(sample_)) {
-            const int texel_ = wrapTexel(sample_, column.height);
-            if (column.coverage[static_cast<std::size_t>(texel_)] != 0) {
-                writePixel(row_, colors[column.indices[static_cast<std::size_t>(texel_)]]);
+        if (cheap_ || std::isfinite(sample_)) {
+            const int texel_ = wrapTexel(sample_, height_);
+            if (coverage_[static_cast<std::size_t>(texel_)] != 0) {
+                writePixel(row_, colors[indices_[static_cast<std::size_t>(texel_)]]);
                 ++written_;
                 if (onPixel != nullptr) {
                     onPixel(context, y_, texel_);

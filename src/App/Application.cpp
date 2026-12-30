@@ -10,7 +10,9 @@
 #include <RasterForge/ImageWriter.h>
 #include <RasterForge/TestPattern.h>
 
+#include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <format>
@@ -18,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace Obsidian {
 namespace {
@@ -105,6 +108,14 @@ bool parseArgs(int argc, char** argv, AppConfig& config, std::string& error)
                 return false;
             }
             config.outputPath = value_;
+        } else if (arg_ == "--present-bench") {
+            config.presentBench = true;
+        } else if (arg_ == "--warmup") {
+            const char* value_ = needValue("--warmup");
+            if (value_ == nullptr || !parseInt(value_, config.warmup) || config.warmup < 0) {
+                error = "invalid --warmup";
+                return false;
+            }
         } else if (arg_ == "--help") {
             error = "help";
             return false;
@@ -168,6 +179,44 @@ int Application::runWindowed()
     windowConfig_.width = m_config.windowWidth;
     windowConfig_.height = m_config.windowHeight;
     Window window_(windowConfig_);
+    std::printf("video %s renderer %s gpu %s\n", window_.videoDriver().c_str(),
+                window_.rendererName().c_str(), window_.gpuName().c_str());
+
+    if (m_config.presentBench) {
+        const int frames_ = m_config.frames > 0 ? m_config.frames : 120;
+        std::vector<double> upload_;
+        std::vector<double> composite_;
+        std::vector<double> present_;
+        std::vector<double> total_;
+        for (int i_ = 0; i_ < m_config.warmup + frames_; ++i_) {
+            window_.pollEvents();
+            Window::PresentTiming timing_;
+            if (!window_.presentTimed(*framebuffer_, timing_)) {
+                continue;
+            }
+            if (i_ < m_config.warmup) {
+                continue;
+            }
+            upload_.push_back(timing_.uploadMs);
+            composite_.push_back(timing_.compositeMs);
+            present_.push_back(timing_.presentMs);
+            total_.push_back(timing_.totalMs);
+        }
+        auto median_ = [](std::vector<double> values) {
+            if (values.empty()) {
+                return 0.0;
+            }
+            std::sort(values.begin(), values.end());
+            return values[values.size() / 2];
+        };
+        std::printf("present-bench frames %d warmup %d size %dx%d\n", frames_, m_config.warmup,
+                    framebuffer_->width(), framebuffer_->height());
+        std::printf("upload_ms median %.3f\n", median_(upload_));
+        std::printf("composite_ms median %.3f\n", median_(composite_));
+        std::printf("present_ms median %.3f\n", median_(present_));
+        std::printf("total_ms median %.3f\n", median_(total_));
+        return 0;
+    }
 
     std::uint64_t ticks_ = 0;
     const std::uint64_t frameLimit_ =

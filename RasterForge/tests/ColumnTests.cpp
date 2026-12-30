@@ -295,3 +295,86 @@ TEST(MaskedTextureColumnReportsCoveredTexelsOnce)
     CHECK_EQ(seen_.y[1], 2);
     CHECK_EQ(seen_.texel[1], 2);
 }
+
+namespace {
+
+int wrapM7(double v, int height)
+{
+    if (!std::isfinite(v) || height <= 0) {
+        return 0;
+    }
+    const double size_ = static_cast<double>(height);
+    double wrapped_ = std::fmod(v, size_);
+    if (!std::isfinite(wrapped_)) {
+        return 0;
+    }
+    if (wrapped_ < 0.0) {
+        wrapped_ += size_;
+    }
+    if (wrapped_ >= size_) {
+        wrapped_ = 0.0;
+    }
+    int texel_ = static_cast<int>(std::floor(wrapped_));
+    if (texel_ < 0) {
+        texel_ = 0;
+    }
+    if (texel_ >= height) {
+        texel_ = height - 1;
+    }
+    return texel_;
+}
+
+} // namespace
+
+TEST(TextureColumnWrapMatchesM7ReferenceAcrossSizes)
+{
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(1, 1);
+    CHECK(framebuffer_.has_value());
+    const RasterForge::ColorTable colors_ = identityColors();
+    const int heights_[] = {1, 3, 10, 12, 16, 64, 128, 256};
+    const double samples_[] = {0.0,
+                               -0.0,
+                               0.25,
+                               -0.25,
+                               1.0,
+                               -1.0,
+                               12.0,
+                               -12.0,
+                               63.999,
+                               -63.999,
+                               1.0e6,
+                               -1.0e6,
+                               1.0e12,
+                               -1.0e12,
+                               1.0e15,
+                               -1.0e15,
+                               1.0e20,
+                               -1.0e20,
+                               1.0e308,
+                               -1.0e308};
+    for (int height_ : heights_) {
+        std::vector<std::uint8_t> column_(static_cast<std::size_t>(height_));
+        for (int i_ = 0; i_ < height_; ++i_) {
+            column_[static_cast<std::size_t>(i_)] = static_cast<std::uint8_t>(i_ & 255);
+        }
+        RasterForge::TextureColumnView view_;
+        view_.height = height_;
+        view_.indices = column_.data();
+        for (double sample_ : samples_) {
+            framebuffer_->clear(kClear);
+            CHECK_EQ(RasterForge::drawTextureColumn(*framebuffer_, 0, 0, 1, view_, sample_, 0.0,
+                                                    colors_, kUncovered),
+                     1);
+            const int texel_ = wrapM7(sample_, height_);
+            CHECK(framebuffer_->pixel(0, 0) == colors_[static_cast<std::size_t>(texel_)]);
+        }
+        for (int i_ = -400; i_ <= 400; ++i_) {
+            const double sample_ = static_cast<double>(i_) * 0.37 - 9.1;
+            framebuffer_->clear(kClear);
+            (void)RasterForge::drawTextureColumn(*framebuffer_, 0, 0, 1, view_, sample_, 0.0,
+                                                 colors_, kUncovered);
+            const int texel_ = wrapM7(sample_, height_);
+            CHECK(framebuffer_->pixel(0, 0) == colors_[static_cast<std::size_t>(texel_)]);
+        }
+    }
+}

@@ -2,7 +2,7 @@
 
 Obsidian is a modern C++20, software-rendered 2.5D game engine inspired by classic BSP-based rendering technology. The approach is hybrid: proven rendering algorithms combined with a modern architecture.
 
-M0 is project scaffolding: a window, a procedural test pattern in a CPU framebuffer, and presentation of that buffer. M1 adds an independent Resources library that reads little-endian IWAD and PWAD archives, a resource manager with last-match override, and the `obsidian-wadinfo` inspector. M2 adds indexed graphics decoding, RasterForge indexed-pixel operations, and the `obsidian-wadview` resource viewer. M3 adds classic map decoding, RasterForge line drawing, and the `obsidian-mapview` top-down viewer. M4 adds validated classic BSP decoding, iterative front-to-back traversal, a free-moving debug camera, and a first-person wireframe view. M5 adds perspective-correct opaque textured walls, portal openings, column visibility, and basic sector lighting. M6 adds perspective-correct textured floors and ceilings, sky, and span instrumentation. M7 adds masked middle textures, camera-facing sprites, distance lighting, and tick-driven animated flats and walls. Gameplay and later renderer work remain out of scope. The M0 application is not wired to WAD files.
+M0 is project scaffolding: a window, a procedural test pattern in a CPU framebuffer, and presentation of that buffer. M1 adds an independent Resources library that reads little-endian IWAD and PWAD archives, a resource manager with last-match override, and the `obsidian-wadinfo` inspector. M2 adds indexed graphics decoding, RasterForge indexed-pixel operations, and the `obsidian-wadview` resource viewer. M3 adds classic map decoding, RasterForge line drawing, and the `obsidian-mapview` top-down viewer. M4 adds validated classic BSP decoding, iterative front-to-back traversal, a free-moving debug camera, and a first-person wireframe view. M5 adds perspective-correct opaque textured walls, portal openings, column visibility, and basic sector lighting. M6 adds perspective-correct textured floors and ceilings, sky, and span instrumentation. M7 adds masked middle textures, camera-facing sprites, distance lighting, and tick-driven animated flats and walls. M8 adds a headless `obsidian-bench`, presentation timing, and a profile-justified scalar wrap optimization. Gameplay and later renderer work remain out of scope. The M0 application is not wired to WAD files.
 
 ## Architecture
 
@@ -111,7 +111,7 @@ ctest --test-dir build/render --output-on-failure
 
 **Camera and projection.** `View::Camera` stores position, yaw in degrees (0 east, counter-clockwise positive), horizontal field of view, and near plane. Movement is independent of SDL. The first player-1 start (thing type 1) sets `x`, `y`, and yaw; `z` is that sector's floor plus a configurable eye height, default 41. If no start exists, the camera sits at the centre of the vertex bounds, facing east, at the first sector's floor plus the eye height, or 41 when the map has no sectors. Focal length is `(width / 2) / tan(horizontalFov / 2)` and is used for both axes, assuming square pixels. Classic 4:3 pixel stretch is not applied; that remains a later decision. Wall segs are clipped in camera space, then projected. Coverage uses a tiny near distance (`1e-4`) so a column whose ray hits a front-facing line at any positive depth is processed, including hits closer than the camera near plane. The reference walker uses the same rule and does not model a separate near plane. A clipped end does not draw a vertical edge. A camera inside a zero-height sector (`floor == ceiling`) draws no wall span; remaining columns fill with that sector's floor and ceiling colours.
 
-**Textured columns.** `RasterForge::drawTextureColumn` samples one indexed texture column with nearest-neighbour wrapping, applies a colour table, and writes a vertical framebuffer span. Index 0 is a valid colour. Uncovered texels write a caller-supplied colour. `drawMaskedTextureColumn` uses the same sampling rule and leaves the destination unchanged where coverage is zero. An optional visitor receives each covered texel in that same walk. The loop advances the destination pointer only when another row remains, so it never forms a pointer past the last write.
+**Textured columns.** `RasterForge::drawTextureColumn` samples one indexed texture column with nearest-neighbour wrapping, applies a colour table, and writes a vertical framebuffer span. Index 0 is a valid colour. Uncovered texels write a caller-supplied colour. `drawMaskedTextureColumn` uses the same sampling rule and leaves the destination unchanged where coverage is zero. An optional visitor receives each covered texel in that same walk. The loop advances the destination pointer only when another row remains, so it never forms a pointer past the last write. Wrapping stays bit-identical to the M7 `fmod` sampler. An in-range sample and a bounded truncating reduction avoid the libm calls when they produce the same texel; huge magnitudes keep `fmod`.
 
 **Textured spans.** `RasterForge::drawTextureSpan` is the horizontal counterpart. It samples a row-major indexed image, wraps both axes, and writes a horizontal framebuffer run. Each column computes `u` and `v` from the span origin and the column index, so clipping cannot drift or change texels. The destination pointer advances only when another pixel remains.
 
@@ -301,7 +301,7 @@ Every diagnostic is written to stderr. The viewer stays idle, with no redraw, wh
 
 `ctest` runs:
 
-- RasterForge unit tests: invalid and overflowing dimensions, 1×1, odd sizes, pitch wider than width, fixed framebuffer hashes, PPM output, Framebuffer move construction and assignment, indexed blit, transparency, clipping, colormap remap, column-major sampling, textured columns, masked columns, textured spans, and line octants, endpoints, clipping, pitch, and the 16.16 / 32.32 threshold
+- RasterForge unit tests: invalid and overflowing dimensions, 1×1, odd sizes, pitch wider than width, fixed framebuffer hashes, PPM output, Framebuffer move construction and assignment, indexed blit, transparency, clipping, colormap remap, column-major sampling, textured columns, masked columns, textured spans, wrap identity against the M7 `fmod` sampler, and line octants, endpoints, clipping, pitch, and the 16.16 / 32.32 threshold
 - Resources unit tests: BinaryReader endianness, signs, seeking, and failed reads; WAD validation rows; resource-manager precedence, ownership, and lifetimes; inspector output and diagnostics; truncation and a seeded malformed-archive pass
 - Graphics unit tests: palettes, colormaps, flats, patches, sprite-marker patches, texture composition, duplicate-texture lookup, marker ranges, archive overrides, malformed inputs, a valid texture after a bad definition, and an aggregate composed-texture budget
 - Map unit tests: exact decoded records, discovery across maps and archives, whole-group overrides, mixed-group prevention, Hexen and UDMF rejection, validation errors and warnings, truncation, limits, BSP records, tree validation, point-on-side ties, zero-length partitions, front-to-back order against an independent side test, and spawn selection
@@ -330,5 +330,18 @@ GitHub Actions builds and tests:
 | `macos-appleclang` | macOS, Apple Clang |
 | `linux-asan-ubsan` | Linux, Clang, ASan + UBSan |
 | `linux-tsan` | Linux, Clang, ThreadSanitizer |
+| `linux-arm64` | Optional ARM64 debug build and hash check |
 
 The engine has no threads. The TSan job still runs the existing tests.
+
+## Benchmarks
+
+`obsidian-bench` is headless and does not link SDL. It builds original procedural scenes for a closed room, portals, large planes, dense sprites, masked fences, and extreme clipping. Optional `--wad` and `--map` run a local archive that is never committed.
+
+```bash
+./build/release/bin/obsidian-bench
+./build/release/bin/obsidian-bench --hash --frames 2 --warmup 0
+./build/release/bin/obsidian --present-bench --width 1920 --height 1080 --frames 120
+```
+
+RasterForge renders with the optimized scalar kernels only. See `docs/m8-optimization.md` for the baseline, the rejected fixed-point and SIMD experiments, and the Windows laptop procedure.

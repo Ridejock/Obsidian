@@ -32,8 +32,11 @@ add_library(RasterForge STATIC
 )
 add_library(RasterForge::RasterForge ALIAS RasterForge)
 
-target_include_directories(RasterForge PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+target_include_directories(RasterForge
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_compile_features(RasterForge PUBLIC cxx_std_20)
 obsidian_set_warnings(RasterForge)

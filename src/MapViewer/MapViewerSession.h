@@ -68,6 +68,8 @@ struct MapViewerConfig {
     int tick = 0;
     std::filesystem::path spritesPath;
     std::filesystem::path animsPath;
+    bool presentBench = false;
+    int warmup = 8;
 };
 
 class MapViewerSession {
