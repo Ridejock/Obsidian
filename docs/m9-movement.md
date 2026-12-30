@@ -95,11 +95,14 @@ While grounded, a support floor above the feet and within `maxStepHeight` is
 climbed immediately. The body `z` still snaps to that floor, so collision,
 physics, and determinism stay the same. The camera does not snap with it.
 `PlayerState::eyeOffset` is reduced by the step delta, then recovers toward
-zero over `viewHeightSmoothTime` using a per-tick `eyeOffsetRate`, in the
-same spirit as Doom's `viewheight` and `deltaviewheight`. The offset is part
-of the fixed-tick state and is interpolated for rendering with the rest of
-the camera pose. The eye stays at least `minEyeHeight` above the feet and
-below the ceiling by the same headroom the body already keeps.
+zero over `viewHeightSmoothTime` seconds. `eyeOffsetRate` is a speed in
+units per second. Each simulation tick adds `eyeOffsetRate * dt`, with `dt`
+equal to the tick duration, so changing the tick rate keeps the same
+real-time recovery. The step tick keeps the full offset; later ticks recover
+it. Rendering interpolates the eye offset with the same alpha as position
+and never advances the recovery once per frame. The eye stays at least
+`minEyeHeight` above the feet and below the ceiling by the same headroom
+the body already keeps.
 
 A lower support floor starts a fall, including a drop no taller than
 `maxStepHeight`. Doom falls in that case too. Snapping a small grounded drop

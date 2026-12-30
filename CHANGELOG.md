@@ -9,7 +9,7 @@ All notable changes to Obsidian are recorded here. The format follows [Keep a Ch
 - **Simulation** (`Obsidian::Simulation`): a headless library for fixed 120 Hz ticks, player state, movement commands, and collision. It has no SDL, RasterForge, Resources, Graphics, Map, View, or Render dependency.
 - Cylindrical player controller with configurable radius, height, eye height, step height, walk and run speeds, and gravity. The configured radius is the physical size: a gap of exactly twice the radius is passable, including an off-centre approach.
 - Swept circle-versus-segment collision with wall sliding, opposing-gap passage, concave-corner stops, step-up, gravity, and multi-sector floor and ceiling resolution.
-- Step-up view smoothing: the body still snaps to the new floor, while the camera eye eases back to eye height over a short configurable time. Small drops still fall under gravity.
+- Step-up view smoothing: the body still snaps to the new floor, while the camera eye eases back to eye height over a configurable time in seconds. The recovery runs on simulation ticks and is interpolated for rendering. Small drops still fall under gravity.
 - Player mode in `obsidian-mapview`: `G` toggles player and spectator mode, `Shift` runs, `M` releases or recaptures the mouse, and `--mouse-sensitivity` sets yaw degrees per pixel.
 - Deterministic command replay, a stall clamp with a dropped-tick counter, and headless Simulation tests.
 

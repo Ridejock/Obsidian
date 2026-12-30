@@ -42,25 +42,22 @@ void beginStepSmooth(PlayerState& player, double rise, const SimulationConfig& c
         return;
     }
     player.eyeOffset -= rise;
-    const double ticks_ = config.player.viewHeightSmoothTime * config.tickHz;
-    const double steps_ = ticks_ > 1.0 ? ticks_ : 1.0;
-    // Doom sets deltaviewheight to one eighth of the remaining deficit and
-    // adds that amount each tic. Here the fraction is chosen so the eye
-    // reaches eyeHeight in viewHeightSmoothTime.
-    player.eyeOffsetRate = -player.eyeOffset / steps_;
+    // Linear recovery in units per second. The tick then applies rate * dt,
+    // so the configured duration stays the same when the tick rate changes.
+    player.eyeOffsetRate = -player.eyeOffset / config.player.viewHeightSmoothTime;
     clampEye(player, config.player);
 }
 
-void recoverEye(PlayerState& player, const SimulationConfig& config)
+void recoverEye(PlayerState& player, const SimulationConfig& config, double dt)
 {
     if (player.eyeOffset < 0.0 && player.eyeOffsetRate > 0.0) {
-        player.eyeOffset += player.eyeOffsetRate;
+        player.eyeOffset += player.eyeOffsetRate * dt;
         if (player.eyeOffset >= 0.0) {
             player.eyeOffset = 0.0;
             player.eyeOffsetRate = 0.0;
         }
     } else if (player.eyeOffset > 0.0 && player.eyeOffsetRate < 0.0) {
-        player.eyeOffset += player.eyeOffsetRate;
+        player.eyeOffset += player.eyeOffsetRate * dt;
         if (player.eyeOffset <= 0.0) {
             player.eyeOffset = 0.0;
             player.eyeOffsetRate = 0.0;
@@ -72,10 +69,10 @@ void recoverEye(PlayerState& player, const SimulationConfig& config)
     clampEye(player, config.player);
 }
 
-void applySupportFloor(PlayerState& player, const Support& support, const SimulationConfig& config)
+bool applySupportFloor(PlayerState& player, const Support& support, const SimulationConfig& config)
 {
     if (!support.valid) {
-        return;
+        return false;
     }
     player.sector = support.sector;
     player.floorHeight = support.floorHeight;
@@ -88,6 +85,7 @@ void applySupportFloor(PlayerState& player, const Support& support, const Simula
             player.z = support.floorHeight;
             player.velocityZ = 0.0;
             beginStepSmooth(player, rise_, config);
+            return true;
         } else if (support.floorHeight + 1.0e-6 < player.z) {
             // Small drops keep the current gravity fall. Doom falls too, and
             // snapping a grounded drop would change body z and landing time.
@@ -98,6 +96,7 @@ void applySupportFloor(PlayerState& player, const Support& support, const Simula
             player.grounded = true;
         }
     }
+    return false;
 }
 
 } // namespace
@@ -175,9 +174,8 @@ void Simulator::refreshSupport()
 void Simulator::applyVertical(double dt)
 {
     refreshSupport();
-    applySupportFloor(m_player,
-                      querySupport(m_world, m_player.x, m_player.y, m_config.player.radius),
-                      m_config);
+    const bool stepped_ = applySupportFloor(
+        m_player, querySupport(m_world, m_player.x, m_player.y, m_config.player.radius), m_config);
 
     if (!m_player.grounded) {
         m_player.velocityZ -= m_config.player.gravity * dt;
@@ -200,7 +198,13 @@ void Simulator::applyVertical(double dt)
         }
     }
 
-    recoverEye(m_player, m_config);
+    // Hold the full step offset on the step tick, then recover on later ticks
+    // so the eye reaches eyeHeight after viewHeightSmoothTime seconds.
+    if (!stepped_) {
+        recoverEye(m_player, m_config, dt);
+    } else {
+        clampEye(m_player, m_config.player);
+    }
 }
 
 void Simulator::tick(const MoveCommand& command)

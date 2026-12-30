@@ -7,6 +7,7 @@
 #include <Simulation/Clock.h>
 #include <Simulation/Simulator.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <utility>
@@ -56,11 +57,11 @@ TEST(StepUpSmoothsEyeWithoutChangingBodyZ)
             stepped_ = true;
             bodyZ_ = sim_.player().z;
             CHECK(std::abs(bodyZ_ - 16.0) < 1.0e-6);
-            CHECK(sim_.player().eyeOffset < -1.0);
+            CHECK(sim_.player().eyeOffset < -15.0);
             CHECK(sim_.cameraPose().z < bodyZ_ + sim_.config().player.eyeHeight - 1.0);
             CHECK(sim_.cameraPose().z >= bodyZ_ + sim_.config().player.minEyeHeight - 1.0e-9);
             const int recoverTicks_ = static_cast<int>(
-                std::ceil(sim_.config().player.viewHeightSmoothTime * sim_.config().tickHz));
+                std::llround(sim_.config().player.viewHeightSmoothTime * sim_.config().tickHz));
             for (int t_ = 0; t_ < recoverTicks_; ++t_) {
                 sim_.tick(command_);
                 CHECK(std::abs(sim_.player().z - 16.0) < 1.0e-6);
@@ -71,6 +72,92 @@ TEST(StepUpSmoothsEyeWithoutChangingBodyZ)
         }
     }
     CHECK(stepped_);
+}
+
+void advanceToWallTime(Simulation::Simulator& sim, double& wall, double target, double frameSeconds,
+                       Simulation::MoveCommand command)
+{
+    while (wall + 1.0e-12 < target) {
+        const double dt_ = std::min(frameSeconds, target - wall);
+        const int ticks_ = sim.clock().consume(dt_);
+        for (int i_ = 0; i_ < ticks_; ++i_) {
+            sim.tick(command);
+        }
+        wall += dt_;
+    }
+}
+
+TEST(StepUpEyeSmoothingIsIndependentOfFrameRate)
+{
+    const double rates_[] = {30.0, 60.0, 144.0};
+    const double samples_[] = {0.02, 0.04, 0.06, 0.08, 0.10};
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+
+    int stepTick_ = -1;
+    {
+        Simulation::Simulator probe_ = makeSim(Geom::twoRooms(16.0, 160.0, false));
+        CHECK(probe_.spawn(200.0, 128.0, 0.0));
+        for (int i_ = 1; i_ <= 200; ++i_) {
+            const double beforeZ_ = probe_.player().z;
+            probe_.tick(command_);
+            if (probe_.player().z > beforeZ_ + 1.0) {
+                stepTick_ = i_;
+                break;
+            }
+        }
+    }
+    CHECK(stepTick_ > 0);
+    const double stepTime_ = static_cast<double>(stepTick_) / 120.0;
+    const double smoothTime_ = 0.1;
+
+    double referenceEye_[5] = {};
+    for (int rateIndex_ = 0; rateIndex_ < 3; ++rateIndex_) {
+        Simulation::Simulator sim_ = makeSim(Geom::twoRooms(16.0, 160.0, false));
+        CHECK(sim_.spawn(200.0, 128.0, 0.0));
+        double wall_ = 0.0;
+        const double frame_ = 1.0 / rates_[rateIndex_];
+        for (int sampleIndex_ = 0; sampleIndex_ < 5; ++sampleIndex_) {
+            advanceToWallTime(sim_, wall_, stepTime_ + samples_[sampleIndex_], frame_, command_);
+            const double eye_ = sim_.interpolatedCamera(sim_.clock().interpolationAlpha()).z;
+            if (rateIndex_ == 0) {
+                referenceEye_[sampleIndex_] = eye_;
+            } else {
+                CHECK(std::abs(eye_ - referenceEye_[sampleIndex_]) < 1.0e-6);
+            }
+        }
+        // Interpolation shows the previous tick at alpha 0, so the displayed
+        // eye can still be one recovery step behind when the offset hits 0.
+        // One extra tick also covers accumulator rounding at a frame boundary.
+        advanceToWallTime(sim_, wall_, stepTime_ + smoothTime_ + sim_.clock().tickSeconds(), frame_,
+                          command_);
+        CHECK(std::abs(sim_.player().eyeOffset) < 1.0e-6);
+        CHECK(std::abs(sim_.interpolatedCamera(sim_.clock().interpolationAlpha()).z -
+                       (16.0 + sim_.config().player.eyeHeight)) < 1.0e-4);
+        CHECK(std::abs(sim_.player().z - 16.0) < 1.0e-6);
+        CHECK(wall_ + 1.0e-12 >= stepTime_ + smoothTime_);
+    }
+
+    Simulation::SimulationConfig slow_;
+    slow_.tickHz = 60.0;
+    Simulation::Simulator slowSim_(slow_);
+    slowSim_.setWorld(Geom::twoRooms(16.0, 160.0, false));
+    CHECK(slowSim_.spawn(200.0, 128.0, 0.0));
+    bool slowStepped_ = false;
+    for (int i_ = 0; i_ < 200; ++i_) {
+        const double beforeZ_ = slowSim_.player().z;
+        slowSim_.tick(command_);
+        if (!slowStepped_ && slowSim_.player().z > beforeZ_ + 1.0) {
+            slowStepped_ = true;
+            const int recoverTicks_ = static_cast<int>(std::llround(smoothTime_ * slow_.tickHz));
+            for (int t_ = 0; t_ < recoverTicks_; ++t_) {
+                slowSim_.tick(command_);
+            }
+            CHECK(std::abs(slowSim_.player().eyeOffset) < 1.0e-6);
+            break;
+        }
+    }
+    CHECK(slowStepped_);
 }
 
 TEST(RepeatedStairsBoundEyeOffset)

@@ -15,7 +15,8 @@ struct PlayerConfig {
     // Lowest camera height above the feet while step-up smoothing is active.
     double minEyeHeight = 8.0;
     // Seconds for the eye to recover after a step-up. 0 disables smoothing.
-    // Doom recovers in about 8 tics; 0.1 s is the playtesting default here.
+    // The per-tick step is derived from this time and the simulation tick
+    // rate, so the recovery lasts the same real time at any tick or frame rate.
     double viewHeightSmoothTime = 0.1;
     // A step of exactly this height is climbable.
     double maxStepHeight = 24.0;
