@@ -263,6 +263,8 @@ Headless map frame, no SDL video init:
 ./build/debug/bin/obsidian-mapview --headless --view textured --camera 32 32 41 --yaw 0 --tick 0 --output textured.ppm path/to/file.wad
 ```
 
+`--mouse-sensitivity` sets player-mode yaw in degrees per mouse pixel. The default is 0.15.
+
 ```powershell
 .\build\debug\bin\obsidian-mapview.exe --headless --map MAP01 --output map.ppm C:\wads\file.wad
 .\build\debug\bin\obsidian-mapview.exe --headless --view perspective --camera 32 32 41 --yaw 90 --output view.ppm C:\wads\file.wad

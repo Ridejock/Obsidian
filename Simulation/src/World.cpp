@@ -60,8 +60,9 @@ constexpr double kEps = 1.0e-12;
     int sector_ = sectorOnSide(*best_, x, y);
     if (sector_ < 0 || static_cast<std::size_t>(sector_) >= world.sectors.size()) {
         // One-sided lines store the only valid sector on one side. If the
-        // geometric side is empty, take the other side so a reversed test
-        // linedef still locates the interior.
+        // geometric side is empty, take the other side so a reversed linedef
+        // still locates the interior. Spawn uses a separate crossing test so
+        // this fallback cannot place a player outside the map.
         sector_ = sector_ == best_->frontSector ? best_->backSector : best_->frontSector;
     }
     if (sector_ < 0 || static_cast<std::size_t>(sector_) >= world.sectors.size()) {
@@ -223,12 +224,36 @@ int pointOnSide(double x, double y, const BspNode& node)
     return cross_ < 0.0 ? 0 : 1;
 }
 
+bool pointInsideWorld(const World& world, double x, double y)
+{
+    if (!std::isfinite(x) || !std::isfinite(y)) {
+        return false;
+    }
+    int crossings_ = 0;
+    for (const Segment& segment_ : world.segments) {
+        if (segment_.backSector >= 0) {
+            continue;
+        }
+        const double y0_ = segment_.a.y;
+        const double y1_ = segment_.b.y;
+        if ((y0_ > y) == (y1_ > y)) {
+            continue;
+        }
+        const double t_ = (y - y0_) / (y1_ - y0_);
+        const double hitX_ = segment_.a.x + t_ * (segment_.b.x - segment_.a.x);
+        if (hitX_ > x) {
+            ++crossings_;
+        }
+    }
+    return (crossings_ % 2) == 1;
+}
+
 std::optional<int> findSector(const World& world, double x, double y)
 {
     if (!std::isfinite(x) || !std::isfinite(y) || world.sectors.empty()) {
         return std::nullopt;
     }
-    if (!world.nodes.empty() || !world.subsectorSectors.empty()) {
+    if (!world.nodes.empty()) {
         return findSectorByBsp(world, x, y);
     }
     return findSectorByRays(world, x, y);

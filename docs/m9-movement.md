@@ -104,9 +104,12 @@ interpolates the camera between the previous and current tick poses.
 Interpolation never writes back into simulation state.
 
 WASD builds a movement command. Diagonal input is renormalized so it has no
-speed bonus. Mouse deltas accumulate into the yaw of the next tick. Keyboard
-turn remains available when the mouse is released. Spectator flight is still
-the default and is unchanged.
+speed bonus. Mouse deltas accumulate into the yaw of the next tick. Mouse sensitivity
+defaults to 0.15 degrees per pixel and is set with `--mouse-sensitivity`.
+Keyboard turn remains available when the mouse is released. Spectator flight
+is still the default and is unchanged. Entering player mode tries the current
+camera pose first. If that spawn fails, the map start is used. If both fail,
+the viewer stays in spectator mode and reports the failure.
 
 Determinism is bit-identical for the same build and command stream. The
 simulation uses IEEE-754 `double` arithmetic and does not enable fast-math.

@@ -73,6 +73,8 @@ struct MapViewerConfig {
     std::filesystem::path animsPath;
     bool presentBench = false;
     int warmup = 8;
+    // Degrees of yaw per mouse pixel. Default 0.15.
+    double mouseSensitivity = 0.15;
 };
 
 class MapViewerSession {
@@ -88,6 +90,8 @@ public:
                     bool turnLeft, bool turnRight, bool run);
     void addLookDelta(double mouseDx);
     void setPlayerMode(bool enabled);
+    void setMouseSensitivity(double sensitivity);
+    [[nodiscard]] double mouseSensitivity() const { return m_mouseSensitivity; }
     [[nodiscard]] bool advanceAnimation(double dtSeconds);
     void draw(RasterForge::Framebuffer& framebuffer, bool overlayRuntime = false);
 
@@ -99,6 +103,7 @@ public:
     [[nodiscard]] bool playerMode() const { return m_playerMode; }
     [[nodiscard]] const Simulation::PlayerState& player() const { return m_simulator.player(); }
     [[nodiscard]] std::string statusLine() const;
+    [[nodiscard]] const std::string& playerModeNote() const { return m_playerModeNote; }
     [[nodiscard]] const Render::FrameStats& stats() const { return m_stats; }
     void writeDiagnostics() const;
     void fitCurrent();
@@ -133,6 +138,7 @@ private:
     bool m_playerMode = false;
     double m_pendingYaw = 0.0;
     double m_mouseSensitivity = 0.15;
+    std::string m_playerModeNote;
     Map::BspWalk m_walk;
     int m_index = 0;
     ViewerMode m_mode = ViewerMode::Map;

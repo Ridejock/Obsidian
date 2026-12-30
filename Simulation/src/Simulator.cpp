@@ -76,7 +76,19 @@ bool Simulator::spawn(double x, double y, double yaw)
     refreshSupport();
     m_previous = m_player;
     m_clock.reset();
-    return m_player.sector >= 0 || !m_world.segments.empty();
+    if (m_player.sector < 0 || !pointInsideWorld(m_world, m_player.x, m_player.y)) {
+        return false;
+    }
+    for (const Segment& segment_ : m_world.segments) {
+        if (!segmentBlocksPlayer(m_world, segment_, m_player, m_config.player)) {
+            continue;
+        }
+        if (distancePointSegment({m_player.x, m_player.y}, segment_) <
+            m_config.player.radius - 1.0e-4) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void Simulator::setPlayer(const PlayerState& player)

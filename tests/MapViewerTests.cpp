@@ -519,6 +519,50 @@ TEST(CollisionAdapterTranslatesBlockingAndSpawnsPlayer)
     CHECK(!session_.playerMode());
 }
 
+TEST(PlayerModeFallsBackWhenCameraIsOutsideTheMap)
+{
+    auto lumps_ = MapBytes::bspSquareMap("MAP01", 0, 0, 256);
+    auto wad_ = WadBytes::build("PWAD", lumps_);
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-mapview-player-outside"));
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
+
+    Obsidian::MapViewerConfig config_;
+    config_.wadPath = wadFile_.path;
+    config_.framebufferWidth = 64;
+    config_.framebufferHeight = 64;
+    config_.overrideCamera = true;
+    config_.cameraX = -80.0;
+    config_.cameraY = 128.0;
+    config_.cameraZ = 41.0;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    session_.setPlayerMode(true);
+    CHECK(session_.playerMode());
+    CHECK(session_.playerModeNote().find("map start") != std::string::npos);
+    CHECK(session_.player().x > 0.0);
+    CHECK(session_.player().x < 256.0);
+    CHECK(session_.statusLine().find("map start") != std::string::npos);
+}
+
+TEST(MouseSensitivityCliAndDefault)
+{
+    Obsidian::MapViewerConfig config_;
+    std::string error_;
+    char arg0_[] = "obsidian-mapview";
+    char wad_[] = "dummy.wad";
+    char flag_[] = "--mouse-sensitivity";
+    char value_[] = "0.25";
+    char* argv_[] = {arg0_, wad_, flag_, value_};
+    CHECK(Obsidian::parseMapViewerArgs(4, argv_, config_, error_));
+    CHECK(std::abs(config_.mouseSensitivity - 0.25) < 1e-12);
+
+    Obsidian::MapViewerConfig defaults_;
+    char* argvDefault_[] = {arg0_, wad_};
+    CHECK(Obsidian::parseMapViewerArgs(2, argvDefault_, defaults_, error_));
+    CHECK(std::abs(defaults_.mouseSensitivity - 0.15) < 1e-12);
+}
+
 TEST(MapViewerCliRequiresWad)
 {
     Obsidian::MapViewerConfig config_;

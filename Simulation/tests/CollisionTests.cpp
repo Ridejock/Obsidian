@@ -5,6 +5,7 @@
 #include "WorldGeom.h"
 
 #include <Simulation/Collision.h>
+#include <Simulation/Config.h>
 #include <Simulation/Simulator.h>
 
 #include <cmath>
@@ -208,6 +209,33 @@ void holdIntoCorner(Simulation::World world, double x, double y, double yaw, boo
     CHECK(std::abs(sim_.player().y - settled_.y) < 0.05);
     if (expectSlide) {
         CHECK((sim_.player().x - x) * slideXSign + (sim_.player().y - y) * slideYSign > 4.0);
+    }
+}
+
+TEST(ShallowWallGrazeDoesNotBounceOrOvershoot)
+{
+    Simulation::World world_ = Geom::closedRoom();
+    Simulation::Simulator sim_ = makeSim(world_);
+    CHECK(sim_.spawn(64.0, 16.0, -1.0));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    const double commanded_ =
+        sim_.config().player.walkSpeed * Simulation::tickDuration(sim_.config());
+    Simulation::PlayerState prev_ = sim_.player();
+    double prevDy_ = 0.0;
+    for (int i_ = 0; i_ < 120; ++i_) {
+        sim_.tick(command_);
+        const Simulation::PlayerState& now_ = sim_.player();
+        CHECK(noPenetration(world_, now_, sim_.config().player.radius));
+        const double step_ = std::hypot(now_.x - prev_.x, now_.y - prev_.y);
+        CHECK(step_ <= commanded_ + 1.0e-6);
+        const double dy_ = now_.y - prev_.y;
+        if (i_ > 0 && prevDy_ * dy_ < 0.0 && std::abs(prevDy_) > 1.0e-6 && std::abs(dy_) > 1.0e-6) {
+            CHECK(false);
+        }
+        prevDy_ = dy_;
+        prev_ = now_;
+        CHECK(std::abs(now_.y - sim_.config().player.radius) < 1.0e-4);
     }
 }
 

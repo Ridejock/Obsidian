@@ -288,6 +288,7 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
         m_camera.yaw = View::normalizeYaw(config.yaw);
     }
     refreshWalk();
+    setMouseSensitivity(config.mouseSensitivity);
     m_tick = config.tick;
     m_tickLocked = config.headless || config.tick != 0;
     m_spritesPath = config.spritesPath;
@@ -633,22 +634,46 @@ void MapViewerSession::addLookDelta(double mouseDx)
     m_pendingYaw -= mouseDx * m_mouseSensitivity;
 }
 
+void MapViewerSession::setMouseSensitivity(double sensitivity)
+{
+    if (!std::isfinite(sensitivity) || sensitivity <= 0.0) {
+        m_mouseSensitivity = 0.15;
+        return;
+    }
+    m_mouseSensitivity = sensitivity;
+}
+
 void MapViewerSession::setPlayerMode(bool enabled)
 {
     if (enabled == m_playerMode) {
         return;
     }
-    m_playerMode = enabled;
     m_pendingYaw = 0.0;
-    if (m_playerMode) {
-        if (!Simulation::worldValid(m_collisionWorld)) {
-            m_playerMode = false;
-            return;
-        }
-        (void)m_simulator.spawn(m_camera.x, m_camera.y, m_camera.yaw);
+    m_playerModeNote.clear();
+    if (!enabled) {
+        m_playerMode = false;
+        return;
+    }
+    if (!Simulation::worldValid(m_collisionWorld)) {
+        m_playerMode = false;
+        m_playerModeNote = "player mode unavailable";
+        return;
+    }
+    if (m_simulator.spawn(m_camera.x, m_camera.y, m_camera.yaw)) {
+        m_playerMode = true;
         syncCameraFromPlayer(1.0);
         refreshWalk();
+        return;
     }
+    if (m_simulator.spawn(m_spawn.x, m_spawn.y, m_spawn.yaw)) {
+        m_playerMode = true;
+        m_playerModeNote = "player spawned at map start";
+        syncCameraFromPlayer(1.0);
+        refreshWalk();
+        return;
+    }
+    m_playerMode = false;
+    m_playerModeNote = "player spawn failed";
 }
 
 void MapViewerSession::tickPlayer(double dtSeconds, bool forward, bool back, bool strafeLeft,
@@ -998,14 +1023,15 @@ std::string MapViewerSession::statusLine() const
     const auto sub_ = Map::findSubsector(level_, m_camera.x, m_camera.y);
     const auto sector_ = Map::findSector(level_, m_camera.x, m_camera.y);
     return std::format(
-        "{} {}/{}  {}  cam {:.1f},{:.1f},{:.1f} yaw {:.1f}  ss {} sec {}  zoom {:.3f}{}{}",
+        "{} {}/{}  {}  cam {:.1f},{:.1f},{:.1f} yaw {:.1f}  ss {} sec {}  zoom {:.3f}{}{}{}{}",
         level_.name(), m_index + 1, m_maps.maps().size(),
         m_mode == ViewerMode::Perspective ? "view"
                                           : (m_mode == ViewerMode::Textured ? "tex" : "map"),
         m_camera.x, m_camera.y, m_camera.z, m_camera.yaw, sub_ ? static_cast<int>(*sub_) : -1,
         sector_ ? static_cast<int>(*sector_) : -1, m_view.scale(),
-        m_playerMode ? "  player" : "  spectator", level_.usable() ? "" : "  unusable",
-        level_.bspUsable() ? "" : "  no-bsp");
+        m_playerMode ? "  player" : "  spectator",
+        m_playerModeNote.empty() ? "" : std::format("  {}", m_playerModeNote),
+        level_.usable() ? "" : "  unusable", level_.bspUsable() ? "" : "  no-bsp");
 }
 
 void MapViewerSession::writeDiagnostics() const
@@ -1122,6 +1148,13 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
                 return false;
             }
             config.animsPath = value_;
+        } else if (arg_ == "--mouse-sensitivity") {
+            const char* value_ = needValue_("--mouse-sensitivity");
+            if (value_ == nullptr || !parseDouble(value_, config.mouseSensitivity) ||
+                config.mouseSensitivity <= 0.0) {
+                error = "invalid --mouse-sensitivity";
+                return false;
+            }
         } else if (arg_ == "--yaw") {
             const char* value_ = needValue_("--yaw");
             if (value_ == nullptr || !parseDouble(value_, config.yaw)) {

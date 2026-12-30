@@ -75,6 +75,10 @@ struct Support {
 [[nodiscard]] int pointOnSide(double x, double y, const BspNode& node);
 
 [[nodiscard]] std::optional<int> findSector(const World& world, double x, double y);
+// Even-odd crossing test against blocking segments. Independent of linedef
+// winding, so a point outside a closed map is rejected even when a BSP leaf
+// still names a sector.
+[[nodiscard]] bool pointInsideWorld(const World& world, double x, double y);
 
 // Highest floor and lowest ceiling among sectors the cylinder footprint
 // touches. A sector is touched when it contains the centre or when the
