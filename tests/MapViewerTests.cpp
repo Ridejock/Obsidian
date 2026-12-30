@@ -10,8 +10,11 @@
 
 #include "../Map/tests/MapBytes.h"
 
+#include <Graphics/Catalog.h>
+#include <Graphics/Patch.h>
 #include <RasterForge/Framebuffer.h>
 #include <RasterForge/Hash.h>
+#include <Resources/ResourceManager.h>
 
 #include <cmath>
 #include <cstdio>
@@ -20,12 +23,16 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
 #ifndef OBSIDIAN_MAPVIEW_PATH
 #error "OBSIDIAN_MAPVIEW_PATH must name the map viewer executable"
+#endif
+#ifndef OBSIDIAN_SOURCE_DIR
+#error "OBSIDIAN_SOURCE_DIR must name the repository root"
 #endif
 
 namespace {
@@ -140,7 +147,7 @@ TEST(HeadlessSyntheticMapDrawsExactLinePixels)
     CHECK(session_.statusLine().find("MAP01") != std::string::npos);
 }
 
-TEST(MapviewPrintsEveryDiagnosticToTerminal)
+TEST(MapviewPrintsCurrentMapDiagnosticsToTerminal)
 {
     auto bad_ = MapBytes::squareMap("MAP01", 0, 0, 8);
     bad_.erase(bad_.begin() + 4);
@@ -196,6 +203,30 @@ int runMapview(const std::string& args, const std::filesystem::path& errPath,
     command_ = "\"" + command_ + "\"";
 #endif
     return decodeExit(std::system(command_.c_str()));
+}
+
+TEST(MapviewOmitsOtherMapsDiagnostics)
+{
+    auto bad_ = MapBytes::squareMap("MAP01", 0, 0, 8);
+    bad_.erase(bad_.begin() + 4);
+    auto good_ = MapBytes::squareMap("MAP02", 0, 0, 8);
+    std::vector<WadBytes::LumpSpec> lumps_;
+    lumps_.insert(lumps_.end(), bad_.begin(), bad_.end());
+    lumps_.insert(lumps_.end(), good_.begin(), good_.end());
+    auto wad_ = WadBytes::build("PWAD", lumps_);
+
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-mapview-diags-other"));
+    const TempFile errFile_(WadBytes::uniqueTempPath("obsidian-mapview-diags-other-err"));
+    const TempFile outFile_(WadBytes::uniqueTempPath("obsidian-mapview-diags-other-out"));
+    const TempFile ppmFile_(WadBytes::uniqueTempPath("obsidian-mapview-diags-other-ppm"));
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
+
+    const std::string otherMap_ = "--headless --map MAP02 --output \"" + ppmFile_.path.string() +
+                                  "\" \"" + wadFile_.path.string() + "\"";
+    CHECK_EQ(runMapview(otherMap_, errFile_.path, outFile_.path), 0);
+    const std::string otherErr_ = readAll(errFile_.path);
+    CHECK(otherErr_.find("MAP01") == std::string::npos);
+    CHECK(otherErr_.find("required lump is missing") == std::string::npos);
 }
 
 TEST(MapviewRejectsUnknownMapAndOutOfRangeIndex)
@@ -682,6 +713,80 @@ TEST(SpectatorKeepsSimulatedSectorHeights)
     const double kept_ = session_.sceneFloorHeight(2);
     session_.draw(*framebuffer_);
     CHECK(std::abs(session_.sceneFloorHeight(2) - kept_) < 1.0e-9);
+}
+
+TEST(AbsentTextureNameIsNotReportedMissing)
+{
+    const TempFile errFile_(WadBytes::uniqueTempPath("obsidian-mapview-absent-tex-err"));
+    const TempFile outFile_(WadBytes::uniqueTempPath("obsidian-mapview-absent-tex-out"));
+    const TempFile ppmFile_(WadBytes::uniqueTempPath("obsidian-mapview-absent-tex-ppm"));
+    const std::string args_ = "--synthetic interactive --view textured --headless --output \"" +
+                              ppmFile_.path.string() + "\"";
+    CHECK_EQ(runMapview(args_, errFile_.path, outFile_.path), 0);
+    CHECK(readAll(errFile_.path).find("missing texture -") == std::string::npos);
+}
+
+TEST(MappedDoomThingSpritesMatchKnownPrefixes)
+{
+    const std::filesystem::path things_ =
+        std::filesystem::path(OBSIDIAN_SOURCE_DIR) / "data" / "doom-things.txt";
+    Obsidian::ViewerSpriteData data_;
+    std::string error_;
+    CHECK(Obsidian::loadViewerSpriteData(things_, {}, data_, error_));
+    CHECK(data_.things[45] == "TGRN");
+    CHECK(data_.things[57] == "SMRT");
+    CHECK(data_.things[70] == "FCAN");
+}
+
+TEST(MappedSpritePrefixesExistInDoom2Wad)
+{
+    std::filesystem::path wad_;
+    if (const char* env_ = std::getenv("DOOM2_WAD"); env_ != nullptr && env_[0] != '\0') {
+        wad_ = env_;
+    }
+    if (wad_.empty() || !std::filesystem::exists(wad_)) {
+        const std::filesystem::path candidates_[] = {
+            std::filesystem::path(OBSIDIAN_SOURCE_DIR) / "assets" / "DOOM2.WAD",
+            std::filesystem::path("assets") / "DOOM2.WAD",
+            std::filesystem::path("DOOM2.WAD"),
+        };
+        wad_.clear();
+        for (const std::filesystem::path& candidate_ : candidates_) {
+            if (std::filesystem::exists(candidate_)) {
+                wad_ = candidate_;
+                break;
+            }
+        }
+    }
+    if (wad_.empty() || !std::filesystem::exists(wad_)) {
+        std::printf("    skip: DOOM2.WAD is absent\n");
+        return;
+    }
+
+    Resources::ResourceManager resources_;
+    Resources::WadError wadError_;
+    CHECK(resources_.loadFile(wad_, wadError_));
+    const Graphics::Catalog catalog_ = Graphics::Catalog::load(resources_);
+
+    const std::filesystem::path things_ =
+        std::filesystem::path(OBSIDIAN_SOURCE_DIR) / "data" / "doom-things.txt";
+    Obsidian::ViewerSpriteData data_;
+    std::string error_;
+    CHECK(Obsidian::loadViewerSpriteData(things_, {}, data_, error_));
+    CHECK(!data_.things.empty());
+
+    auto hasPrefix_ = [&](std::string_view prefix) {
+        for (const Graphics::Patch& sprite_ : catalog_.sprites()) {
+            const std::string& name_ = sprite_.name();
+            if (name_.size() >= prefix.size() && name_.compare(0, prefix.size(), prefix) == 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (const auto& entry_ : data_.things) {
+        CHECK(hasPrefix_(entry_.second));
+    }
 }
 
 TEST(SyntheticMapSkipsMissingAnimationsQuietly)

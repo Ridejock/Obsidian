@@ -63,6 +63,7 @@ target_include_directories(ObsidianMapViewerTests PRIVATE
 target_link_libraries(ObsidianMapViewerTests PRIVATE ObsidianMapViewer)
 target_compile_definitions(ObsidianMapViewerTests PRIVATE
     "OBSIDIAN_MAPVIEW_PATH=\"$<TARGET_FILE:obsidian-mapview>\""
+    "OBSIDIAN_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
 )
 add_dependencies(ObsidianMapViewerTests obsidian-mapview)
 obsidian_set_warnings(ObsidianMapViewerTests)

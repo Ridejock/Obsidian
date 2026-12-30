@@ -312,7 +312,7 @@ cmake --build --preset release
 .\build\release\bin\obsidian-mapview.exe --view textured C:\wads\file.wad
 ```
 
-Every diagnostic is written to stderr. The viewer stays idle, with no redraw, when nothing is changing.
+Startup writes the current map's diagnostics to stderr. The `I` overlay still counts diagnostics from every loaded map. The viewer stays idle, with no redraw, when nothing is changing.
 
 ## Tests
 
@@ -326,7 +326,7 @@ Every diagnostic is written to stderr. The viewer stays idle, with no redraw, wh
 - Render unit tests: lighting tables, missing textures and flats, square, split, and three-room maps, clipped-versus-unclipped texels, reusable scratch storage, cameras outside the map, closed-scene overdraw, adjacent sectors that share a flat but not a light, cameras with the eye on or outside a plane, a subsector whose segs disagree on the sector, negative and large flat wrapping, sky rotation and translation, continuous sky across heights, masked grates, sprite projection and occlusion, distance lighting, tick animation, and comparison against an independent ray-intersection reference renderer that reports wall, plane, sky, masked, and sprite hits
 - Simulation unit tests: sector lookup, highest-floor and lowest-ceiling support at a boundary, solid walls, sliding, high-speed sweeps, corners, blocking lines, portals, stairs, oversized steps, low ceilings, gravity, diagonal speed, command replay, determinism, frame-rate independence, clock clamping and dropped-tick counts, exact-fit corridors, doorways, and pillar gaps, including off-centre exact-fit approaches, concave-corner holding, exact step and headroom boundaries, step-up eye smoothing, interpolated eye clamp under a lower ceiling, and dropping off a ledge
 - Viewer tests: headless drawing, selection, palette and lighting cycling, palette Left/Right matching the drawn swatches, continued operation after a malformed resource, and a real `obsidian-wadview` run that prints every diagnostic
-- Map viewer tests: world-to-screen, zoom at the cursor, fit, headless drawing of a synthetic map with exact pixels, camera marker heading at low and high zoom, top-down drawing when BSP data is malformed, deterministic perspective wireframe output with pitch padding, deterministic textured output with pitch padding, a real `obsidian-mapview` run that prints every diagnostic, rejection of an unknown `--map` or out-of-range `--index`, and a synthetic-map player spawn that translates one-sided lines into blocking segments
+- Map viewer tests: world-to-screen, zoom at the cursor, fit, headless drawing of a synthetic map with exact pixels, camera marker heading at low and high zoom, top-down drawing when BSP data is malformed, deterministic perspective wireframe output with pitch padding, deterministic textured output with pitch padding, a real `obsidian-mapview` run that prints the current map's diagnostics, rejection of an unknown `--map` or out-of-range `--index`, a synthetic-map player spawn that translates one-sided lines into blocking segments, and a local `DOOM2.WAD` check that every mapped sprite prefix exists
 - CLI parsing tests for empty, negative, trailing, and overflowing integers
 - Headless application smoke (`obsidian --headless`)
 - Present-path tests using SDL's dummy video driver and software renderer, checking exact colours, nearest-neighbour scaling, pitch padding, and letterboxing before `SDL_RenderPresent`

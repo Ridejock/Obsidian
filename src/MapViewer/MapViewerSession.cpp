@@ -1359,7 +1359,15 @@ std::string MapViewerSession::statusLine() const
 
 void MapViewerSession::writeDiagnostics() const
 {
+    if (m_maps.maps().empty() || m_index < 0 ||
+        static_cast<std::size_t>(m_index) >= m_maps.maps().size()) {
+        return;
+    }
+    const std::string& current_ = m_maps.maps()[static_cast<std::size_t>(m_index)].name();
     for (const Map::Diagnostic& diagnostic_ : m_maps.diagnostics()) {
+        if (diagnostic_.map != current_) {
+            continue;
+        }
         std::cerr << Map::formatDiagnostic(diagnostic_) << '\n';
     }
 }

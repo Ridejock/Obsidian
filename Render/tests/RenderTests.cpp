@@ -822,6 +822,18 @@ TEST(MissingTextureListMatchesExposedSections)
                                                                 midBack_, east_, east_, east_}));
     same_(names_(RenderFixture::withGraphics(twoMid_)), {"NOMID"});
 
+    auto absentUpper_ = RenderFixture::clockwiseSplitMap();
+    MapBytes::SidedefSpec absentPortal_;
+    absentPortal_.middle = "-";
+    absentPortal_.upper = "-";
+    absentPortal_.lower = "LOWER1";
+    MapBytes::SidedefSpec absentBack_ = absentPortal_;
+    absentBack_.sector = 1;
+    absentUpper_[3] = MapBytes::lump(
+        "SIDEDEFS",
+        MapBytes::sidedefs({wall_, wall_, absentPortal_, wall_, absentBack_, east_, east_, east_}));
+    same_(names_(RenderFixture::withGraphics(absentUpper_)), {});
+
     auto sky_ = RenderFixture::clockwiseSplitMap();
     MapBytes::SectorSpec skyWest_;
     skyWest_.floor = 0;
