@@ -158,6 +158,42 @@ TEST(ExactFitCorridorUsesPhysicalRadius)
     checkCorridor(diameter_ + 0.01, 12.0, true);
 }
 
+void checkOffsetPassage(Simulation::World world, double startX, double centreY, double passX,
+                        bool run)
+{
+    const double offsets_[] = {0.001, 0.5, 2.0, 6.0};
+    for (double offset_ : offsets_) {
+        for (double sign_ : {1.0, -1.0}) {
+            Simulation::Simulator sim_ = makeSim(world);
+            CHECK(sim_.spawn(startX, centreY + sign_ * offset_, 0.0));
+            Simulation::MoveCommand command_;
+            command_.forward = 1.0;
+            command_.run = run;
+            runTicks(sim_, run ? 240 : 400, command_);
+            CHECK(sim_.player().x > passX);
+            CHECK(noPenetration(world, sim_.player(), sim_.config().player.radius));
+        }
+    }
+}
+
+TEST(OffCentreExactFitOpeningsPass)
+{
+    checkOffsetPassage(Geom::doorway(32.0), 64.0, 64.0, 140.0, false);
+    checkOffsetPassage(Geom::doorway(32.0), 64.0, 64.0, 140.0, true);
+    checkOffsetPassage(Geom::pillarGap(32.0), 64.0, 128.0, 140.0, false);
+    checkOffsetPassage(Geom::pillarGap(32.0), 64.0, 128.0, 140.0, true);
+    checkOffsetPassage(Geom::corridor(32.0), 48.0, 64.0, 170.0, false);
+    checkOffsetPassage(Geom::corridor(32.0), 48.0, 64.0, 170.0, true);
+
+    Simulation::Simulator blocked_ = makeSim(Geom::doorway(31.99));
+    CHECK(blocked_.spawn(64.0, 64.5, 0.0));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    runTicks(blocked_, 300, command_);
+    CHECK(blocked_.player().x < 128.0);
+    CHECK(noPenetration(Geom::doorway(31.99), blocked_.player(), blocked_.config().player.radius));
+}
+
 TEST(ExactFitDoorwayAndPillarGap)
 {
     const double diameter_ = 32.0;

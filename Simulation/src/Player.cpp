@@ -51,7 +51,7 @@ CameraPose cameraFromPlayer(const PlayerState& player, const PlayerConfig& confi
     CameraPose pose_;
     pose_.x = player.x;
     pose_.y = player.y;
-    pose_.z = player.z + config.eyeHeight;
+    pose_.z = player.z + config.eyeHeight + player.eyeOffset;
     pose_.yaw = player.yaw;
     return pose_;
 }
@@ -84,7 +84,8 @@ bool playerStatesEqual(const PlayerState& a, const PlayerState& b)
 {
     return a.x == b.x && a.y == b.y && a.z == b.z && a.yaw == b.yaw && a.velocityZ == b.velocityZ &&
            a.grounded == b.grounded && a.sector == b.sector && a.floorHeight == b.floorHeight &&
-           a.ceilingHeight == b.ceilingHeight;
+           a.ceilingHeight == b.ceilingHeight && a.eyeOffset == b.eyeOffset &&
+           a.eyeOffsetRate == b.eyeOffsetRate;
 }
 
 void CommandLog::clear()

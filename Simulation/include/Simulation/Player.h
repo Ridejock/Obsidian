@@ -30,6 +30,10 @@ struct PlayerState {
     int sector = -1;
     double floorHeight = 0.0;
     double ceilingHeight = 0.0;
+    // Camera offset from z + eyeHeight. Negative after a step-up. Body z is
+    // unchanged by this field. eyeOffsetRate is the per-tick recovery step.
+    double eyeOffset = 0.0;
+    double eyeOffsetRate = 0.0;
 };
 
 struct CameraPose {

@@ -15,7 +15,64 @@ namespace {
     return yaw * (std::numbers::pi / 180.0);
 }
 
-void applySupportFloor(PlayerState& player, const Support& support, const PlayerConfig& config)
+void clampEye(PlayerState& player, const PlayerConfig& config)
+{
+    const double minEye_ = player.z + config.minEyeHeight;
+    const double headRoom_ = config.height - config.eyeHeight;
+    const double maxEye_ = player.ceilingHeight - (headRoom_ > 0.0 ? headRoom_ : 0.0);
+    double eye_ = player.z + config.eyeHeight + player.eyeOffset;
+    if (eye_ < minEye_) {
+        eye_ = minEye_;
+    }
+    if (std::isfinite(maxEye_) && eye_ > maxEye_) {
+        eye_ = maxEye_;
+    }
+    player.eyeOffset = eye_ - player.z - config.eyeHeight;
+    if (std::abs(player.eyeOffset) <= 1.0e-12) {
+        player.eyeOffset = 0.0;
+        player.eyeOffsetRate = 0.0;
+    }
+}
+
+void beginStepSmooth(PlayerState& player, double rise, const SimulationConfig& config)
+{
+    if (!(rise > 1.0e-6) || config.player.viewHeightSmoothTime <= 0.0) {
+        player.eyeOffset = 0.0;
+        player.eyeOffsetRate = 0.0;
+        return;
+    }
+    player.eyeOffset -= rise;
+    const double ticks_ = config.player.viewHeightSmoothTime * config.tickHz;
+    const double steps_ = ticks_ > 1.0 ? ticks_ : 1.0;
+    // Doom sets deltaviewheight to one eighth of the remaining deficit and
+    // adds that amount each tic. Here the fraction is chosen so the eye
+    // reaches eyeHeight in viewHeightSmoothTime.
+    player.eyeOffsetRate = -player.eyeOffset / steps_;
+    clampEye(player, config.player);
+}
+
+void recoverEye(PlayerState& player, const SimulationConfig& config)
+{
+    if (player.eyeOffset < 0.0 && player.eyeOffsetRate > 0.0) {
+        player.eyeOffset += player.eyeOffsetRate;
+        if (player.eyeOffset >= 0.0) {
+            player.eyeOffset = 0.0;
+            player.eyeOffsetRate = 0.0;
+        }
+    } else if (player.eyeOffset > 0.0 && player.eyeOffsetRate < 0.0) {
+        player.eyeOffset += player.eyeOffsetRate;
+        if (player.eyeOffset <= 0.0) {
+            player.eyeOffset = 0.0;
+            player.eyeOffsetRate = 0.0;
+        }
+    } else if (player.eyeOffset != 0.0 && config.player.viewHeightSmoothTime <= 0.0) {
+        player.eyeOffset = 0.0;
+        player.eyeOffsetRate = 0.0;
+    }
+    clampEye(player, config.player);
+}
+
+void applySupportFloor(PlayerState& player, const Support& support, const SimulationConfig& config)
 {
     if (!support.valid) {
         return;
@@ -24,12 +81,16 @@ void applySupportFloor(PlayerState& player, const Support& support, const Player
     player.floorHeight = support.floorHeight;
     player.ceilingHeight = support.ceilingHeight;
 
-    const double stepLimit_ = player.z + config.maxStepHeight;
+    const double stepLimit_ = player.z + config.player.maxStepHeight;
     if (player.grounded) {
         if (support.floorHeight > player.z + 1.0e-6 && support.floorHeight <= stepLimit_ + 1.0e-6) {
+            const double rise_ = support.floorHeight - player.z;
             player.z = support.floorHeight;
             player.velocityZ = 0.0;
+            beginStepSmooth(player, rise_, config);
         } else if (support.floorHeight + 1.0e-6 < player.z) {
+            // Small drops keep the current gravity fall. Doom falls too, and
+            // snapping a grounded drop would change body z and landing time.
             player.grounded = false;
         } else if (support.floorHeight <= stepLimit_ + 1.0e-6) {
             player.z = support.floorHeight;
@@ -73,6 +134,8 @@ bool Simulator::spawn(double x, double y, double yaw)
     }
     m_player.velocityZ = 0.0;
     m_player.grounded = true;
+    m_player.eyeOffset = 0.0;
+    m_player.eyeOffsetRate = 0.0;
     refreshSupport();
     m_previous = m_player;
     m_clock.reset();
@@ -114,7 +177,7 @@ void Simulator::applyVertical(double dt)
     refreshSupport();
     applySupportFloor(m_player,
                       querySupport(m_world, m_player.x, m_player.y, m_config.player.radius),
-                      m_config.player);
+                      m_config);
 
     if (!m_player.grounded) {
         m_player.velocityZ -= m_config.player.gravity * dt;
@@ -136,6 +199,8 @@ void Simulator::applyVertical(double dt)
             m_player.z = m_player.floorHeight;
         }
     }
+
+    recoverEye(m_player, m_config);
 }
 
 void Simulator::tick(const MoveCommand& command)

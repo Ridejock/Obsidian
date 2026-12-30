@@ -12,6 +12,11 @@ struct PlayerConfig {
     // Physical cylinder height. Headroom of exactly this height is passable.
     double height = 56.0;
     double eyeHeight = 41.0;
+    // Lowest camera height above the feet while step-up smoothing is active.
+    double minEyeHeight = 8.0;
+    // Seconds for the eye to recover after a step-up. 0 disables smoothing.
+    // Doom recovers in about 8 tics; 0.1 s is the playtesting default here.
+    double viewHeightSmoothTime = 0.1;
     // A step of exactly this height is climbable.
     double maxStepHeight = 24.0;
     double walkSpeed = 160.0;
@@ -27,9 +32,13 @@ struct SimulationConfig {
     int maxTicksPerFrame = 8;
     int maxSlideIterations = 4;
     int maxDepenetrateIterations = 4;
-    // Numerical tolerance only. Contact and fit tests use player.radius.
-    // Skin must never change whether a gap, doorway, step, or headroom fits.
-    double skin = 0.03125;
+    // Maximum simultaneous contact planes kept by the slide solver. Extra
+    // contacts are not dropped silently: the move stops for that iteration.
+    int maxContactPlanes = 8;
+    // Contact tolerance in map units. Fit still uses player.radius. A gap of
+    // exactly 2 * radius remains passable. This value only decides when a
+    // near-touch counts as a contact.
+    double contactTolerance = 1.0e-4;
     PlayerConfig player;
 };
 

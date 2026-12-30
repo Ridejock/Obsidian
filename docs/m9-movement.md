@@ -17,13 +17,16 @@ They are playtesting starting points.
 | Player radius | 16 |
 | Player height | 56 |
 | Eye height | 41 |
+| Minimum eye height | 8 |
+| Step-up view smoothing | 0.1 s |
 | Maximum step height | 24 |
 | Walking speed | 160 units/s |
 | Running speed | 240 units/s |
 | Gravity | 1225 units/s² |
 | Slide iterations | 4 |
 | Depenetration iterations | 4 |
-| Skin | 0.03125 |
+| Contact tolerance | 0.0001 |
+| Maximum contact planes | 8 |
 | Maximum ticks per frame | 8 |
 
 Gravity matches classic Doom: one map unit per 1/35 s tic. There is no jump.
@@ -54,16 +57,21 @@ catching on it.
 
 The configured radius is the player's physical size. Contact, depenetration,
 and fit tests use that radius. A gap, doorway, or pillar opening of exactly
-`2 * radius` is passable. A gap of `2 * radius - 0.01` is blocked. Skin is a
-numerical tolerance only. It must never change what fits. The same rule
-applies vertically: headroom of exactly the player height passes, and a step
-of exactly `maxStepHeight` climbs.
+`2 * radius` is passable. A gap of `2 * radius - 0.01` is blocked. An
+off-centre approach to an exact `2 * radius` doorway, pillar gap, or corridor
+mouth is also passable. Contact tolerance only decides when a near-touch
+counts as a contact. It does not change what fits. The same rule applies
+vertically: headroom of exactly the player height passes, and a step of
+exactly `maxStepHeight` climbs.
 
 When several walls constrain the player at once, the solver clips the
-remaining velocity against every contact plane. Two non-parallel planes in a
-concave corner stop the player. Parallel contacts keep the shared slide
-direction. Iteration counts are hard caps, so a degenerate corner cannot
-loop forever.
+remaining velocity against every contact plane. Opposing contacts, whose
+normals point at each other across a gap, keep the velocity along the gap
+axis. Two non-parallel planes in a concave corner stop the player. Parallel
+contacts keep the shared slide direction. The solver keeps at most
+`maxContactPlanes` contacts. If more contacts occur, that move stops rather
+than dropping a plane. Iteration counts are hard caps, so a degenerate
+corner cannot loop forever.
 
 A two-sided portal is passable only when all of these hold:
 
@@ -84,10 +92,22 @@ lowest of those ceilings. That rule makes a ledge, a step, and a low opening
 agree with the same footprint.
 
 While grounded, a support floor above the feet and within `maxStepHeight` is
-climbed immediately. A lower support floor starts a fall. Gravity then
-integrates vertical velocity until the feet meet the current support floor.
-Walking off a platform therefore drops once the footprint no longer overlaps
-the higher sector. There is no jump command.
+climbed immediately. The body `z` still snaps to that floor, so collision,
+physics, and determinism stay the same. The camera does not snap with it.
+`PlayerState::eyeOffset` is reduced by the step delta, then recovers toward
+zero over `viewHeightSmoothTime` using a per-tick `eyeOffsetRate`, in the
+same spirit as Doom's `viewheight` and `deltaviewheight`. The offset is part
+of the fixed-tick state and is interpolated for rendering with the rest of
+the camera pose. The eye stays at least `minEyeHeight` above the feet and
+below the ceiling by the same headroom the body already keeps.
+
+A lower support floor starts a fall, including a drop no taller than
+`maxStepHeight`. Doom falls in that case too. Snapping a small grounded drop
+onto the lower floor would change body `z` and landing time, so the current
+fall stays. Gravity then integrates vertical velocity until the feet meet
+the current support floor. Walking off a platform therefore drops once the
+footprint no longer overlaps the higher sector. There is no jump command.
+Spectator flight does not use this eye offset.
 
 ## Time and input
 

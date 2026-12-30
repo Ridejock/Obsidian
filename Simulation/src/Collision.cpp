@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace Simulation {
 namespace {
@@ -209,9 +210,7 @@ void considerLineHit(Vec2 origin, Vec2 delta, double radius, const Segment& segm
 
 [[nodiscard]] double contactSlop(const SimulationConfig& config)
 {
-    const double skin_ = config.skin > 0.0 ? config.skin : 0.0;
-    // Keep the tolerance well below the 0.01 fit tests.
-    return skin_ < 1.0e-4 ? skin_ : 1.0e-4;
+    return config.contactTolerance > 0.0 ? config.contactTolerance : 0.0;
 }
 
 [[nodiscard]] double cross(Vec2 a, Vec2 b)
@@ -219,21 +218,25 @@ void considerLineHit(Vec2 origin, Vec2 delta, double radius, const Segment& segm
     return a.x * b.y - a.y * b.x;
 }
 
-void addPlane(Vec2* planes, int& count, int maxPlanes, Vec2 normal)
+bool addPlane(Vec2* planes, int& count, int maxPlanes, Vec2 normal)
 {
     const Vec2 n_ = normalizeOrZero(normal);
-    if (lengthSq(n_) <= kEps || count >= maxPlanes) {
-        return;
+    if (lengthSq(n_) <= kEps) {
+        return true;
     }
     for (int i_ = 0; i_ < count; ++i_) {
         if (dot(planes[i_], n_) > 0.999) {
-            return;
+            return true;
         }
     }
+    if (count >= maxPlanes) {
+        return false;
+    }
     planes[count++] = n_;
+    return true;
 }
 
-[[nodiscard]] Vec2 clipVelocity(Vec2 velocity, const Vec2* planes, int count)
+[[nodiscard]] Vec2 clipAgainstPlanes(Vec2 velocity, const Vec2* planes, int count)
 {
     Vec2 clipped_ = velocity;
     for (int i_ = 0; i_ < count; ++i_) {
@@ -242,19 +245,56 @@ void addPlane(Vec2* planes, int& count, int maxPlanes, Vec2 normal)
             clipped_ = sub(clipped_, mul(planes[i_], into_));
         }
     }
-    bool blocked_ = false;
+    return clipped_;
+}
+
+[[nodiscard]] bool stillBlocked(Vec2 velocity, const Vec2* planes, int count)
+{
     for (int i_ = 0; i_ < count; ++i_) {
-        if (dot(clipped_, planes[i_]) < -1.0e-9) {
-            blocked_ = true;
-            break;
+        if (dot(velocity, planes[i_]) < -1.0e-9) {
+            return true;
         }
     }
-    if (!blocked_ || count < 2) {
+    return false;
+}
+
+[[nodiscard]] Vec2 clipVelocity(Vec2 velocity, const Vec2* planes, int count)
+{
+    const Vec2 clipped_ = clipAgainstPlanes(velocity, planes, count);
+    if (!stillBlocked(clipped_, planes, count) || count < 2) {
         return clipped_;
     }
 
-    // Two or more contacts: slide along a crease if the planes leave a free
-    // direction, otherwise stop. In 2D, non-parallel planes meet at a point.
+    // Opposing contacts are a gap, not a corner. The two jamb normals point
+    // at each other, so moving through the opening can reduce both distances
+    // even when the gap is exactly passable. Project onto the gap axis
+    // instead of stopping.
+    for (int i_ = 0; i_ < count; ++i_) {
+        for (int j_ = i_ + 1; j_ < count; ++j_) {
+            if (dot(planes[i_], planes[j_]) > -0.98) {
+                continue;
+            }
+            Vec2 axis_{-planes[i_].y, planes[i_].x};
+            axis_ = normalizeOrZero(axis_);
+            if (dot(axis_, velocity) < 0.0) {
+                axis_ = mul(axis_, -1.0);
+            }
+            Vec2 projected_ = mul(axis_, dot(velocity, axis_));
+            for (int k_ = 0; k_ < count; ++k_) {
+                if (k_ == i_ || k_ == j_) {
+                    continue;
+                }
+                const double into_ = dot(projected_, planes[k_]);
+                if (into_ < 0.0) {
+                    projected_ = sub(projected_, mul(planes[k_], into_));
+                }
+            }
+            return projected_;
+        }
+    }
+
+    // True concave corner: non-parallel contacts that are not a gap stop the
+    // player. Parallel contacts keep the shared slide direction.
     for (int i_ = 0; i_ < count; ++i_) {
         for (int j_ = i_ + 1; j_ < count; ++j_) {
             if (std::abs(cross(planes[i_], planes[j_])) > 1.0e-6) {
@@ -285,8 +325,12 @@ void gatherTouches(const World& world, const PlayerState& player, Vec2 position,
             const Vec2 ab_ = sub(segment_.b, segment_.a);
             normal_ = normalizeOrZero({-ab_.y, ab_.x});
         }
-        if (dot(remaining, normal_) < -kEps) {
-            addPlane(planes, count, maxPlanes, normal_);
+        // Record the contact even when the remaining motion is tangent. An
+        // exact gap needs both jamb normals, including the far one.
+        (void)remaining;
+        if (!addPlane(planes, count, maxPlanes, normal_)) {
+            count = maxPlanes + 1;
+            return;
         }
     }
 }
@@ -348,8 +392,8 @@ SlideResult slideMove(const World& world, const PlayerState& player, Vec2 delta,
     const double radius_ = collisionRadius(config);
     const int maxIter_ = config.maxSlideIterations > 0 ? config.maxSlideIterations : 1;
     Vec2 remaining_ = delta;
-    constexpr int kMaxPlanes = 5;
-    Vec2 planes_[kMaxPlanes];
+    const int maxPlanes_ = config.maxContactPlanes > 0 ? config.maxContactPlanes : 1;
+    std::vector<Vec2> planes_(static_cast<std::size_t>(maxPlanes_));
 
     for (int iter_ = 0; iter_ < maxIter_; ++iter_) {
         if (lengthSq(remaining_) <= kEps) {
@@ -382,7 +426,7 @@ SlideResult slideMove(const World& world, const PlayerState& player, Vec2 delta,
         remaining_ = mul(step_, 1.0 - travel_);
 
         int planeCount_ = 0;
-        addPlane(planes_, planeCount_, kMaxPlanes, best_.normal);
+        bool overflow_ = !addPlane(planes_.data(), planeCount_, maxPlanes_, best_.normal);
         for (std::size_t i_ = 0; i_ < world.segments.size(); ++i_) {
             const Segment& segment_ = world.segments[i_];
             if (!segmentBlocksPlayer(world, segment_, player, config.player)) {
@@ -390,12 +434,16 @@ SlideResult slideMove(const World& world, const PlayerState& player, Vec2 delta,
             }
             SweepHit hit_ = sweepCircleSegment(origin_, step_, radius_, segment_);
             if (hit_.hit && hit_.t <= best_.t + 1.0e-8) {
-                addPlane(planes_, planeCount_, kMaxPlanes, hit_.normal);
+                overflow_ = !addPlane(planes_.data(), planeCount_, maxPlanes_, hit_.normal) || overflow_;
             }
         }
-        gatherTouches(world, player, result_.position, remaining_, config, planes_, planeCount_,
-                      kMaxPlanes);
-        remaining_ = clipVelocity(remaining_, planes_, planeCount_);
+        gatherTouches(world, player, result_.position, remaining_, config, planes_.data(), planeCount_,
+                      maxPlanes_);
+        if (overflow_ || planeCount_ > maxPlanes_) {
+            remaining_ = {};
+            break;
+        }
+        remaining_ = clipVelocity(remaining_, planes_.data(), planeCount_);
         if (lengthSq(remaining_) <= kEps) {
             remaining_ = {};
             break;

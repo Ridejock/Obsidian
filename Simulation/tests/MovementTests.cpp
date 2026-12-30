@@ -41,6 +41,77 @@ TEST(StairsClimbValidSteps)
     CHECK(sim_.player().grounded);
 }
 
+TEST(StepUpSmoothsEyeWithoutChangingBodyZ)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::twoRooms(16.0, 160.0, false));
+    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    bool stepped_ = false;
+    double bodyZ_ = 0.0;
+    for (int i_ = 0; i_ < 200; ++i_) {
+        const double beforeZ_ = sim_.player().z;
+        sim_.tick(command_);
+        if (!stepped_ && sim_.player().z > beforeZ_ + 1.0) {
+            stepped_ = true;
+            bodyZ_ = sim_.player().z;
+            CHECK(std::abs(bodyZ_ - 16.0) < 1.0e-6);
+            CHECK(sim_.player().eyeOffset < -1.0);
+            CHECK(sim_.cameraPose().z < bodyZ_ + sim_.config().player.eyeHeight - 1.0);
+            CHECK(sim_.cameraPose().z >= bodyZ_ + sim_.config().player.minEyeHeight - 1.0e-9);
+            const int recoverTicks_ = static_cast<int>(
+                std::ceil(sim_.config().player.viewHeightSmoothTime * sim_.config().tickHz));
+            for (int t_ = 0; t_ < recoverTicks_; ++t_) {
+                sim_.tick(command_);
+                CHECK(std::abs(sim_.player().z - 16.0) < 1.0e-6);
+            }
+            CHECK(std::abs(sim_.player().eyeOffset) < 1.0e-9);
+            CHECK(std::abs(sim_.cameraPose().z - (16.0 + sim_.config().player.eyeHeight)) < 1.0e-9);
+            break;
+        }
+    }
+    CHECK(stepped_);
+}
+
+TEST(RepeatedStairsBoundEyeOffset)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::stairs());
+    CHECK(sim_.spawn(64.0, 64.0, 0.0));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    const double bound_ =
+        sim_.config().player.eyeHeight - sim_.config().player.minEyeHeight;
+    for (int i_ = 0; i_ < 400; ++i_) {
+        sim_.tick(command_);
+        CHECK(sim_.player().eyeOffset <= 1.0e-9);
+        CHECK(sim_.player().eyeOffset >= -bound_ - 1.0e-9);
+        CHECK(sim_.cameraPose().z + 1.0e-9 >= sim_.player().z + sim_.config().player.minEyeHeight);
+        CHECK(sim_.cameraPose().z <= sim_.player().ceilingHeight -
+                                         (sim_.config().player.height - sim_.config().player.eyeHeight) +
+                                         1.0e-9);
+    }
+    CHECK(sim_.player().x > 200.0);
+    CHECK(std::abs(sim_.player().z - 48.0) < 0.05);
+}
+
+TEST(SmallDropStillFallsUnderGravity)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::twoRooms(-8.0, 128.0, false));
+    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    bool sawFall_ = false;
+    for (int i_ = 0; i_ < 200; ++i_) {
+        sim_.tick(command_);
+        if (!sim_.player().grounded && sim_.player().z < -0.5) {
+            sawFall_ = true;
+            CHECK(sim_.player().velocityZ < 0.0);
+            break;
+        }
+    }
+    CHECK(sawFall_);
+}
+
 TEST(OversizedStepsBlockMovement)
 {
     Simulation::Simulator sim_ = makeSim(Geom::twoRooms(32.0, 160.0, false));
