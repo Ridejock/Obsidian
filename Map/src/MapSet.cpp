@@ -138,6 +138,8 @@ void collectGroup(const Resources::WadArchive& archive, std::size_t markerIndex,
 
 } // namespace
 
+void validateBsp(Level& level, std::vector<Diagnostic>& diagnostics);
+
 void validateGeometry(Level& level, std::vector<Diagnostic>& diagnostics)
 {
     level.m_linedefDrawable.assign(level.m_linedefs.size(), 1);
@@ -266,12 +268,94 @@ Level decodeGroup(const MapGroup& group, MapLimits limits, std::vector<Diagnosti
 
     validateGeometry(level_, diagnostics);
     level_.m_usable = true;
+
+    auto decodeOptional = [&](std::string_view name, const GroupLump*& lump, bool requiredForBsp) {
+        std::size_t count_ = 0;
+        lump = findGroupLump(group, name, count_);
+        if (count_ == 0) {
+            addDiagnostic(diagnostics, group.name, std::string(name), std::nullopt,
+                          requiredForBsp ? Severity::Error : Severity::Warning,
+                          requiredForBsp ? "BSP lump is missing" : "lump is missing");
+            return false;
+        }
+        if (count_ > 1) {
+            addDiagnostic(diagnostics, group.name, std::string(name), std::nullopt,
+                          requiredForBsp ? Severity::Error : Severity::Warning,
+                          requiredForBsp ? "BSP lump is duplicated" : "lump is duplicated");
+            return false;
+        }
+        return true;
+    };
+
+    const GroupLump* thingsLump_ = nullptr;
+    if (decodeOptional("THINGS", thingsLump_, false) && thingsLump_ != nullptr) {
+        MapError thingsError_;
+        if (decodeThings(thingsLump_->bytes, level_.m_things, thingsError_, limits)) {
+            level_.m_thingsLoaded = true;
+        } else {
+            addDiagnostic(diagnostics, group.name, "THINGS", std::nullopt, Severity::Warning,
+                          thingsError_.reason);
+            level_.m_things.clear();
+        }
+    }
+
+    if (groupHas(group, "ZNODES")) {
+        addDiagnostic(diagnostics, group.name, "ZNODES", std::nullopt, Severity::Error,
+                      "extended node formats are unsupported");
+        return level_;
+    }
+
+    const GroupLump* segsLump_ = nullptr;
+    const GroupLump* subLump_ = nullptr;
+    const GroupLump* nodesLump_ = nullptr;
+    bool bspOk_ = true;
+    bspOk_ = decodeOptional("SEGS", segsLump_, true) && bspOk_;
+    bspOk_ = decodeOptional("SSECTORS", subLump_, true) && bspOk_;
+    bspOk_ = decodeOptional("NODES", nodesLump_, true) && bspOk_;
+    if (!bspOk_ || segsLump_ == nullptr || subLump_ == nullptr || nodesLump_ == nullptr) {
+        return level_;
+    }
+
+    if (!decodeSegs(segsLump_->bytes, level_.m_segs, error_, limits)) {
+        addDiagnostic(diagnostics, group.name, "SEGS", std::nullopt, Severity::Error, error_.reason);
+        level_.m_segs.clear();
+        return level_;
+    }
+    if (!decodeSubsectors(subLump_->bytes, level_.m_subsectors, error_, limits)) {
+        addDiagnostic(diagnostics, group.name, "SSECTORS", std::nullopt, Severity::Error,
+                      error_.reason);
+        level_.m_segs.clear();
+        level_.m_subsectors.clear();
+        return level_;
+    }
+    if (!decodeNodes(nodesLump_->bytes, level_.m_nodes, error_, limits)) {
+        addDiagnostic(diagnostics, group.name, "NODES", std::nullopt, Severity::Error, error_.reason);
+        level_.m_segs.clear();
+        level_.m_subsectors.clear();
+        level_.m_nodes.clear();
+        return level_;
+    }
+
+    validateBsp(level_, diagnostics);
     return level_;
 }
 
 bool Level::linedefDrawable(std::size_t index) const
 {
     return index < m_linedefDrawable.size() && m_linedefDrawable[index] != 0;
+}
+
+bool Level::segDrawable(std::size_t index) const
+{
+    return index < m_segDrawable.size() && m_segDrawable[index] != 0;
+}
+
+std::optional<std::size_t> Level::subsectorSector(std::size_t index) const
+{
+    if (index >= m_subsectorSector.size() || m_subsectorSector[index] < 0) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(m_subsectorSector[index]);
 }
 
 MapSet MapSet::load(const Resources::ResourceManager& resources, MapLimits limits)

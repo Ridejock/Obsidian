@@ -2,8 +2,9 @@
 # Copyright (C) 2026 Ervin Ashley
 
 # Fail if SDL headers or types appear outside the platform implementation.
-# Also fail if Resources, Graphics, or Map depend on SDL, and if RasterForge
-# depends on Resources, Graphics, or Map.
+# Also fail if Resources, Graphics, Map, or View depend on SDL, and if RasterForge
+# depends on Resources, Graphics, Map, or View. View must stay free of SDL,
+# RasterForge, Resources, Graphics, Map, and WAD parsing.
 # Usage:
 #   cmake -D OBSIDIAN_SOURCE_DIR=<root> -P cmake/CheckNoSdlLeak.cmake
 
@@ -16,6 +17,7 @@ set(public_roots
     "${OBSIDIAN_SOURCE_DIR}/Resources"
     "${OBSIDIAN_SOURCE_DIR}/Graphics"
     "${OBSIDIAN_SOURCE_DIR}/Map"
+    "${OBSIDIAN_SOURCE_DIR}/View"
     "${OBSIDIAN_SOURCE_DIR}/include"
 )
 
@@ -75,6 +77,34 @@ function(obsidian_scan_map_file path)
         message(SEND_ERROR "Graphics include found in ${path}")
         set(failed TRUE PARENT_SCOPE)
     endif()
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]View")
+        message(SEND_ERROR "View include found in ${path}")
+        set(failed TRUE PARENT_SCOPE)
+    endif()
+endfunction()
+
+function(obsidian_scan_view_file path)
+    file(READ "${path}" contents)
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]SDL")
+        message(SEND_ERROR "SDL include found in ${path}")
+        set(failed TRUE PARENT_SCOPE)
+    endif()
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]RasterForge")
+        message(SEND_ERROR "RasterForge include found in ${path}")
+        set(failed TRUE PARENT_SCOPE)
+    endif()
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]Graphics")
+        message(SEND_ERROR "Graphics include found in ${path}")
+        set(failed TRUE PARENT_SCOPE)
+    endif()
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]Resources")
+        message(SEND_ERROR "Resources include found in ${path}")
+        set(failed TRUE PARENT_SCOPE)
+    endif()
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]Map")
+        message(SEND_ERROR "Map include found in ${path}")
+        set(failed TRUE PARENT_SCOPE)
+    endif()
 endfunction()
 
 foreach(root IN LISTS public_roots)
@@ -111,6 +141,10 @@ foreach(src IN LISTS rasterforge_sources)
         message(SEND_ERROR "Map include found in ${src}")
         set(failed TRUE)
     endif()
+    if(raster_contents MATCHES "#[ \t]*include[ \t]*[<\"]View")
+        message(SEND_ERROR "View include found in ${src}")
+        set(failed TRUE)
+    endif()
 endforeach()
 
 file(GLOB_RECURSE resources_sources
@@ -143,6 +177,16 @@ foreach(src IN LISTS map_sources)
     obsidian_scan_map_file("${src}")
 endforeach()
 
+file(GLOB_RECURSE view_sources
+    "${OBSIDIAN_SOURCE_DIR}/View/*.c"
+    "${OBSIDIAN_SOURCE_DIR}/View/*.cpp"
+    "${OBSIDIAN_SOURCE_DIR}/View/*.h"
+    "${OBSIDIAN_SOURCE_DIR}/View/*.hpp"
+)
+foreach(src IN LISTS view_sources)
+    obsidian_scan_view_file("${src}")
+endforeach()
+
 file(GLOB platform_headers "${OBSIDIAN_SOURCE_DIR}/include/Obsidian/*.h")
 foreach(header IN LISTS platform_headers)
     obsidian_scan_file("${header}" TRUE)
@@ -152,4 +196,4 @@ if(failed)
     message(FATAL_ERROR "SDL leaked outside the platform implementation")
 endif()
 
-message(STATUS "No SDL headers or types in public headers, RasterForge, Resources, Graphics, or Map")
+message(STATUS "No SDL headers or types in public headers, RasterForge, Resources, Graphics, Map, or View")

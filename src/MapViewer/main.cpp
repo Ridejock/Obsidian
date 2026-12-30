@@ -7,6 +7,7 @@
 #include <RasterForge/Framebuffer.h>
 #include <RasterForge/ImageWriter.h>
 
+#include <chrono>
 #include <cstdio>
 #include <exception>
 #include <limits>
@@ -19,10 +20,36 @@ void printUsage(std::FILE* out)
     std::fprintf(out, "Obsidian map viewer\n");
     std::fprintf(out, "Usage: obsidian-mapview [--wad] <file.wad> [more.wad ...]\n");
     std::fprintf(out, "                       [--map NAME] [--index N] [--width N] [--height N]\n");
+    std::fprintf(out, "                       [--view map|perspective] [--camera X Y Z] [--yaw DEG]\n");
     std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
-    std::fprintf(out, "Controls: Left/Right or [/] cycle maps, Up/Down and WASD pan, drag to pan,\n");
-    std::fprintf(out, "          wheel/+/- zoom toward the cursor, F fit, R/Home reset, Escape quit.\n");
+    std::fprintf(out, "Controls: WASD move, Left/Right turn, PageUp/PageDown height, Tab view,\n");
+    std::fprintf(out, "          [/] maps, drag or Shift+arrows pan, wheel/+/- zoom, F fit,\n");
+    std::fprintf(out, "          Home map reset, R camera reset, P partitions, B boxes,\n");
+    std::fprintf(out, "          T traversal, comma/period step, Escape quit.\n");
 }
+
+struct HeldKeys {
+    bool forward = false;
+    bool back = false;
+    bool strafeLeft = false;
+    bool strafeRight = false;
+    bool turnLeft = false;
+    bool turnRight = false;
+    bool up = false;
+    bool down = false;
+    bool panLeft = false;
+    bool panRight = false;
+    bool panUp = false;
+    bool panDown = false;
+
+    [[nodiscard]] bool moving() const
+    {
+        return forward || back || strafeLeft || strafeRight || turnLeft || turnRight || up || down ||
+               panLeft || panRight || panUp || panDown;
+    }
+
+    void clear() { *this = HeldKeys{}; }
+};
 
 } // namespace
 
@@ -79,14 +106,18 @@ int main(int argc, char** argv)
         bool dragging_ = false;
         int lastX_ = 0;
         int lastY_ = 0;
+        HeldKeys held_;
+        auto lastTick_ = std::chrono::steady_clock::now();
         std::uint64_t ticks_ = 0;
         const std::uint64_t frameLimit_ =
             config_.frames > 0 ? static_cast<std::uint64_t>(config_.frames) : 0;
         while (!window_.shouldClose()) {
             if (window_.isMinimized()) {
                 window_.waitEvents(50);
-            } else if (!dirty_) {
+            } else if (!dirty_ && !held_.moving()) {
                 window_.waitEvents(50);
+            } else if (held_.moving()) {
+                window_.waitEvents(16);
             } else {
                 window_.pollEvents();
             }
@@ -94,40 +125,80 @@ int main(int argc, char** argv)
             if (window_.takeRedrawRequest()) {
                 dirty_ = true;
             }
+            if (window_.takeFocusLost()) {
+                held_.clear();
+                dragging_ = false;
+            }
 
             for (const Obsidian::KeyEvent& event_ : window_.takeKeyEvents()) {
-                if (!event_.pressed) {
-                    continue;
-                }
                 dirty_ = true;
+                const bool down_ = event_.pressed;
                 switch (event_.key) {
-                case Obsidian::Key::Left:
-                case Obsidian::Key::LeftBracket:
-                case Obsidian::Key::PageUp:
-                    session_.handle(Obsidian::MapViewerKey::PrevMap);
-                    break;
-                case Obsidian::Key::Right:
-                case Obsidian::Key::RightBracket:
-                case Obsidian::Key::PageDown:
-                    session_.handle(Obsidian::MapViewerKey::NextMap);
-                    break;
-                case Obsidian::Key::A:
-                    session_.handle(Obsidian::MapViewerKey::PanLeft);
-                    break;
-                case Obsidian::Key::D:
-                    session_.handle(Obsidian::MapViewerKey::PanRight);
-                    break;
                 case Obsidian::Key::W:
-                    session_.handle(Obsidian::MapViewerKey::PanUp);
+                    held_.forward = down_;
                     break;
                 case Obsidian::Key::S:
-                    session_.handle(Obsidian::MapViewerKey::PanDown);
+                    held_.back = down_;
+                    break;
+                case Obsidian::Key::A:
+                    held_.strafeLeft = down_;
+                    break;
+                case Obsidian::Key::D:
+                    held_.strafeRight = down_;
+                    break;
+                case Obsidian::Key::Left:
+                    if (!down_) {
+                        held_.panLeft = false;
+                        held_.turnLeft = false;
+                    } else if (event_.shift) {
+                        held_.panLeft = true;
+                    } else {
+                        held_.turnLeft = true;
+                    }
+                    break;
+                case Obsidian::Key::Right:
+                    if (!down_) {
+                        held_.panRight = false;
+                        held_.turnRight = false;
+                    } else if (event_.shift) {
+                        held_.panRight = true;
+                    } else {
+                        held_.turnRight = true;
+                    }
                     break;
                 case Obsidian::Key::Up:
-                    session_.handle(Obsidian::MapViewerKey::PanUp);
+                    if (!down_) {
+                        held_.panUp = false;
+                    } else if (event_.shift) {
+                        held_.panUp = true;
+                    }
                     break;
                 case Obsidian::Key::Down:
-                    session_.handle(Obsidian::MapViewerKey::PanDown);
+                    if (!down_) {
+                        held_.panDown = false;
+                    } else if (event_.shift) {
+                        held_.panDown = true;
+                    }
+                    break;
+                case Obsidian::Key::PageUp:
+                    held_.up = down_;
+                    break;
+                case Obsidian::Key::PageDown:
+                    held_.down = down_;
+                    break;
+                default:
+                    break;
+                }
+
+                if (!down_) {
+                    continue;
+                }
+                switch (event_.key) {
+                case Obsidian::Key::LeftBracket:
+                    session_.handle(Obsidian::MapViewerKey::PrevMap);
+                    break;
+                case Obsidian::Key::RightBracket:
+                    session_.handle(Obsidian::MapViewerKey::NextMap);
                     break;
                 case Obsidian::Key::Equals:
                 case Obsidian::Key::Plus:
@@ -139,9 +210,29 @@ int main(int argc, char** argv)
                 case Obsidian::Key::F:
                     session_.handle(Obsidian::MapViewerKey::Fit);
                     break;
-                case Obsidian::Key::R:
                 case Obsidian::Key::Home:
-                    session_.handle(Obsidian::MapViewerKey::Reset);
+                    session_.handle(Obsidian::MapViewerKey::ResetMap);
+                    break;
+                case Obsidian::Key::R:
+                    session_.handle(Obsidian::MapViewerKey::ResetCamera);
+                    break;
+                case Obsidian::Key::Tab:
+                    session_.handle(Obsidian::MapViewerKey::ToggleView);
+                    break;
+                case Obsidian::Key::P:
+                    session_.handle(Obsidian::MapViewerKey::TogglePartitions);
+                    break;
+                case Obsidian::Key::B:
+                    session_.handle(Obsidian::MapViewerKey::ToggleBoxes);
+                    break;
+                case Obsidian::Key::T:
+                    session_.handle(Obsidian::MapViewerKey::ToggleTraversal);
+                    break;
+                case Obsidian::Key::Comma:
+                    session_.handle(Obsidian::MapViewerKey::StepTraversalPrev);
+                    break;
+                case Obsidian::Key::Period:
+                    session_.handle(Obsidian::MapViewerKey::StepTraversalNext);
                     break;
                 default:
                     break;
@@ -168,6 +259,28 @@ int main(int argc, char** argv)
                     const double factor_ = event_.wheelY > 0.0f ? 1.25 : 0.8;
                     session_.zoomAt(static_cast<double>(fbX_), static_cast<double>(fbY_), factor_);
                 }
+            }
+
+            const auto now_ = std::chrono::steady_clock::now();
+            const double dt_ = std::chrono::duration<double>(now_ - lastTick_).count();
+            lastTick_ = now_;
+            if (held_.moving()) {
+                session_.tick(dt_, held_.forward, held_.back, held_.strafeLeft, held_.strafeRight,
+                              held_.turnLeft, held_.turnRight, held_.up, held_.down);
+                constexpr double kPan = 180.0;
+                if (held_.panLeft) {
+                    session_.panPixels(-kPan * dt_, 0.0);
+                }
+                if (held_.panRight) {
+                    session_.panPixels(kPan * dt_, 0.0);
+                }
+                if (held_.panUp) {
+                    session_.panPixels(0.0, -kPan * dt_);
+                }
+                if (held_.panDown) {
+                    session_.panPixels(0.0, kPan * dt_);
+                }
+                dirty_ = true;
             }
 
             if (!window_.isMinimized() && dirty_) {

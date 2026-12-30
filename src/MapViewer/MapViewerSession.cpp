@@ -6,10 +6,14 @@
 #include "../Viewer/Font.h"
 
 #include <RasterForge/Line.h>
+#include <View/Projection.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <format>
 #include <iostream>
 #include <limits>
@@ -24,6 +28,12 @@ constexpr RasterForge::Color kOneSided{230, 230, 230, 255};
 constexpr RasterForge::Color kTwoSided{80, 170, 210, 255};
 constexpr RasterForge::Color kText{220, 220, 220, 255};
 constexpr RasterForge::Color kWarn{220, 160, 80, 255};
+constexpr RasterForge::Color kCamera{240, 200, 70, 255};
+constexpr RasterForge::Color kFov{180, 140, 50, 255};
+constexpr RasterForge::Color kHighlight{90, 220, 120, 255};
+constexpr RasterForge::Color kPartition{160, 90, 200, 255};
+constexpr RasterForge::Color kBox{70, 90, 130, 255};
+constexpr RasterForge::Color kInspect{240, 90, 90, 255};
 
 void drawText(RasterForge::Framebuffer& framebuffer, int x, int y, std::string_view text,
               RasterForge::Color color)
@@ -65,6 +75,29 @@ bool parseInt(const char* text, int& value)
     return true;
 }
 
+bool parseDouble(const char* text, double& value)
+{
+    if (text == nullptr) {
+        return false;
+    }
+    const std::string_view view_(text);
+    if (view_.empty()) {
+        return false;
+    }
+    // libc++ on Apple Clang does not provide floating-point std::from_chars.
+    if (view_.front() == '+' || view_.front() == ' ' || view_.front() == '\t') {
+        return false;
+    }
+    errno = 0;
+    char* end_ = nullptr;
+    const double parsed_ = std::strtod(view_.data(), &end_);
+    if (end_ != view_.data() + view_.size() || errno == ERANGE || !std::isfinite(parsed_)) {
+        return false;
+    }
+    value = parsed_;
+    return true;
+}
+
 [[nodiscard]] std::int32_t toScreenCoord(double value)
 {
     if (value > static_cast<double>(std::numeric_limits<std::int32_t>::max())) {
@@ -74,6 +107,92 @@ bool parseInt(const char* text, int& value)
         return std::numeric_limits<std::int32_t>::min();
     }
     return static_cast<std::int32_t>(std::llround(value));
+}
+
+[[nodiscard]] bool toDrawCoord(double value, std::int32_t& out)
+{
+    if (!std::isfinite(value)) {
+        return false;
+    }
+    if (value < static_cast<double>(std::numeric_limits<std::int32_t>::min()) ||
+        value > static_cast<double>(std::numeric_limits<std::int32_t>::max())) {
+        return false;
+    }
+    out = static_cast<std::int32_t>(std::llround(value));
+    return true;
+}
+
+void drawWorldLine(RasterForge::Framebuffer& framebuffer, const MapView& view, double x0, double y0,
+                   double x1, double y1, RasterForge::Color color)
+{
+    const ScreenPoint a_ = view.worldToScreen(x0, y0);
+    const ScreenPoint b_ = view.worldToScreen(x1, y1);
+    (void)RasterForge::drawLine(framebuffer, toScreenCoord(a_.x), toScreenCoord(a_.y),
+                                toScreenCoord(b_.x), toScreenCoord(b_.y), color);
+}
+
+struct ClippedDraw {
+    bool visible = false;
+    bool clippedA = false;
+    bool clippedB = false;
+};
+
+ClippedDraw drawProjectedEdge(RasterForge::Framebuffer& framebuffer, const View::Camera& camera,
+                              double x0, double y0, double z0, double x1, double y1, double z1,
+                              RasterForge::Color color)
+{
+    ClippedDraw result_;
+    const View::CameraPoint a_ = View::worldToCamera(camera, x0, y0, z0);
+    const View::CameraPoint b_ = View::worldToCamera(camera, x1, y1, z1);
+    const View::ClippedSegment clipped_ = View::clipToNearPlane(a_, b_, camera.nearPlane);
+    if (!clipped_.visible) {
+        return result_;
+    }
+    View::ScreenPoint sa_;
+    View::ScreenPoint sb_;
+    if (!View::projectPoint(camera, clipped_.a, framebuffer.width(), framebuffer.height(), sa_) ||
+        !View::projectPoint(camera, clipped_.b, framebuffer.width(), framebuffer.height(), sb_)) {
+        return result_;
+    }
+    std::int32_t xA_ = 0;
+    std::int32_t yA_ = 0;
+    std::int32_t xB_ = 0;
+    std::int32_t yB_ = 0;
+    if (!toDrawCoord(sa_.x, xA_) || !toDrawCoord(sa_.y, yA_) || !toDrawCoord(sb_.x, xB_) ||
+        !toDrawCoord(sb_.y, yB_)) {
+        return result_;
+    }
+    (void)RasterForge::drawLine(framebuffer, xA_, yA_, xB_, yB_, color);
+    result_.visible = true;
+    result_.clippedA = clipped_.clippedA;
+    result_.clippedB = clipped_.clippedB;
+    return result_;
+}
+
+void drawProjectedVertical(RasterForge::Framebuffer& framebuffer, const View::Camera& camera,
+                           double wx, double wy, double floorZ, double ceilZ,
+                           RasterForge::Color color)
+{
+    const View::CameraPoint floor_ = View::worldToCamera(camera, wx, wy, floorZ);
+    const View::CameraPoint ceil_ = View::worldToCamera(camera, wx, wy, ceilZ);
+    if (floor_.depth < camera.nearPlane || ceil_.depth < camera.nearPlane) {
+        return;
+    }
+    View::ScreenPoint sf_;
+    View::ScreenPoint sc_;
+    if (!View::projectPoint(camera, floor_, framebuffer.width(), framebuffer.height(), sf_) ||
+        !View::projectPoint(camera, ceil_, framebuffer.width(), framebuffer.height(), sc_)) {
+        return;
+    }
+    std::int32_t xf_ = 0;
+    std::int32_t yf_ = 0;
+    std::int32_t xc_ = 0;
+    std::int32_t yc_ = 0;
+    if (!toDrawCoord(sf_.x, xf_) || !toDrawCoord(sf_.y, yf_) || !toDrawCoord(sc_.x, xc_) ||
+        !toDrawCoord(sc_.y, yc_)) {
+        return;
+    }
+    (void)RasterForge::drawLine(framebuffer, xf_, yf_, xc_, yc_, color);
 }
 
 } // namespace
@@ -97,6 +216,7 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
     m_maps = Map::MapSet::load(m_resources);
     m_view.setViewport(config.framebufferWidth, config.framebufferHeight);
     m_index = 0;
+    m_mode = config.mode;
     if (!config.mapName.empty()) {
         bool found_ = false;
         for (std::size_t i_ = 0; i_ < m_maps.maps().size(); ++i_) {
@@ -120,6 +240,16 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
         m_index = config.index;
     }
     fitCurrent();
+    spawnCamera();
+    if (config.overrideCamera) {
+        m_camera.x = config.cameraX;
+        m_camera.y = config.cameraY;
+        m_camera.z = config.cameraZ;
+    }
+    if (config.overrideYaw) {
+        m_camera.yaw = View::normalizeYaw(config.yaw);
+    }
+    refreshWalk();
     return true;
 }
 
@@ -156,6 +286,37 @@ void MapViewerSession::fitCurrent()
     m_view.fit(minX_, minY_, maxX_, maxY_);
 }
 
+void MapViewerSession::spawnCamera()
+{
+    m_spawn = View::Camera{};
+    if (!m_maps.maps().empty()) {
+        const Map::SpawnPose pose_ =
+            Map::selectSpawn(m_maps.maps()[static_cast<std::size_t>(m_index)]);
+        m_spawn.x = pose_.x;
+        m_spawn.y = pose_.y;
+        m_spawn.z = pose_.z;
+        m_spawn.yaw = View::normalizeYaw(pose_.yaw);
+    }
+    m_camera = m_spawn;
+}
+
+void MapViewerSession::refreshWalk()
+{
+    m_walk.clear();
+    if (m_maps.maps().empty()) {
+        return;
+    }
+    const Map::Level& level_ = m_maps.maps()[static_cast<std::size_t>(m_index)];
+    Map::traverseFrontToBack(level_, m_camera.x, m_camera.y, m_walk);
+    if (m_inspectIndex < 0) {
+        m_inspectIndex = 0;
+    }
+    if (!m_walk.subsectors().empty() &&
+        m_inspectIndex >= static_cast<int>(m_walk.subsectors().size())) {
+        m_inspectIndex = static_cast<int>(m_walk.subsectors().size()) - 1;
+    }
+}
+
 void MapViewerSession::selectMap(int index)
 {
     if (m_maps.maps().empty()) {
@@ -165,6 +326,9 @@ void MapViewerSession::selectMap(int index)
     const int count_ = static_cast<int>(m_maps.maps().size());
     m_index = (index % count_ + count_) % count_;
     fitCurrent();
+    spawnCamera();
+    m_inspectIndex = 0;
+    refreshWalk();
 }
 
 void MapViewerSession::handle(MapViewerKey key)
@@ -196,8 +360,36 @@ void MapViewerSession::handle(MapViewerKey key)
         m_view.zoomBy(0.8);
         break;
     case MapViewerKey::Fit:
-    case MapViewerKey::Reset:
+    case MapViewerKey::ResetMap:
         fitCurrent();
+        break;
+    case MapViewerKey::ResetCamera:
+        View::resetCamera(m_camera, m_spawn);
+        refreshWalk();
+        break;
+    case MapViewerKey::ToggleView:
+        m_mode = m_mode == ViewerMode::Map ? ViewerMode::Perspective : ViewerMode::Map;
+        break;
+    case MapViewerKey::TogglePartitions:
+        m_showPartitions = !m_showPartitions;
+        break;
+    case MapViewerKey::ToggleBoxes:
+        m_showBoxes = !m_showBoxes;
+        break;
+    case MapViewerKey::ToggleTraversal:
+        m_inspectTraversal = !m_inspectTraversal;
+        m_inspectIndex = 0;
+        break;
+    case MapViewerKey::StepTraversalPrev:
+        if (m_inspectTraversal && !m_walk.subsectors().empty()) {
+            m_inspectIndex = (m_inspectIndex + static_cast<int>(m_walk.subsectors().size()) - 1) %
+                             static_cast<int>(m_walk.subsectors().size());
+        }
+        break;
+    case MapViewerKey::StepTraversalNext:
+        if (m_inspectTraversal && !m_walk.subsectors().empty()) {
+            m_inspectIndex = (m_inspectIndex + 1) % static_cast<int>(m_walk.subsectors().size());
+        }
         break;
     }
 }
@@ -212,32 +404,269 @@ void MapViewerSession::zoomAt(double screenX, double screenY, double factor)
     m_view.zoomAt(screenX, screenY, factor);
 }
 
-void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer)
+void MapViewerSession::tick(double dtSeconds, bool forward, bool back, bool strafeLeft,
+                            bool strafeRight, bool turnLeft, bool turnRight, bool up, bool down)
 {
-    m_view.setViewport(framebuffer.width(), framebuffer.height());
-    framebuffer.clear(kBackground);
-    if (!m_maps.maps().empty()) {
-        const Map::Level& level_ = m_maps.maps()[static_cast<std::size_t>(m_index)];
-        if (level_.usable()) {
-            for (std::size_t i_ = 0; i_ < level_.linedefs().size(); ++i_) {
-                if (!level_.linedefDrawable(i_)) {
+    if (!std::isfinite(dtSeconds) || dtSeconds <= 0.0) {
+        return;
+    }
+    const double move_ = View::kDefaultMoveSpeed * dtSeconds;
+    const double turn_ = View::kDefaultTurnSpeed * dtSeconds;
+    const double height_ = View::kDefaultHeightSpeed * dtSeconds;
+    bool moved_ = false;
+    if (forward) {
+        View::moveForward(m_camera, move_);
+        moved_ = true;
+    }
+    if (back) {
+        View::moveForward(m_camera, -move_);
+        moved_ = true;
+    }
+    if (strafeRight) {
+        View::strafeRight(m_camera, move_);
+        moved_ = true;
+    }
+    if (strafeLeft) {
+        View::strafeRight(m_camera, -move_);
+        moved_ = true;
+    }
+    if (turnLeft) {
+        View::rotateYaw(m_camera, turn_);
+        moved_ = true;
+    }
+    if (turnRight) {
+        View::rotateYaw(m_camera, -turn_);
+        moved_ = true;
+    }
+    if (up) {
+        View::adjustHeight(m_camera, height_);
+        moved_ = true;
+    }
+    if (down) {
+        View::adjustHeight(m_camera, -height_);
+        moved_ = true;
+    }
+    if (moved_) {
+        refreshWalk();
+    }
+}
+
+void MapViewerSession::drawMap(RasterForge::Framebuffer& framebuffer)
+{
+    if (m_maps.maps().empty()) {
+        return;
+    }
+    const Map::Level& level_ = m_maps.maps()[static_cast<std::size_t>(m_index)];
+    if (!level_.usable()) {
+        return;
+    }
+    for (std::size_t i_ = 0; i_ < level_.linedefs().size(); ++i_) {
+        if (!level_.linedefDrawable(i_)) {
+            continue;
+        }
+        const Map::Linedef& line_ = level_.linedefs()[i_];
+        const Map::Vertex& a_ = level_.vertices()[line_.startVertex];
+        const Map::Vertex& b_ = level_.vertices()[line_.endVertex];
+        const bool twoSided_ = line_.backSidedef != Map::kNoSidedef;
+        drawWorldLine(framebuffer, m_view, a_.x, a_.y, b_.x, b_.y, twoSided_ ? kTwoSided : kOneSided);
+    }
+
+    if (level_.bspUsable()) {
+        const auto current_ = Map::findSubsector(level_, m_camera.x, m_camera.y);
+        if (current_ && *current_ < level_.subsectors().size()) {
+            const Map::Subsector& sub_ = level_.subsectors()[*current_];
+            for (std::uint16_t s_ = 0; s_ < sub_.segCount; ++s_) {
+                const std::size_t index_ = static_cast<std::size_t>(sub_.firstSeg) + s_;
+                if (!level_.segDrawable(index_)) {
                     continue;
                 }
-                const Map::Linedef& line_ = level_.linedefs()[i_];
-                const Map::Vertex& a_ = level_.vertices()[line_.startVertex];
-                const Map::Vertex& b_ = level_.vertices()[line_.endVertex];
-                const ScreenPoint sa_ = m_view.worldToScreen(a_.x, a_.y);
-                const ScreenPoint sb_ = m_view.worldToScreen(b_.x, b_.y);
-                const bool twoSided_ = line_.backSidedef != Map::kNoSidedef;
-                (void)RasterForge::drawLine(framebuffer, toScreenCoord(sa_.x), toScreenCoord(sa_.y),
-                                            toScreenCoord(sb_.x), toScreenCoord(sb_.y),
-                                            twoSided_ ? kTwoSided : kOneSided);
+                const Map::Seg& seg_ = level_.segs()[index_];
+                const Map::Vertex& a_ = level_.vertices()[seg_.startVertex];
+                const Map::Vertex& b_ = level_.vertices()[seg_.endVertex];
+                drawWorldLine(framebuffer, m_view, a_.x, a_.y, b_.x, b_.y, kHighlight);
+            }
+        }
+        if (m_inspectTraversal && m_inspectIndex >= 0 &&
+            static_cast<std::size_t>(m_inspectIndex) < m_walk.subsectors().size()) {
+            const std::uint16_t inspect_ = m_walk.subsectors()[static_cast<std::size_t>(m_inspectIndex)];
+            if (inspect_ < level_.subsectors().size()) {
+                const Map::Subsector& sub_ = level_.subsectors()[inspect_];
+                for (std::uint16_t s_ = 0; s_ < sub_.segCount; ++s_) {
+                    const std::size_t index_ = static_cast<std::size_t>(sub_.firstSeg) + s_;
+                    if (!level_.segDrawable(index_)) {
+                        continue;
+                    }
+                    const Map::Seg& seg_ = level_.segs()[index_];
+                    const Map::Vertex& a_ = level_.vertices()[seg_.startVertex];
+                    const Map::Vertex& b_ = level_.vertices()[seg_.endVertex];
+                    drawWorldLine(framebuffer, m_view, a_.x, a_.y, b_.x, b_.y, kInspect);
+                }
+            }
+        }
+        if (m_showPartitions) {
+            for (const Map::Node& node_ : level_.nodes()) {
+                drawWorldLine(framebuffer, m_view, node_.x, node_.y, node_.x + node_.dx,
+                              node_.y + node_.dy, kPartition);
+            }
+        }
+        if (m_showBoxes) {
+            for (const Map::Node& node_ : level_.nodes()) {
+                const Map::BoundingBox* boxes_[2] = {&node_.rightBox, &node_.leftBox};
+                for (const Map::BoundingBox* box_ : boxes_) {
+                    drawWorldLine(framebuffer, m_view, box_->left, box_->bottom, box_->right,
+                                  box_->bottom, kBox);
+                    drawWorldLine(framebuffer, m_view, box_->right, box_->bottom, box_->right,
+                                  box_->top, kBox);
+                    drawWorldLine(framebuffer, m_view, box_->right, box_->top, box_->left, box_->top,
+                                  kBox);
+                    drawWorldLine(framebuffer, m_view, box_->left, box_->top, box_->left,
+                                  box_->bottom, kBox);
+                }
             }
         }
     }
 
+    const ScreenPoint origin_ = m_view.worldToScreen(m_camera.x, m_camera.y);
+    const double yawRad_ = m_camera.yaw * 0.017453292519943295;
+    const double fovRad_ = m_camera.horizontalFov * 0.017453292519943295;
+    // Screen Y grows downward, while map Y grows north.
+    const double headingX_ = std::cos(yawRad_);
+    const double headingY_ = -std::sin(yawRad_);
+    constexpr double kMarker = 4.0;
+    constexpr double kHeading = 22.0;
+    constexpr double kFovReach = 46.0;
+
+    auto drawScreen = [&](double x0, double y0, double x1, double y1, RasterForge::Color color) {
+        (void)RasterForge::drawLine(framebuffer, toScreenCoord(x0), toScreenCoord(y0),
+                                    toScreenCoord(x1), toScreenCoord(y1), color);
+    };
+
+    drawScreen(origin_.x - kMarker, origin_.y, origin_.x + kMarker, origin_.y, kCamera);
+    drawScreen(origin_.x, origin_.y - kMarker, origin_.x, origin_.y + kMarker, kCamera);
+
+    const double tipX_ = origin_.x + headingX_ * kHeading;
+    const double tipY_ = origin_.y + headingY_ * kHeading;
+    drawScreen(origin_.x, origin_.y, tipX_, tipY_, kCamera);
+    const double leftX_ = -headingY_;
+    const double leftY_ = headingX_;
+    drawScreen(tipX_, tipY_, tipX_ - headingX_ * 6.0 + leftX_ * 4.0,
+               tipY_ - headingY_ * 6.0 + leftY_ * 4.0, kCamera);
+    drawScreen(tipX_, tipY_, tipX_ - headingX_ * 6.0 - leftX_ * 4.0,
+               tipY_ - headingY_ * 6.0 - leftY_ * 4.0, kCamera);
+
+    const double fovLeftX_ = std::cos(yawRad_ + fovRad_ * 0.5);
+    const double fovLeftY_ = -std::sin(yawRad_ + fovRad_ * 0.5);
+    const double fovRightX_ = std::cos(yawRad_ - fovRad_ * 0.5);
+    const double fovRightY_ = -std::sin(yawRad_ - fovRad_ * 0.5);
+    drawScreen(origin_.x, origin_.y, origin_.x + fovLeftX_ * kFovReach,
+               origin_.y + fovLeftY_ * kFovReach, kFov);
+    drawScreen(origin_.x, origin_.y, origin_.x + fovRightX_ * kFovReach,
+               origin_.y + fovRightY_ * kFovReach, kFov);
+}
+
+void MapViewerSession::drawPerspective(RasterForge::Framebuffer& framebuffer)
+{
+    if (m_maps.maps().empty()) {
+        drawText(framebuffer, 8, 40, "no maps", kWarn);
+        return;
+    }
+    const Map::Level& level_ = m_maps.maps()[static_cast<std::size_t>(m_index)];
+    if (!level_.usable()) {
+        drawText(framebuffer, 8, 40, "map geometry is unusable", kWarn);
+        return;
+    }
+    if (!level_.bspUsable()) {
+        drawText(framebuffer, 8, 40, "BSP data is unusable; perspective view needs a valid tree",
+                 kWarn);
+        return;
+    }
+    if (!View::cameraParamsValid(m_camera)) {
+        drawText(framebuffer, 8, 40, "camera parameters are invalid", kWarn);
+        return;
+    }
+
+    refreshWalk();
+    for (std::uint16_t subIndex_ : m_walk.subsectors()) {
+        if (subIndex_ >= level_.subsectors().size()) {
+            continue;
+        }
+        const Map::Subsector& sub_ = level_.subsectors()[subIndex_];
+        for (std::uint16_t s_ = 0; s_ < sub_.segCount; ++s_) {
+            const std::size_t index_ = static_cast<std::size_t>(sub_.firstSeg) + s_;
+            if (!level_.segDrawable(index_)) {
+                continue;
+            }
+            const Map::Seg& seg_ = level_.segs()[index_];
+            const Map::Linedef& line_ = level_.linedefs()[seg_.linedef];
+            const Map::Vertex& va_ = level_.vertices()[seg_.startVertex];
+            const Map::Vertex& vb_ = level_.vertices()[seg_.endVertex];
+            const std::uint16_t sideIndex_ =
+                seg_.direction == 0 ? line_.frontSidedef : line_.backSidedef;
+            if (sideIndex_ >= level_.sidedefs().size()) {
+                continue;
+            }
+            const std::uint16_t sectorIndex_ = level_.sidedefs()[sideIndex_].sector;
+            if (sectorIndex_ >= level_.sectors().size()) {
+                continue;
+            }
+            const Map::Sector& sector_ = level_.sectors()[sectorIndex_];
+            const bool twoSided_ = line_.backSidedef != Map::kNoSidedef;
+            const RasterForge::Color color_ = twoSided_ ? kTwoSided : kOneSided;
+            const double floor_ = static_cast<double>(sector_.floorHeight);
+            const double ceil_ = static_cast<double>(sector_.ceilingHeight);
+            const ClippedDraw floorEdge_ =
+                drawProjectedEdge(framebuffer, m_camera, va_.x, va_.y, floor_, vb_.x, vb_.y, floor_,
+                                  color_);
+            (void)drawProjectedEdge(framebuffer, m_camera, va_.x, va_.y, ceil_, vb_.x, vb_.y, ceil_,
+                                    color_);
+            if (!floorEdge_.clippedA) {
+                drawProjectedVertical(framebuffer, m_camera, va_.x, va_.y, floor_, ceil_, color_);
+            }
+            if (!floorEdge_.clippedB) {
+                drawProjectedVertical(framebuffer, m_camera, vb_.x, vb_.y, floor_, ceil_, color_);
+            }
+            if (twoSided_) {
+                const std::uint16_t otherIndex_ =
+                    seg_.direction == 0 ? line_.backSidedef : line_.frontSidedef;
+                if (otherIndex_ < level_.sidedefs().size()) {
+                    const std::uint16_t otherSector_ = level_.sidedefs()[otherIndex_].sector;
+                    if (otherSector_ < level_.sectors().size()) {
+                        const Map::Sector& back_ = level_.sectors()[otherSector_];
+                        if (back_.floorHeight != sector_.floorHeight) {
+                            const double z_ = static_cast<double>(back_.floorHeight);
+                            (void)drawProjectedEdge(framebuffer, m_camera, va_.x, va_.y, z_, vb_.x,
+                                                    vb_.y, z_, color_);
+                        }
+                        if (back_.ceilingHeight != sector_.ceilingHeight) {
+                            const double z_ = static_cast<double>(back_.ceilingHeight);
+                            (void)drawProjectedEdge(framebuffer, m_camera, va_.x, va_.y, z_, vb_.x,
+                                                    vb_.y, z_, color_);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer)
+{
+    m_view.setViewport(framebuffer.width(), framebuffer.height());
+    framebuffer.clear(kBackground);
+    if (m_mode == ViewerMode::Perspective) {
+        drawPerspective(framebuffer);
+    } else {
+        drawMap(framebuffer);
+    }
+
     drawText(framebuffer, 8, 8, statusLine(), kText);
     drawText(framebuffer, 8, 20, std::format("diagnostics {}", m_maps.diagnostics().size()), kWarn);
+    if (m_inspectTraversal) {
+        drawText(framebuffer, 8, 32,
+                 std::format("traversal {}/{}", m_walk.subsectors().empty() ? 0 : m_inspectIndex + 1,
+                             m_walk.subsectors().size()),
+                 kInspect);
+    }
 }
 
 std::string MapViewerSession::statusLine() const
@@ -246,10 +675,15 @@ std::string MapViewerSession::statusLine() const
         return std::format("no maps  zoom {:.3f}", m_view.scale());
     }
     const Map::Level& level_ = m_maps.maps()[static_cast<std::size_t>(m_index)];
-    return std::format("{} {}/{}  v{} l{} s{} sec{}  zoom {:.3f}{}", level_.name(), m_index + 1,
-                       m_maps.maps().size(), level_.vertices().size(), level_.linedefs().size(),
-                       level_.sidedefs().size(), level_.sectors().size(), m_view.scale(),
-                       level_.usable() ? "" : "  unusable");
+    const auto sub_ = Map::findSubsector(level_, m_camera.x, m_camera.y);
+    const auto sector_ = Map::findSector(level_, m_camera.x, m_camera.y);
+    return std::format(
+        "{} {}/{}  {}  cam {:.1f},{:.1f},{:.1f} yaw {:.1f}  ss {} sec {}  zoom {:.3f}{}{}",
+        level_.name(), m_index + 1, m_maps.maps().size(),
+        m_mode == ViewerMode::Perspective ? "view" : "map", m_camera.x, m_camera.y, m_camera.z,
+        m_camera.yaw, sub_ ? static_cast<int>(*sub_) : -1, sector_ ? static_cast<int>(*sector_) : -1,
+        m_view.scale(), level_.usable() ? "" : "  unusable",
+        level_.bspUsable() ? "" : "  no-bsp");
 }
 
 void MapViewerSession::writeDiagnostics() const
@@ -263,7 +697,7 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
 {
     for (int i_ = 1; i_ < argc; ++i_) {
         const std::string arg_ = argv[i_];
-        auto needValue = [&](const char* name) -> const char* {
+        auto needValue_ = [&](const char* name) -> const char* {
             if (i_ + 1 >= argc) {
                 error = std::format("missing value for {}", name);
                 return nullptr;
@@ -274,7 +708,7 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
         if (arg_ == "--headless") {
             config.headless = true;
         } else if (arg_ == "--wad") {
-            const char* value_ = needValue("--wad");
+            const char* value_ = needValue_("--wad");
             if (value_ == nullptr) {
                 return false;
             }
@@ -284,43 +718,75 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
                 config.extraWads.emplace_back(value_);
             }
         } else if (arg_ == "--output") {
-            const char* value_ = needValue("--output");
+            const char* value_ = needValue_("--output");
             if (value_ == nullptr) {
                 return false;
             }
             config.outputPath = value_;
         } else if (arg_ == "--frames") {
-            const char* value_ = needValue("--frames");
+            const char* value_ = needValue_("--frames");
             if (value_ == nullptr || !parseInt(value_, config.frames) || config.frames < 0) {
                 error = "invalid --frames";
                 return false;
             }
         } else if (arg_ == "--index") {
-            const char* value_ = needValue("--index");
+            const char* value_ = needValue_("--index");
             if (value_ == nullptr || !parseInt(value_, config.index) || config.index < 0) {
                 error = "invalid --index";
                 return false;
             }
         } else if (arg_ == "--map") {
-            const char* value_ = needValue("--map");
+            const char* value_ = needValue_("--map");
             if (value_ == nullptr) {
                 return false;
             }
             config.mapName = value_;
         } else if (arg_ == "--width") {
-            const char* value_ = needValue("--width");
+            const char* value_ = needValue_("--width");
             if (value_ == nullptr || !parseInt(value_, config.framebufferWidth) ||
                 config.framebufferWidth <= 0) {
                 error = "invalid --width";
                 return false;
             }
         } else if (arg_ == "--height") {
-            const char* value_ = needValue("--height");
+            const char* value_ = needValue_("--height");
             if (value_ == nullptr || !parseInt(value_, config.framebufferHeight) ||
                 config.framebufferHeight <= 0) {
                 error = "invalid --height";
                 return false;
             }
+        } else if (arg_ == "--view") {
+            const char* value_ = needValue_("--view");
+            if (value_ == nullptr) {
+                return false;
+            }
+            const std::string_view view_(value_);
+            if (view_ == "map") {
+                config.mode = ViewerMode::Map;
+            } else if (view_ == "perspective") {
+                config.mode = ViewerMode::Perspective;
+            } else {
+                error = "invalid --view";
+                return false;
+            }
+        } else if (arg_ == "--camera") {
+            const char* xs_ = needValue_("--camera");
+            const char* ys_ = needValue_("--camera");
+            const char* zs_ = needValue_("--camera");
+            if (xs_ == nullptr || ys_ == nullptr || zs_ == nullptr ||
+                !parseDouble(xs_, config.cameraX) || !parseDouble(ys_, config.cameraY) ||
+                !parseDouble(zs_, config.cameraZ)) {
+                error = "invalid --camera";
+                return false;
+            }
+            config.overrideCamera = true;
+        } else if (arg_ == "--yaw") {
+            const char* value_ = needValue_("--yaw");
+            if (value_ == nullptr || !parseDouble(value_, config.yaw)) {
+                error = "invalid --yaw";
+                return false;
+            }
+            config.overrideYaw = true;
         } else if (arg_ == "--help") {
             error = "help";
             return false;

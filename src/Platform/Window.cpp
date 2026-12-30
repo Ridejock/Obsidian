@@ -38,6 +38,7 @@ struct Window::Impl {
     int textureHeight = 0;
     bool closeRequested = false;
     bool redrawRequested = false;
+    bool focusLost = false;
     std::vector<KeyEvent> keyEvents;
     std::vector<PointerEvent> pointerEvents;
 
@@ -62,6 +63,9 @@ struct Window::Impl {
         if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
             event.type == SDL_EVENT_WINDOW_EXPOSED || event.type == SDL_EVENT_WINDOW_RESTORED) {
             redrawRequested = true;
+        }
+        if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+            focusLost = true;
         }
         if (event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
             event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_MOUSE_WHEEL) {
@@ -154,17 +158,30 @@ struct Window::Impl {
             case SDLK_RIGHTBRACKET:
                 mapped_ = Key::RightBracket;
                 break;
+            case SDLK_TAB:
+                mapped_ = Key::Tab;
+                break;
+            case SDLK_B:
+                mapped_ = Key::B;
+                break;
+            case SDLK_COMMA:
+                mapped_ = Key::Comma;
+                break;
+            case SDLK_PERIOD:
+                mapped_ = Key::Period;
+                break;
             default:
                 break;
             }
-            if (mapped_ != Key::Unknown) {
+            if (mapped_ != Key::Unknown &&
+                !(event.type == SDL_EVENT_KEY_DOWN && event.key.repeat)) {
+                // Keyboard repeat is neither a new press nor a release. Dropping
+                // it keeps a held movement key down until the matching key-up,
+                // and stops a toggle from firing again while the key is held.
                 KeyEvent keyEvent_;
                 keyEvent_.key = mapped_;
-                keyEvent_.pressed = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat;
+                keyEvent_.pressed = event.type == SDL_EVENT_KEY_DOWN;
                 keyEvent_.shift = (event.key.mod & SDL_KMOD_SHIFT) != 0;
-                if (event.type == SDL_EVENT_KEY_UP) {
-                    keyEvent_.pressed = false;
-                }
                 keyEvents.push_back(keyEvent_);
             }
         }
@@ -260,6 +277,13 @@ bool Window::takeRedrawRequest()
     const bool requested_ = m_impl->redrawRequested;
     m_impl->redrawRequested = false;
     return requested_;
+}
+
+bool Window::takeFocusLost()
+{
+    const bool lost_ = m_impl->focusLost;
+    m_impl->focusLost = false;
+    return lost_;
 }
 
 bool Window::mapToFramebuffer(int windowX, int windowY, int& framebufferX, int& framebufferY) const

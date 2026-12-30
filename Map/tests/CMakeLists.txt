@@ -6,6 +6,9 @@ add_executable(MapTests
     DecodeTests.cpp
     DiscoveryTests.cpp
     ValidationTests.cpp
+    BspDecodeTests.cpp
+    BspTreeTests.cpp
+    BspTraversalTests.cpp
 )
 target_link_libraries(MapTests PRIVATE Obsidian::Map)
 obsidian_set_warnings(MapTests)

@@ -28,6 +28,7 @@ endif()
 add_library(ObsidianMap STATIC
     src/Error.cpp
     src/Decode.cpp
+    src/Bsp.cpp
     src/MapSet.cpp
 )
 add_library(Obsidian::Map ALIAS ObsidianMap)

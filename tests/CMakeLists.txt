@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Ervin Ashley
 
-add_executable(ObsidianPresentTests TestMain.cpp PresentTests.cpp)
+add_executable(ObsidianPresentTests TestMain.cpp PresentTests.cpp KeyRepeatTests.cpp)
 target_include_directories(ObsidianPresentTests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
-target_link_libraries(ObsidianPresentTests PRIVATE Obsidian::Platform)
+target_link_libraries(ObsidianPresentTests PRIVATE Obsidian::Platform SDL3::SDL3)
 obsidian_set_warnings(ObsidianPresentTests)
 add_test(NAME ObsidianPresentTests COMMAND ObsidianPresentTests)
 set_property(TEST ObsidianPresentTests PROPERTY ENVIRONMENT

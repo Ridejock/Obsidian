@@ -60,6 +60,10 @@ enum class Key {
     PageDown,
     LeftBracket,
     RightBracket,
+    Tab,
+    B,
+    Comma,
+    Period,
 };
 
 enum class PointerKind {
@@ -102,6 +106,8 @@ public:
     [[nodiscard]] std::vector<PointerEvent> takePointerEvents();
     // True when the window was resized, exposed, or restored since the last call.
     [[nodiscard]] bool takeRedrawRequest();
+    // True when the window lost keyboard focus since the last call.
+    [[nodiscard]] bool takeFocusLost();
     // Convert window coordinates to the last presented framebuffer. Returns
     // false when the point falls in the letterbox.
     [[nodiscard]] bool mapToFramebuffer(int windowX, int windowY, int& framebufferX,
