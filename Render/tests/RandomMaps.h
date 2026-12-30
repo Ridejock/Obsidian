@@ -117,4 +117,31 @@ inline std::vector<WadBytes::LumpSpec> randomSplit(std::uint32_t seed)
     return withGraphics(std::move(lumps_));
 }
 
+// Three rooms in a row. Heights vary, and one portal may be a closed door.
+inline std::vector<WadBytes::LumpSpec> randomThreeRoom(std::uint32_t seed)
+{
+    Rng rng_(seed);
+    const std::int16_t westFloor_ = static_cast<std::int16_t>(rng_.range(-8, 8));
+    const std::int16_t westCeil_ = static_cast<std::int16_t>(westFloor_ + rng_.range(88, 140));
+    std::int16_t midFloor_ = static_cast<std::int16_t>(westFloor_ + rng_.range(0, 28));
+    std::int16_t midCeil_ = static_cast<std::int16_t>(westCeil_ - rng_.range(0, 28));
+    if (midCeil_ < midFloor_ + 24) {
+        midCeil_ = static_cast<std::int16_t>(midFloor_ + 24);
+    }
+    std::int16_t eastFloor_ = static_cast<std::int16_t>(midFloor_ + rng_.range(-12, 28));
+    std::int16_t eastCeil_ = static_cast<std::int16_t>(midCeil_ - rng_.range(-12, 28));
+    if (eastCeil_ < eastFloor_ + 24) {
+        eastCeil_ = static_cast<std::int16_t>(eastFloor_ + 24);
+    }
+    if ((rng_.next() & 3u) == 0) {
+        midFloor_ = 72;
+        midCeil_ = 72;
+    } else if ((rng_.next() & 3u) == 0) {
+        eastFloor_ = 80;
+        eastCeil_ = 80;
+    }
+    return withGraphics(clockwiseThreeRoomMap(westFloor_, westCeil_, midFloor_, midCeil_, eastFloor_,
+                                              eastCeil_));
+}
+
 } // namespace RenderFixture

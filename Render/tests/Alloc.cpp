@@ -17,6 +17,9 @@
 
 #if defined(OBSIDIAN_TSAN_ALLOC)
 #include <malloc.h>
+// ThreadSanitizer already defines operator new, so this build cannot count
+// allocations that are freed again. mallinfo2 reports only net heap growth.
+// Non-TSan jobs still replace operator new and count every allocation.
 #endif
 
 namespace {

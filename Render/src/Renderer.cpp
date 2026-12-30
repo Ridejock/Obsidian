@@ -116,9 +116,16 @@ struct WallEnds {
     double uB = 0.0;
 };
 
+// Coverage uses a tiny near distance so columns whose rays hit the line
+// closer than the camera near plane are still processed. The reference
+// walker has no near plane; both agree that a front-facing hit with
+// positive depth owns the column.
+inline constexpr double kCoverageNear = 1.0e-4;
+
 [[nodiscard]] bool clipWall(WallEnds& wall, double nearPlane)
 {
-    const View::ClippedSegment clipped_ = View::clipToNearPlane(wall.a, wall.b, nearPlane);
+    const double coverageNear_ = std::min(nearPlane, kCoverageNear);
+    const View::ClippedSegment clipped_ = View::clipToNearPlane(wall.a, wall.b, coverageNear_);
     if (!clipped_.visible) {
         return false;
     }
@@ -127,7 +134,7 @@ struct WallEnds {
         if (denom_ == 0.0) {
             return false;
         }
-        const double t_ = (nearPlane - wall.a.depth) / denom_;
+        const double t_ = (coverageNear_ - wall.a.depth) / denom_;
         const double uHit_ = wall.uA + (wall.uB - wall.uA) * t_;
         if (clipped_.clippedA) {
             wall.uA = uHit_;
@@ -138,7 +145,7 @@ struct WallEnds {
     }
     wall.a = clipped_.a;
     wall.b = clipped_.b;
-    return wall.a.depth >= nearPlane && wall.b.depth >= nearPlane;
+    return wall.a.depth > 0.0 && wall.b.depth > 0.0;
 }
 
 [[nodiscard]] double textureV(double worldZ, double pegZ, double yOffset, bool fromBottom,
@@ -477,6 +484,8 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                     }
                     clip_.top = std::max(clip_.top, upperBot_);
                 } else {
+                    // A higher back ceiling still cannot open the column above
+                    // the nearer front ceiling.
                     clip_.top = std::max(clip_.top, ceilPix_);
                 }
 
@@ -492,7 +501,6 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                     clip_.bottom = std::min(clip_.bottom, floorPix_);
                 }
 
-                clip_.top = std::max(clip_.top, ceilPix_);
                 clip_.bottom = std::min(clip_.bottom, floorPix_);
                 if (clip_.top >= clip_.bottom) {
                     ++closed_;

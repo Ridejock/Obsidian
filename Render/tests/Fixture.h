@@ -242,6 +242,164 @@ inline std::vector<WadBytes::LumpSpec> clockwiseSplitMap()
     };
 }
 
+// Three rooms in a row. Partitions at x=42 and x=84. Heights can step so
+// each portal shows an upper and a lower wall.
+inline std::vector<WadBytes::LumpSpec> clockwiseThreeRoomMap(std::int16_t westFloor,
+                                                            std::int16_t westCeil,
+                                                            std::int16_t midFloor,
+                                                            std::int16_t midCeil,
+                                                            std::int16_t eastFloor,
+                                                            std::int16_t eastCeil)
+{
+    auto line_ = [](std::uint16_t start, std::uint16_t end, std::uint16_t front,
+                    std::uint16_t back = 0xffffu, std::uint16_t flags = 0) {
+        MapBytes::LinedefSpec spec_;
+        spec_.start = start;
+        spec_.end = end;
+        spec_.front = front;
+        spec_.back = back;
+        spec_.flags = flags;
+        return spec_;
+    };
+    MapBytes::SidedefSpec wall_;
+    wall_.middle = "WALLA";
+    wall_.upper = "-";
+    wall_.lower = "-";
+    MapBytes::SidedefSpec midWall_ = wall_;
+    midWall_.sector = 1;
+    MapBytes::SidedefSpec eastWall_ = wall_;
+    eastWall_.sector = 2;
+    MapBytes::SidedefSpec portal_;
+    portal_.middle = "-";
+    portal_.upper = "UPPER1";
+    portal_.lower = "LOWER1";
+    MapBytes::SidedefSpec portalMidFront_ = portal_;
+    portalMidFront_.sector = 1;
+    MapBytes::SidedefSpec portalMidBack_ = portal_;
+    portalMidBack_.sector = 1;
+    MapBytes::SidedefSpec portalEast_ = portal_;
+    portalEast_.sector = 2;
+    MapBytes::SectorSpec west_;
+    west_.floor = westFloor;
+    west_.ceiling = westCeil;
+    west_.light = 176;
+    MapBytes::SectorSpec mid_ = west_;
+    mid_.floor = midFloor;
+    mid_.ceiling = midCeil;
+    mid_.light = 144;
+    MapBytes::SectorSpec east_ = west_;
+    east_.floor = eastFloor;
+    east_.ceiling = eastCeil;
+    east_.light = 112;
+    MapBytes::NodeSpec root_;
+    root_.x = 84;
+    root_.y = 0;
+    root_.dx = 0;
+    root_.dy = 128;
+    root_.rightTop = 128;
+    root_.rightBottom = 0;
+    root_.rightLeft = 84;
+    root_.rightRight = 128;
+    root_.leftTop = 128;
+    root_.leftBottom = 0;
+    root_.leftLeft = 0;
+    root_.leftRight = 84;
+    root_.rightChild = static_cast<std::uint16_t>(MapBytes::kLeaf | 2);
+    root_.leftChild = 0;
+    MapBytes::NodeSpec inner_;
+    inner_.x = 42;
+    inner_.y = 0;
+    inner_.dx = 0;
+    inner_.dy = 128;
+    inner_.rightTop = 128;
+    inner_.rightBottom = 0;
+    inner_.rightLeft = 42;
+    inner_.rightRight = 84;
+    inner_.leftTop = 128;
+    inner_.leftBottom = 0;
+    inner_.leftLeft = 0;
+    inner_.leftRight = 42;
+    inner_.rightChild = static_cast<std::uint16_t>(MapBytes::kLeaf | 1);
+    inner_.leftChild = static_cast<std::uint16_t>(MapBytes::kLeaf | 0);
+    const auto v_ = [](int x, int y) {
+        return std::pair<std::int16_t, std::int16_t>{static_cast<std::int16_t>(x),
+                                                     static_cast<std::int16_t>(y)};
+    };
+    return {
+        MapBytes::marker("MAP01"),
+        MapBytes::lump("THINGS", MapBytes::things({MapBytes::ThingSpec{
+                                     static_cast<std::int16_t>(20), static_cast<std::int16_t>(64),
+                                     static_cast<std::int16_t>(0), static_cast<std::int16_t>(1),
+                                     static_cast<std::int16_t>(7)}})),
+        MapBytes::lump("LINEDEFS",
+                       MapBytes::linedefs({line_(0, 1, 0), line_(1, 2, 1), line_(2, 3, 2, 4, 4),
+                                           line_(3, 0, 3), line_(2, 4, 5), line_(4, 5, 6, 8, 4),
+                                           line_(5, 3, 7), line_(4, 6, 9), line_(6, 7, 10),
+                                           line_(7, 5, 11)})),
+        MapBytes::lump("SIDEDEFS",
+                       MapBytes::sidedefs({wall_, wall_, portal_, wall_, portalMidBack_, midWall_,
+                                           portalMidFront_, midWall_, portalEast_, eastWall_,
+                                           eastWall_, eastWall_})),
+        MapBytes::lump("VERTEXES",
+                       MapBytes::vertices({v_(0, 0), v_(0, 128), v_(42, 128), v_(42, 0), v_(84, 128),
+                                           v_(84, 0), v_(128, 128), v_(128, 0)})),
+        MapBytes::lump("SEGS", MapBytes::segs({
+                                   MapBytes::SegSpec{0, 1, static_cast<std::int16_t>(16384), 0, 0, 0},
+                                   MapBytes::SegSpec{1, 2, 0, 1, 0, 0},
+                                   MapBytes::SegSpec{2, 3, static_cast<std::int16_t>(-16384), 2, 0, 0},
+                                   MapBytes::SegSpec{3, 0, static_cast<std::int16_t>(-32768), 3, 0, 0},
+                                   MapBytes::SegSpec{3, 2, static_cast<std::int16_t>(16384), 2, 1, 0},
+                                   MapBytes::SegSpec{2, 4, 0, 4, 0, 0},
+                                   MapBytes::SegSpec{4, 5, static_cast<std::int16_t>(-16384), 5, 0, 0},
+                                   MapBytes::SegSpec{5, 3, static_cast<std::int16_t>(-32768), 6, 0, 0},
+                                   MapBytes::SegSpec{5, 4, static_cast<std::int16_t>(16384), 5, 1, 0},
+                                   MapBytes::SegSpec{4, 6, 0, 7, 0, 0},
+                                   MapBytes::SegSpec{6, 7, static_cast<std::int16_t>(-16384), 8, 0, 0},
+                                   MapBytes::SegSpec{7, 5, static_cast<std::int16_t>(-32768), 9, 0, 0},
+                               })),
+        MapBytes::lump("SSECTORS", MapBytes::subsectors({MapBytes::SubsectorSpec{4, 0},
+                                                        MapBytes::SubsectorSpec{4, 4},
+                                                        MapBytes::SubsectorSpec{4, 8}})),
+        MapBytes::lump("NODES", MapBytes::nodes({inner_, root_})),
+        MapBytes::lump("SECTORS", MapBytes::sectors({west_, mid_, east_})),
+        MapBytes::lump("REJECT", {}),
+        MapBytes::lump("BLOCKMAP", {}),
+    };
+}
+
+inline std::vector<WadBytes::LumpSpec> nestedOpeningMap()
+{
+    return clockwiseThreeRoomMap(40, 80, 48, 72, 56, 64);
+}
+
+inline std::vector<WadBytes::LumpSpec> nearerCeilingMap()
+{
+    auto lumps_ = clockwiseSplitMap();
+    MapBytes::SectorSpec west_;
+    west_.floor = 0;
+    west_.ceiling = 64;
+    west_.light = 160;
+    MapBytes::SectorSpec east_ = west_;
+    east_.ceiling = 128;
+    east_.light = 128;
+    lumps_[8] = MapBytes::lump("SECTORS", MapBytes::sectors({west_, east_}));
+    return lumps_;
+}
+
+inline std::vector<WadBytes::LumpSpec> nearerFloorMap()
+{
+    auto lumps_ = clockwiseSplitMap();
+    MapBytes::SectorSpec west_;
+    west_.floor = 32;
+    west_.ceiling = 128;
+    west_.light = 160;
+    MapBytes::SectorSpec east_ = west_;
+    east_.floor = 0;
+    east_.light = 128;
+    lumps_[8] = MapBytes::lump("SECTORS", MapBytes::sectors({west_, east_}));
+    return lumps_;
+}
+
 inline std::vector<WadBytes::LumpSpec> invertedSquareMap()
 {
     auto lumps_ = clockwiseSquareMap("MAP01", 128);
