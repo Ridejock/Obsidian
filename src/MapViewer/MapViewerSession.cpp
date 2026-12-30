@@ -698,6 +698,16 @@ void MapViewerSession::setPlayerMode(bool enabled)
         m_playerModeNote = "player mode unavailable";
         return;
     }
+    if (m_simulator.registry().alive(m_simulator.playerId())) {
+        m_playerMode = true;
+        if (!Simulation::pointInsideWorld(m_collisionWorld, m_camera.x, m_camera.y)) {
+            m_playerModeNote = "player spawned at map start";
+        }
+        spawnWorldEntities();
+        syncCameraFromPlayer(1.0);
+        refreshWalk();
+        return;
+    }
     if (m_simulator.spawn(m_camera.x, m_camera.y, m_camera.yaw)) {
         m_playerMode = true;
         spawnWorldEntities();
@@ -1231,6 +1241,9 @@ void MapViewerSession::drawTextured(RasterForge::Framebuffer& framebuffer)
     // Spectator sees the current simulated heights. Headless spectator never
     // ticks the world, so the snapshot stays at the original map heights.
     applyDynamicHeights();
+    if (m_entityWorld) {
+        applyEntitySprites();
+    }
     m_renderer.render(framebuffer, m_scene, m_camera, &m_stats);
     const auto end_ = std::chrono::steady_clock::now();
     m_lastRenderMs = std::chrono::duration<double, std::milli>(end_ - start_).count();
@@ -1312,6 +1325,16 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
                              m_overlapExits),
                  kText);
     }
+}
+
+std::vector<Simulation::EntityId> MapViewerSession::liveEntityIds() const
+{
+    std::vector<Simulation::EntityId> ids_;
+    ids_.reserve(m_simulator.registry().liveCount());
+    for (std::uint32_t index_ : m_simulator.registry().liveIndices()) {
+        ids_.push_back(m_simulator.registry().idAt(index_));
+    }
+    return ids_;
 }
 
 std::string MapViewerSession::statusLine() const

@@ -14,11 +14,17 @@ namespace {
 
 class Parser {
 public:
-    explicit Parser(std::string_view text) : m_text(text) {}
+    Parser(std::string_view text, JsonLimits limits) : m_text(text), m_limits(limits) {}
 
     JsonParse parse()
     {
         JsonParse result_;
+        if (m_text.size() > m_limits.maxBytes) {
+            result_.ok = false;
+            result_.path = "$";
+            result_.reason = "document exceeds maximum size";
+            return result_;
+        }
         skip();
         if (!parseValue(result_.value, "$")) {
             result_.ok = false;
@@ -38,7 +44,6 @@ public:
     }
 
 private:
-    static constexpr int kMaxDepth = 64;
 
     [[nodiscard]] static bool jsonSpace(char ch)
     {
@@ -54,7 +59,7 @@ private:
 
     bool enterDepth(const std::string& path)
     {
-        if (m_depth >= kMaxDepth) {
+        if (m_depth >= m_limits.maxDepth) {
             return fail(path, "maximum nesting depth exceeded");
         }
         ++m_depth;
@@ -135,6 +140,9 @@ private:
             if (!parseValue(value_, child_)) {
                 return false;
             }
+            if (object_.size() >= m_limits.maxObject) {
+                return fail(path, "object exceeds maximum member count");
+            }
             if (!object_.emplace(key_, std::move(value_)).second) {
                 return fail(child_, "duplicate object key");
             }
@@ -176,6 +184,9 @@ private:
             const std::string child_ = path + "[" + std::to_string(index_) + "]";
             if (!parseValue(value_, child_)) {
                 return false;
+            }
+            if (array_.size() >= m_limits.maxArray) {
+                return fail(path, "array exceeds maximum length");
             }
             array_.push_back(std::move(value_));
             ++index_;
@@ -398,6 +409,7 @@ private:
     }
 
     std::string_view m_text;
+    JsonLimits m_limits;
     std::size_t m_pos = 0;
     int m_depth = 0;
     std::string m_path;
@@ -406,9 +418,9 @@ private:
 
 } // namespace
 
-JsonParse parseJson(std::string_view text)
+JsonParse parseJson(std::string_view text, JsonLimits limits)
 {
-    return Parser(text).parse();
+    return Parser(text, limits).parse();
 }
 
 } // namespace Content

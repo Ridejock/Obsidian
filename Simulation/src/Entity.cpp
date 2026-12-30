@@ -146,7 +146,9 @@ SpawnRequest spawnFromDefinition(const EntityDefinition& definition, DefinitionI
         collider_.solid = false;
         collider_.overlap = true;
         request_.collider = collider_;
-        request_.trigger = OverlapSensor{};
+        OverlapSensor sensor_;
+        sensor_.stayEvents = definition.trigger->stay;
+        request_.trigger = sensor_;
     }
     if (definition.motion) {
         Motion motion_;
@@ -174,6 +176,12 @@ SpawnRequest spawnFromDefinition(const EntityDefinition& definition, DefinitionI
         if (!request_.motion) {
             request_.motion = Motion{};
         }
+    }
+    if (definition.attach) {
+        request_.attach = Attach{definition.attach->floor};
+    } else if ((definition.motion && definition.motion->gravity) ||
+               (definition.visual && !definition.lifetime && !definition.trigger)) {
+        request_.attach = Attach{true};
     }
     return request_;
 }

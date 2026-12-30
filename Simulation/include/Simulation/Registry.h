@@ -45,6 +45,8 @@ public:
     [[nodiscard]] const Lifetime* lifetime(EntityId id) const;
     [[nodiscard]] OverlapSensor* trigger(EntityId id);
     [[nodiscard]] const OverlapSensor* trigger(EntityId id) const;
+    [[nodiscard]] Attach* attach(EntityId id);
+    [[nodiscard]] const Attach* attach(EntityId id) const;
     [[nodiscard]] Script* script(EntityId id);
     [[nodiscard]] const Script* script(EntityId id) const;
 
@@ -76,6 +78,7 @@ private:
         std::optional<Identity> identity;
         std::optional<Lifetime> lifetime;
         std::optional<OverlapSensor> trigger;
+        std::optional<Attach> attach;
         std::optional<Script> script;
         bool player = false;
     };

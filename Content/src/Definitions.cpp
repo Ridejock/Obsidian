@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <ios>
 #include <sstream>
 
 namespace Content {
@@ -179,7 +180,8 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
         addDiag(result, file, path + ".components", "components must be an object");
         return false;
     }
-    if (!rejectUnknown(*comps_, {"collider", "motion", "visual", "lifetime", "trigger", "script"},
+    if (!rejectUnknown(*comps_,
+                       {"collider", "motion", "visual", "lifetime", "trigger", "attach", "script"},
                        file, path + ".components", result)) {
         return false;
     }
@@ -270,7 +272,7 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
             addDiag(result, file, path + ".components.trigger", "trigger must be an object");
             return false;
         }
-        if (!rejectUnknown(*body_, {"radius", "height"}, file, path + ".components.trigger",
+        if (!rejectUnknown(*body_, {"radius", "height", "stay"}, file, path + ".components.trigger",
                            result)) {
             return false;
         }
@@ -278,10 +280,28 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
         if (!readNumber(*body_, "radius", true, def_.radius, file, path + ".components.trigger",
                         result) ||
             !readNumber(*body_, "height", true, def_.height, file, path + ".components.trigger",
-                        result)) {
+                        result) ||
+            !readBool(*body_, "stay", false, def_.stay, file, path + ".components.trigger",
+                      result)) {
             return false;
         }
         out.trigger = def_;
+    }
+    if (const auto attach_ = comps_->find("attach"); attach_ != comps_->end()) {
+        const JsonObject* body_ = asObject(attach_->second);
+        if (body_ == nullptr) {
+            addDiag(result, file, path + ".components.attach", "attach must be an object");
+            return false;
+        }
+        if (!rejectUnknown(*body_, {"floor"}, file, path + ".components.attach", result)) {
+            return false;
+        }
+        Simulation::AttachDef def_;
+        if (!readBool(*body_, "floor", false, def_.floor, file, path + ".components.attach",
+                      result)) {
+            return false;
+        }
+        out.attach = def_;
     }
     if (const auto script_ = comps_->find("script"); script_ != comps_->end()) {
         const JsonObject* body_ = asObject(script_->second);
@@ -392,43 +412,68 @@ bool ingestValue(const JsonValue& value, const std::string& file, LoadResult& re
 
 } // namespace
 
-LoadResult loadDefinitionsText(std::string_view text, std::string_view fileName)
+JsonLimits toJsonLimits(LoadLimits limits)
 {
-    LoadResult result_;
-    const JsonParse parsed_ = parseJson(text);
-    if (!parsed_.ok) {
-        addDiag(result_, std::string(fileName), parsed_.path, parsed_.reason);
-        return result_;
-    }
-    result_.ok = ingestValue(parsed_.value, std::string(fileName), result_);
-    if (!result_.ok && result_.diagnostics.empty()) {
-        addDiag(result_, std::string(fileName), "$", "definition load failed");
-    }
-    return result_;
+    JsonLimits out_;
+    out_.maxDepth = limits.maxDepth;
+    out_.maxBytes = limits.maxBytes;
+    out_.maxArray = limits.maxArray;
+    out_.maxObject = limits.maxObject;
+    return out_;
 }
 
-LoadResult loadDefinitionsFile(const std::filesystem::path& path)
+LoadResult loadDefinitionsText(std::string_view text, std::string_view fileName, LoadLimits limits)
 {
-    std::ifstream in_(path);
+    LoadResult staged_;
+    if (text.size() > limits.maxBytes) {
+        addDiag(staged_, std::string(fileName), "$", "document exceeds maximum size");
+        return staged_;
+    }
+    const JsonParse parsed_ = parseJson(text, toJsonLimits(limits));
+    if (!parsed_.ok) {
+        addDiag(staged_, std::string(fileName), parsed_.path, parsed_.reason);
+        return staged_;
+    }
+    staged_.ok = ingestValue(parsed_.value, std::string(fileName), staged_);
+    if (!staged_.ok) {
+        staged_.definitions.clear();
+        if (staged_.diagnostics.empty()) {
+            addDiag(staged_, std::string(fileName), "$", "definition load failed");
+        }
+    }
+    return staged_;
+}
+
+LoadResult loadDefinitionsFile(const std::filesystem::path& path, LoadLimits limits)
+{
+    std::ifstream in_(path, std::ios::binary);
     if (!in_) {
         LoadResult result_;
         addDiag(result_, path.string(), "$", "could not open file");
         return result_;
     }
+    in_.seekg(0, std::ios::end);
+    const std::streamoff size_ = in_.tellg();
+    if (size_ < 0 || static_cast<std::size_t>(size_) > limits.maxBytes) {
+        LoadResult result_;
+        addDiag(result_, path.string(), "$", "document exceeds maximum size");
+        return result_;
+    }
+    in_.seekg(0, std::ios::beg);
     std::ostringstream buffer_;
     buffer_ << in_.rdbuf();
-    return loadDefinitionsText(buffer_.str(), path.string());
+    return loadDefinitionsText(buffer_.str(), path.string(), limits);
 }
 
-LoadResult loadDefinitionsDirectory(const std::filesystem::path& directory)
+LoadResult loadDefinitionsDirectory(const std::filesystem::path& directory, LoadLimits limits)
 {
-    LoadResult result_;
-    result_.ok = true;
+    LoadResult staged_;
+    staged_.ok = true;
     std::error_code error_;
     if (!std::filesystem::exists(directory, error_)) {
-        addDiag(result_, directory.string(), "$", "directory does not exist");
-        result_.ok = false;
-        return result_;
+        addDiag(staged_, directory.string(), "$", "directory does not exist");
+        staged_.ok = false;
+        return staged_;
     }
     std::vector<std::filesystem::path> files_;
     for (const auto& entry_ : std::filesystem::directory_iterator(directory, error_)) {
@@ -438,22 +483,25 @@ LoadResult loadDefinitionsDirectory(const std::filesystem::path& directory)
     }
     std::sort(files_.begin(), files_.end());
     for (const auto& file_ : files_) {
-        LoadResult one_ = loadDefinitionsFile(file_);
+        LoadResult one_ = loadDefinitionsFile(file_, limits);
         if (!one_.ok) {
-            result_.ok = false;
-            result_.diagnostics.insert(result_.diagnostics.end(), one_.diagnostics.begin(),
+            staged_.ok = false;
+            staged_.diagnostics.insert(staged_.diagnostics.end(), one_.diagnostics.begin(),
                                        one_.diagnostics.end());
             continue;
         }
         for (const Simulation::EntityDefinition& definition_ : one_.definitions.definitions()) {
             std::string addError_;
-            if (!result_.definitions.add(definition_, addError_)) {
-                addDiag(result_, file_.string(), "$.id", addError_);
-                result_.ok = false;
+            if (!staged_.definitions.add(definition_, addError_)) {
+                addDiag(staged_, file_.string(), "$.id", addError_);
+                staged_.ok = false;
             }
         }
     }
-    return result_;
+    if (!staged_.ok) {
+        staged_.definitions.clear();
+    }
+    return staged_;
 }
 
 } // namespace Content

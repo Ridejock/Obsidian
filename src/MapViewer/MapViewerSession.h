@@ -119,6 +119,8 @@ public:
     [[nodiscard]] const std::string& playerModeNote() const { return m_playerModeNote; }
     [[nodiscard]] const Render::FrameStats& stats() const { return m_stats; }
     [[nodiscard]] std::size_t liveEntityCount() const { return m_simulator.registry().liveCount(); }
+    [[nodiscard]] Simulation::EntityId playerId() const { return m_simulator.playerId(); }
+    [[nodiscard]] std::vector<Simulation::EntityId> liveEntityIds() const;
     [[nodiscard]] std::size_t spriteInstanceCount() const { return m_sprites.size(); }
     [[nodiscard]] int overlapEnterCount() const { return m_overlapEnters; }
     [[nodiscard]] int overlapExitCount() const { return m_overlapExits; }

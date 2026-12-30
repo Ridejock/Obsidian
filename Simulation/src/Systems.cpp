@@ -188,8 +188,11 @@ void detectOverlapEvents(EntityRegistry& registry)
                 OverlapEvent{current_[j_].first, current_[j_].second, OverlapKind::Enter});
             ++j_;
         } else {
-            registry.recordOverlap(
-                OverlapEvent{current_[j_].first, current_[j_].second, OverlapKind::Stay});
+            const OverlapSensor* sensor_ = registry.trigger(current_[j_].first);
+            if (sensor_ != nullptr && sensor_->stayEvents) {
+                registry.recordOverlap(
+                    OverlapEvent{current_[j_].first, current_[j_].second, OverlapKind::Stay});
+            }
             ++i_;
             ++j_;
         }

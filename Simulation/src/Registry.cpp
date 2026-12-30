@@ -27,6 +27,7 @@ void EntityRegistry::reset()
         slot_.identity.reset();
         slot_.lifetime.reset();
         slot_.trigger.reset();
+        slot_.attach.reset();
         slot_.script.reset();
         slot_.player = false;
     }
@@ -67,6 +68,7 @@ EntityId EntityRegistry::create(const SpawnRequest& request)
     slot_.identity = request.identity;
     slot_.lifetime = request.lifetime;
     slot_.trigger = request.trigger;
+    slot_.attach = request.attach;
     slot_.script = request.script;
     slot_.player = request.player;
     EntityId id_{index_, slot_.generation};
@@ -204,6 +206,18 @@ const OverlapSensor* EntityRegistry::trigger(EntityId id) const
     return slot_ && slot_->trigger ? &*slot_->trigger : nullptr;
 }
 
+Attach* EntityRegistry::attach(EntityId id)
+{
+    Slot* slot_ = slot(id);
+    return slot_ && slot_->attach ? &*slot_->attach : nullptr;
+}
+
+const Attach* EntityRegistry::attach(EntityId id) const
+{
+    const Slot* slot_ = slot(id);
+    return slot_ && slot_->attach ? &*slot_->attach : nullptr;
+}
+
 Script* EntityRegistry::script(EntityId id)
 {
     Slot* slot_ = slot(id);
@@ -318,6 +332,7 @@ void EntityRegistry::destroyImmediate(EntityId id)
     slot_->identity.reset();
     slot_->lifetime.reset();
     slot_->trigger.reset();
+    slot_->attach.reset();
     slot_->script.reset();
     slot_->player = false;
     if (slot_->generation == std::numeric_limits<std::uint32_t>::max()) {

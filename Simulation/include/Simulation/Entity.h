@@ -71,6 +71,12 @@ struct Lifetime {
 
 struct OverlapSensor {
     bool armed = true;
+    // Stay events are off by default. Future mechanics can opt in.
+    bool stayEvents = false;
+};
+
+struct Attach {
+    bool floor = true;
 };
 
 enum class ScriptKind {
@@ -111,6 +117,11 @@ struct LifetimeDef {
 struct TriggerDef {
     double radius = 16.0;
     double height = 56.0;
+    bool stay = false;
+};
+
+struct AttachDef {
+    bool floor = true;
 };
 
 struct ScriptDef {
@@ -129,6 +140,7 @@ struct EntityDefinition {
     std::optional<VisualDef> visual;
     std::optional<LifetimeDef> lifetime;
     std::optional<TriggerDef> trigger;
+    std::optional<AttachDef> attach;
     std::optional<ScriptDef> script;
 };
 
@@ -140,6 +152,7 @@ struct SpawnRequest {
     std::optional<Identity> identity;
     std::optional<Lifetime> lifetime;
     std::optional<OverlapSensor> trigger;
+    std::optional<Attach> attach;
     std::optional<Script> script;
     bool player = false;
 };

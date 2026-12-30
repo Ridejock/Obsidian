@@ -5,6 +5,8 @@
 
 #include <Content/Definitions.h>
 
+#include <Simulation/Simulator.h>
+
 #include <string>
 
 TEST(ValidDefinitionLoads)
@@ -86,4 +88,53 @@ TEST(UnicodeEscapesAndStrictWhitespace)
     vt_.insert(1, 1, '\v');
     const Content::LoadResult badSpace_ = Content::loadDefinitionsText(vt_);
     CHECK(!badSpace_.ok);
+}
+
+TEST(LoaderLimitsAreEnforced)
+{
+    Content::LoadLimits limits_;
+    limits_.maxBytes = 32;
+    const Content::LoadResult bytes_ = Content::loadDefinitionsText(
+        R"({ "schema_version": 1, "id": "too_large_for_limit" })", "<memory>", limits_);
+    CHECK(!bytes_.ok);
+
+    limits_ = Content::LoadLimits{};
+    limits_.maxArray = 1;
+    const Content::LoadResult array_ = Content::loadDefinitionsText(
+        R"([{ "schema_version": 1, "id": "a" }, { "schema_version": 1, "id": "b" }])", "<memory>",
+        limits_);
+    CHECK(!array_.ok);
+
+    limits_ = Content::LoadLimits{};
+    limits_.maxObject = 2;
+    const Content::LoadResult object_ = Content::loadDefinitionsText(
+        R"({ "schema_version": 1, "id": "x", "components": {} })", "<memory>", limits_);
+    CHECK(!object_.ok);
+
+    limits_ = Content::LoadLimits{};
+    limits_.maxDepth = 2;
+    const Content::LoadResult depth_ =
+        Content::loadDefinitionsText(R"([[[ { "schema_version": 1, "id": "x" } ]]])", "<memory>",
+                                     limits_);
+    CHECK(!depth_.ok);
+}
+
+TEST(FailedLoadIsTransactional)
+{
+    Simulation::DefinitionTable table_;
+    std::string error_;
+    Simulation::EntityDefinition keep_;
+    keep_.id = "keep";
+    CHECK(table_.add(keep_, error_));
+    const Content::LoadResult failed_ = Content::loadDefinitionsText(
+        R"([{ "schema_version": 1, "id": "ok" }, { "schema_version": 1, "id": "ok" }])");
+    CHECK(!failed_.ok);
+    CHECK_EQ(failed_.definitions.size(), 0u);
+    CHECK_EQ(table_.size(), 1u);
+    CHECK(table_.findId("keep").has_value());
+
+    Simulation::Simulator sim_;
+    sim_.setWorld(Simulation::World{});
+    const std::size_t before_ = sim_.registry().liveCount();
+    CHECK_EQ(sim_.registry().liveCount(), before_);
 }

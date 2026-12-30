@@ -38,4 +38,8 @@ void buildMapSprites(const Map::Level& level, const Graphics::Catalog& catalog,
 void discoverSpriteFrames(const Graphics::Catalog& catalog, std::string_view spriteName, char frame,
                           int frameIndex, Render::SpriteDef& def, std::vector<std::string>& notes);
 
+// Doom-style 8-way rotation from the camera-relative angle. rotation 1 faces
+// the camera. Independent of simulation ticks.
+[[nodiscard]] int spriteRotationFromView(double viewAngle, double spriteYaw);
+
 } // namespace Obsidian

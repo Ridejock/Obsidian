@@ -578,7 +578,8 @@ void carryEntities(World& world, EntityRegistry& entities, const SimulationConfi
         Transform* transform_ = entities.transform(id_);
         Collider* collider_ = entities.collider(id_);
         Motion* motion_ = entities.motion(id_);
-        if (transform_ == nullptr) {
+        const Attach* attach_ = entities.attach(id_);
+        if (transform_ == nullptr || attach_ == nullptr || !attach_->floor) {
             continue;
         }
         const double radius_ = collider_ != nullptr ? collider_->radius : 0.0;
@@ -598,13 +599,7 @@ void carryEntities(World& world, EntityRegistry& entities, const SimulationConfi
         if (std::abs(delta_) <= 1.0e-12) {
             continue;
         }
-        const bool onFloor_ = std::abs(transform_->z - previous_) <= 1.0e-6 ||
-                              (motion_ != nullptr && motion_->grounded &&
-                               std::abs(transform_->z - previous_) <= 1.0e-4);
-        if (!onFloor_ && !(motion_ != nullptr && motion_->grounded)) {
-            continue;
-        }
-        if (motion_ == nullptr && std::abs(transform_->z - previous_) > 1.0e-4) {
+        if (std::abs(transform_->z - previous_) > 1.0e-4) {
             continue;
         }
         transform_->z += delta_;

@@ -22,6 +22,7 @@ Simulation::SpawnRequest solidAt(double x, double y, double z, double radius, do
     request_.transform = {x, y, z, 0.0};
     request_.collider = Simulation::Collider{radius, height, true, false};
     request_.motion = Simulation::Motion{};
+    request_.attach = Simulation::Attach{true};
     return request_;
 }
 
@@ -265,7 +266,10 @@ TEST(TriggerEmitsOverlapEvents)
     CHECK(!sim_.entitySnapshot().overlaps.empty());
     CHECK(sim_.entitySnapshot().overlaps.front().kind == Simulation::OverlapKind::Enter);
     sim_.tick({});
-    CHECK(sim_.entitySnapshot().overlaps.front().kind == Simulation::OverlapKind::Stay);
+    for (const Simulation::OverlapEvent& event_ : sim_.entitySnapshot().overlaps) {
+        CHECK(event_.kind != Simulation::OverlapKind::Stay);
+        CHECK(event_.kind != Simulation::OverlapKind::Enter);
+    }
 }
 
 TEST(TriggerEnterExitAndDestroy)
@@ -297,6 +301,62 @@ TEST(TriggerEnterExitAndDestroy)
         }
     }
     CHECK(exited_);
+    CHECK(!sim_.registry().alive(id_));
+    for (const auto& pair_ : sim_.registry().activeOverlaps()) {
+        CHECK(sim_.registry().alive(pair_.first));
+        CHECK(sim_.registry().alive(pair_.second));
+    }
+}
+
+TEST(TriggerReentryAndStayFlag)
+{
+    Simulation::Simulator sim_;
+    sim_.setWorld(Geom::closedRoom());
+    CHECK(sim_.spawn(40.0, 128.0, 0.0));
+    Simulation::SpawnRequest trigger_;
+    trigger_.transform = {128.0, 128.0, 0.0, 0.0};
+    trigger_.collider = Simulation::Collider{16.0, 56.0, false, true};
+    trigger_.trigger = Simulation::OverlapSensor{true, true};
+    (void)sim_.spawnEntity(trigger_);
+    Simulation::MoveCommand forward_;
+    forward_.forward = 1.0;
+    bool entered_ = false;
+    bool stayed_ = false;
+    for (int i_ = 0; i_ < 80; ++i_) {
+        sim_.tick(forward_);
+        for (const Simulation::OverlapEvent& event_ : sim_.entitySnapshot().overlaps) {
+            if (event_.other == sim_.playerId() && event_.kind == Simulation::OverlapKind::Enter) {
+                entered_ = true;
+            }
+            if (event_.other == sim_.playerId() && event_.kind == Simulation::OverlapKind::Stay) {
+                stayed_ = true;
+            }
+        }
+    }
+    CHECK(entered_);
+    CHECK(stayed_);
+    Simulation::MoveCommand back_;
+    back_.forward = -1.0;
+    bool exited_ = false;
+    for (int i_ = 0; i_ < 80; ++i_) {
+        sim_.tick(back_);
+        for (const Simulation::OverlapEvent& event_ : sim_.entitySnapshot().overlaps) {
+            if (event_.other == sim_.playerId() && event_.kind == Simulation::OverlapKind::Exit) {
+                exited_ = true;
+            }
+        }
+    }
+    CHECK(exited_);
+    bool reentered_ = false;
+    for (int i_ = 0; i_ < 80; ++i_) {
+        sim_.tick(forward_);
+        for (const Simulation::OverlapEvent& event_ : sim_.entitySnapshot().overlaps) {
+            if (event_.other == sim_.playerId() && event_.kind == Simulation::OverlapKind::Enter) {
+                reentered_ = true;
+            }
+        }
+    }
+    CHECK(reentered_);
 }
 
 TEST(ElevatedNonGravityEntityStaysPut)
@@ -482,6 +542,7 @@ TEST(LiftCarriesNonColliderDecoration)
     Simulation::SpawnRequest fern_;
     fern_.transform = {176.0, 96.0, 64.0, 0.0};
     fern_.visual = Simulation::Visual{"fern", "idle", 0, 1, 1, 0, false};
+    fern_.attach = Simulation::Attach{true};
     const Simulation::EntityId id_ = sim_.spawnEntity(fern_);
     Simulation::MoveCommand walk_;
     walk_.forward = 1.0;

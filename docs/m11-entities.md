@@ -91,10 +91,13 @@ values.
 JSON is parsed by a small strict reader in `Content`. The project does not
 vendor a JSON library, and adding one for this schema would be larger than
 the reader. NaN, infinity, trailing garbage, wrong types, and duplicate
-ids are rejected. Nesting deeper than 64 levels is rejected. Whitespace is
-RFC 8259 only: space, tab, LF, and CR. `\uXXXX` escapes, including
-surrogate pairs, decode to UTF-8. Integer fields must be integral and in
-range; `1.5` and `1e30` are errors.
+ids are rejected. `LoadLimits` caps nesting depth, document bytes, array
+length, and object member count. A failed load is transactional: the
+returned definition table is empty. Whitespace is RFC 8259 only: space,
+tab, LF, and CR. `\uXXXX` escapes, including surrogate pairs, decode to
+UTF-8. Integer fields must be integral and in range; `1.5` and `1e30` are
+errors. Floor attachment is an explicit `attach.floor` flag, independent of
+having a collider.
 
 ## Tick order
 

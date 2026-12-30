@@ -6,6 +6,7 @@
 #include <Map/Bsp.h>
 
 #include <cctype>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 
@@ -185,6 +186,33 @@ void discoverSpriteFrames(const Graphics::Catalog& catalog, std::string_view spr
                           int frameIndex, Render::SpriteDef& def, std::vector<std::string>& notes)
 {
     discoverSpriteLetter(catalog, spriteName, frame, frameIndex, def, notes);
+}
+
+int spriteRotationFromView(double viewAngle, double spriteYaw)
+{
+    double relative_ = viewAngle - spriteYaw;
+    if (!std::isfinite(relative_)) {
+        relative_ = 0.0;
+    }
+    relative_ += 22.5;
+    relative_ = std::fmod(relative_, 360.0);
+    if (!std::isfinite(relative_)) {
+        relative_ = 0.0;
+    }
+    if (relative_ < 0.0) {
+        relative_ += 360.0;
+    }
+    if (relative_ >= 360.0) {
+        relative_ = 0.0;
+    }
+    int rotation_ = 1 + static_cast<int>(relative_ / 45.0);
+    if (rotation_ < 1) {
+        rotation_ = 1;
+    }
+    if (rotation_ > 8) {
+        rotation_ = 8;
+    }
+    return rotation_;
 }
 
 void buildMapSprites(const Map::Level& level, const Graphics::Catalog& catalog,

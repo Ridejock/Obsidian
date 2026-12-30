@@ -621,9 +621,12 @@ TEST(PlayerModeToggleKeepsEntityAndSpriteCounts)
     const std::size_t entities_ = session_.liveEntityCount();
     const std::size_t sprites_ = session_.spriteInstanceCount();
     const std::size_t pixels_ = session_.stats().spritePixels;
+    const Simulation::EntityId player_ = session_.playerId();
+    const std::vector<Simulation::EntityId> ids_ = session_.liveEntityIds();
     CHECK(entities_ > 1);
     CHECK(sprites_ > 0);
     CHECK(pixels_ > 0);
+    CHECK(player_.valid());
     for (int i_ = 0; i_ < 4; ++i_) {
         session_.setPlayerMode(false);
         session_.setPlayerMode(true);
@@ -631,7 +634,24 @@ TEST(PlayerModeToggleKeepsEntityAndSpriteCounts)
         CHECK_EQ(session_.liveEntityCount(), entities_);
         CHECK_EQ(session_.spriteInstanceCount(), sprites_);
         CHECK_EQ(session_.stats().spritePixels, pixels_);
+        CHECK(session_.playerId() == player_);
+        const std::vector<Simulation::EntityId> now_ = session_.liveEntityIds();
+        CHECK_EQ(now_.size(), ids_.size());
+        for (std::size_t j_ = 0; j_ < ids_.size() && j_ < now_.size(); ++j_) {
+            CHECK(now_[j_] == ids_[j_]);
+        }
     }
+}
+
+TEST(SpriteRotationFromViewMatchesDoomOctants)
+{
+    CHECK_EQ(Obsidian::spriteRotationFromView(0.0, 0.0), 1);
+    CHECK_EQ(Obsidian::spriteRotationFromView(45.0, 0.0), 2);
+    CHECK_EQ(Obsidian::spriteRotationFromView(90.0, 0.0), 3);
+    CHECK_EQ(Obsidian::spriteRotationFromView(180.0, 0.0), 5);
+    CHECK_EQ(Obsidian::spriteRotationFromView(0.0, 90.0), 7);
+    CHECK_EQ(Obsidian::spriteRotationFromView(22.4, 0.0), 1);
+    CHECK_EQ(Obsidian::spriteRotationFromView(22.6, 0.0), 2);
 }
 
 TEST(SpectatorKeepsSimulatedSectorHeights)

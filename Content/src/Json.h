@@ -28,6 +28,13 @@ struct JsonParse {
     std::string reason;
 };
 
-[[nodiscard]] JsonParse parseJson(std::string_view text);
+struct JsonLimits {
+    int maxDepth = 64;
+    std::size_t maxBytes = 1u << 20;
+    std::size_t maxArray = 4096;
+    std::size_t maxObject = 256;
+};
+
+[[nodiscard]] JsonParse parseJson(std::string_view text, JsonLimits limits = {});
 
 } // namespace Content

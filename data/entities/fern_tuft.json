@@ -6,6 +6,9 @@
             "sprite": "FERN",
             "animation": "idle",
             "full_bright": false
+        },
+        "attach": {
+            "floor": true
         }
     }
 }
