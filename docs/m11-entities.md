@@ -97,7 +97,9 @@ returned definition table is empty. Whitespace is RFC 8259 only: space,
 tab, LF, and CR. `\uXXXX` escapes, including surrogate pairs, decode to
 UTF-8. Integer fields must be integral and in range; `1.5` and `1e30` are
 errors. Floor attachment is an explicit `attach.floor` flag, independent of
-having a collider.
+having a collider. A definition with no `attach` flag attaches when it has
+gravity, or when it has a visual but no lifetime and no trigger. A raw
+`SpawnRequest` has no default attachment.
 
 ## Tick order
 
@@ -113,9 +115,10 @@ Every 120 Hz tick runs in this order:
 6. Process player movement and gravity, then other entity motion in
    ascending index order.
 7. Record M10 crossing-trigger events for the next tick.
-8. Detect overlap events from trigger volumes. Each pair emits Enter once,
-   Stay while overlapping, and Exit when the overlap ends or either entity
-   is destroyed. Events are ordered by trigger index, then other index.
+8. Detect overlap events from trigger volumes. Each pair emits Enter once
+   and Exit when the overlap ends or either entity is destroyed. Stay is
+   optional and is emitted only when the trigger sets `stay` / `stayEvents`.
+   Events are ordered by trigger index, then other index.
 9. Update animation and lifetime counters.
 10. Process destruction requests.
 11. Publish the height snapshot and the entity snapshot.
