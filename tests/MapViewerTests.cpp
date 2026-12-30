@@ -125,13 +125,13 @@ TEST(HeadlessSyntheticMapDrawsExactLinePixels)
     session_.draw(*framebuffer_);
 
     const Obsidian::ScreenPoint a_ = session_.view().worldToScreen(0.0, 0.0);
-    const Obsidian::ScreenPoint b_ = session_.view().worldToScreen(32.0, 0.0);
+    const Obsidian::ScreenPoint west_ = session_.view().worldToScreen(0.0, 16.0);
     const int x0_ = static_cast<int>(std::llround(a_.x));
     const int y0_ = static_cast<int>(std::llround(a_.y));
-    const int x1_ = static_cast<int>(std::llround(b_.x));
     CHECK(framebuffer_->pixel(x0_, y0_) == (RasterForge::Color{230, 230, 230, 255}));
-    CHECK(framebuffer_->pixel(x1_, y0_) == (RasterForge::Color{230, 230, 230, 255}));
-    CHECK(framebuffer_->pixel((x0_ + x1_) / 2, y0_) == (RasterForge::Color{230, 230, 230, 255}));
+    CHECK(framebuffer_->pixel(static_cast<int>(std::llround(west_.x)),
+                              static_cast<int>(std::llround(west_.y))) ==
+          (RasterForge::Color{230, 230, 230, 255}));
     CHECK(session_.statusLine().find("MAP01") != std::string::npos);
 }
 
@@ -308,6 +308,101 @@ TEST(PerspectiveWireframeIsDeterministicAndHonoursPitch)
         }
     }
     CHECK(drew_);
+}
+
+bool nearColor(const RasterForge::Framebuffer& framebuffer, int x, int y, RasterForge::Color color)
+{
+    for (int dy_ = -1; dy_ <= 1; ++dy_) {
+        for (int dx_ = -1; dx_ <= 1; ++dx_) {
+            const int px_ = x + dx_;
+            const int py_ = y + dy_;
+            if (px_ < 0 || py_ < 0 || px_ >= framebuffer.width() || py_ >= framebuffer.height()) {
+                continue;
+            }
+            if (framebuffer.pixel(px_, py_) == color) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+TEST(CameraMarkerStaysReadableAtLowAndHighZoom)
+{
+    auto wad_ = WadBytes::build("PWAD", MapBytes::bspSquareMap("MAP01", 0, 0, 256));
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-mapview-marker"));
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
+
+    const double yaws_[] = {0.0, 90.0, 180.0};
+    for (double yaw_ : yaws_) {
+        Obsidian::MapViewerConfig config_;
+        config_.wadPath = wadFile_.path;
+        config_.framebufferWidth = 160;
+        config_.framebufferHeight = 120;
+        config_.overrideCamera = true;
+        config_.cameraX = 128.0;
+        config_.cameraY = 128.0;
+        config_.cameraZ = 41.0;
+        config_.overrideYaw = true;
+        config_.yaw = yaw_;
+        Obsidian::MapViewerSession session_;
+        std::string error_;
+        CHECK(session_.load(config_, error_));
+
+        auto framebuffer_ = RasterForge::Framebuffer::tryCreate(160, 120);
+        CHECK(framebuffer_.has_value());
+        session_.fitCurrent();
+        session_.draw(*framebuffer_);
+
+        const Obsidian::ScreenPoint origin_ =
+            session_.view().worldToScreen(session_.camera().x, session_.camera().y);
+        const double yawRad_ = yaw_ * 0.017453292519943295;
+        const int headingX_ =
+            static_cast<int>(std::llround(origin_.x + std::cos(yawRad_) * 16.0));
+        const int headingY_ =
+            static_cast<int>(std::llround(origin_.y - std::sin(yawRad_) * 16.0));
+        const int backX_ =
+            static_cast<int>(std::llround(origin_.x - std::cos(yawRad_) * 16.0));
+        const int backY_ =
+            static_cast<int>(std::llround(origin_.y + std::sin(yawRad_) * 16.0));
+        CHECK(nearColor(*framebuffer_, static_cast<int>(std::llround(origin_.x)),
+                        static_cast<int>(std::llround(origin_.y)),
+                        RasterForge::Color{240, 200, 70, 255}));
+        CHECK(nearColor(*framebuffer_, headingX_, headingY_, RasterForge::Color{240, 200, 70, 255}));
+        CHECK(!nearColor(*framebuffer_, backX_, backY_, RasterForge::Color{240, 200, 70, 255}));
+
+        const int fovX_ = static_cast<int>(
+            std::llround(origin_.x + std::cos(yawRad_ + 0.7853981633974483) * 36.0));
+        const int fovY_ = static_cast<int>(
+            std::llround(origin_.y - std::sin(yawRad_ + 0.7853981633974483) * 36.0));
+        CHECK(nearColor(*framebuffer_, fovX_, fovY_, RasterForge::Color{180, 140, 50, 255}));
+
+        session_.zoomAt(origin_.x, origin_.y, 4.0);
+        session_.draw(*framebuffer_);
+        const Obsidian::ScreenPoint zoomed_ =
+            session_.view().worldToScreen(session_.camera().x, session_.camera().y);
+        const int zoomHeadingX_ =
+            static_cast<int>(std::llround(zoomed_.x + std::cos(yawRad_) * 16.0));
+        const int zoomHeadingY_ =
+            static_cast<int>(std::llround(zoomed_.y - std::sin(yawRad_) * 16.0));
+        CHECK(nearColor(*framebuffer_, zoomHeadingX_, zoomHeadingY_,
+                        RasterForge::Color{240, 200, 70, 255}));
+    }
+}
+
+TEST(OverrideYawIsNormalized)
+{
+    auto wad_ = WadBytes::build("PWAD", MapBytes::bspSquareMap("MAP01", 0, 0, 32));
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-mapview-yaw"));
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
+    Obsidian::MapViewerConfig config_;
+    config_.wadPath = wadFile_.path;
+    config_.overrideYaw = true;
+    config_.yaw = 450.0;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    CHECK(std::abs(session_.camera().yaw - 90.0) < 1e-9);
 }
 
 TEST(MapViewerCliRequiresWad)

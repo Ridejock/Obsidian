@@ -173,14 +173,15 @@ struct Window::Impl {
             default:
                 break;
             }
-            if (mapped_ != Key::Unknown) {
+            if (mapped_ != Key::Unknown &&
+                !(event.type == SDL_EVENT_KEY_DOWN && event.key.repeat)) {
+                // Keyboard repeat is neither a new press nor a release. Dropping
+                // it keeps a held movement key down until the matching key-up,
+                // and stops a toggle from firing again while the key is held.
                 KeyEvent keyEvent_;
                 keyEvent_.key = mapped_;
-                keyEvent_.pressed = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat;
+                keyEvent_.pressed = event.type == SDL_EVENT_KEY_DOWN;
                 keyEvent_.shift = (event.key.mod & SDL_KMOD_SHIFT) != 0;
-                if (event.type == SDL_EVENT_KEY_UP) {
-                    keyEvent_.pressed = false;
-                }
                 keyEvents.push_back(keyEvent_);
             }
         }

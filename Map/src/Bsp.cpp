@@ -94,7 +94,9 @@ bool partitionIsDegenerate(const Node& node)
 int pointOnSide(double x, double y, const Node& node)
 {
     if (partitionIsDegenerate(node)) {
-        return 1;
+        // Classic R_PointOnSide: dx == 0 is tested first, then x <= node.x
+        // returns dy > 0. With both deltas zero that result is child 0.
+        return 0;
     }
 
     const double side_ = static_cast<double>(node.dx) * (y - static_cast<double>(node.y)) -
@@ -461,6 +463,10 @@ SpawnPose selectSpawn(const Level& level, double eyeHeight)
         pose_.x = static_cast<double>(thing_.x);
         pose_.y = static_cast<double>(thing_.y);
         pose_.yaw = static_cast<double>(thing_.angle);
+        pose_.yaw = std::fmod(pose_.yaw, 360.0);
+        if (pose_.yaw < 0.0) {
+            pose_.yaw += 360.0;
+        }
         pose_.fromPlayerStart = true;
         const auto sector_ = findSector(level, pose_.x, pose_.y);
         if (sector_ && *sector_ < level.sectors().size()) {

@@ -25,8 +25,9 @@ class Level;
 // - horizontal partition (dy == 0): child 1 if dx < 0, otherwise child 0
 // - any other partition: child 1
 //
-// A zero-length partition (dx == 0 and dy == 0) is not evaluated; this
-// function returns 1 and callers that care should test the node first.
+// A zero-length partition (dx == 0 and dy == 0) is not evaluated as a line.
+// The classic engine returns child 0 for that case, and this function does
+// the same. Validation still reports the degenerate partition.
 [[nodiscard]] int pointOnSide(double x, double y, const Node& node);
 
 [[nodiscard]] bool partitionIsDegenerate(const Node& node);

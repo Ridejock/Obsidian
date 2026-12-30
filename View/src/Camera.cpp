@@ -16,17 +16,22 @@ namespace {
 
 void wrapYaw(Camera& camera)
 {
-    if (!std::isfinite(camera.yaw)) {
-        camera.yaw = 0.0;
-        return;
-    }
-    camera.yaw = std::fmod(camera.yaw, 360.0);
-    if (camera.yaw < 0.0) {
-        camera.yaw += 360.0;
-    }
+    camera.yaw = normalizeYaw(camera.yaw);
 }
 
 } // namespace
+
+double normalizeYaw(double yaw)
+{
+    if (!std::isfinite(yaw)) {
+        return 0.0;
+    }
+    yaw = std::fmod(yaw, 360.0);
+    if (yaw < 0.0) {
+        yaw += 360.0;
+    }
+    return yaw;
+}
 
 bool cameraParamsValid(const Camera& camera)
 {

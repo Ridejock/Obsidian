@@ -257,13 +257,14 @@ Map Y points up. One-sided lines are drawn light grey; two-sided lines are drawn
 - RasterForge unit tests: invalid and overflowing dimensions, 1×1, odd sizes, pitch wider than width, fixed framebuffer hashes, PPM output, Framebuffer move construction and assignment, indexed blit, transparency, clipping, colormap remap, column-major sampling, and line octants, endpoints, clipping, pitch, and the 16.16 / 32.32 threshold
 - Resources unit tests: BinaryReader endianness, signs, seeking, and failed reads; WAD validation rows; resource-manager precedence, ownership, and lifetimes; inspector output and diagnostics; truncation and a seeded malformed-archive pass
 - Graphics unit tests: palettes, colormaps, flats, patches, texture composition, duplicate-texture lookup, marker ranges, archive overrides, malformed inputs, a valid texture after a bad definition, and an aggregate composed-texture budget
-- Map unit tests: exact decoded records, discovery across maps and archives, whole-group overrides, mixed-group prevention, Hexen and UDMF rejection, validation errors and warnings, truncation, limits, BSP records, tree validation, point-on-side ties, front-to-back order, and spawn selection
+- Map unit tests: exact decoded records, discovery across maps and archives, whole-group overrides, mixed-group prevention, Hexen and UDMF rejection, validation errors and warnings, truncation, limits, BSP records, tree validation, point-on-side ties, zero-length partitions, front-to-back order against an independent side test, and spawn selection
 - View unit tests: camera translation, rotation, reset, field of view, near plane, known projections, perspective scaling, near-plane clipping, and extreme coordinates
 - Viewer tests: headless drawing, selection, palette and lighting cycling, palette Left/Right matching the drawn swatches, continued operation after a malformed resource, and a real `obsidian-wadview` run that prints every diagnostic
-- Map viewer tests: world-to-screen, zoom at the cursor, fit, headless drawing of a synthetic map with exact pixels, top-down drawing when BSP data is malformed, deterministic perspective wireframe output with pitch padding, a real `obsidian-mapview` run that prints every diagnostic, and rejection of an unknown `--map` or out-of-range `--index`
+- Map viewer tests: world-to-screen, zoom at the cursor, fit, headless drawing of a synthetic map with exact pixels, camera marker heading at low and high zoom, top-down drawing when BSP data is malformed, deterministic perspective wireframe output with pitch padding, a real `obsidian-mapview` run that prints every diagnostic, and rejection of an unknown `--map` or out-of-range `--index`
 - CLI parsing tests for empty, negative, trailing, and overflowing integers
 - Headless application smoke (`obsidian --headless`)
 - Present-path tests using SDL's dummy video driver and software renderer, checking exact colours, nearest-neighbour scaling, pitch padding, and letterboxing before `SDL_RenderPresent`
+- Key-repeat tests that push SDL down, repeat, and up events through the platform translator and check that a held key stays down until key-up and that a toggle fires once
 - A short dummy-driver `--frames` run
 - The SDL isolation check
 

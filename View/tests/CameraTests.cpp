@@ -40,6 +40,14 @@ TEST(CameraRotatesAndResets)
     CHECK(std::abs(camera_.yaw - 90.0) < 1e-9);
 }
 
+TEST(NormalizeYawWrapsIntoRange)
+{
+    CHECK(std::abs(View::normalizeYaw(0.0) - 0.0) < 1e-9);
+    CHECK(std::abs(View::normalizeYaw(450.0) - 90.0) < 1e-9);
+    CHECK(std::abs(View::normalizeYaw(-90.0) - 270.0) < 1e-9);
+    CHECK(std::abs(View::normalizeYaw(360.0) - 0.0) < 1e-9);
+}
+
 TEST(CameraRejectsInvalidFovAndNearPlane)
 {
     View::Camera camera_;

@@ -22,6 +22,7 @@ inline constexpr double kDefaultTurnSpeed = 90.0;
 inline constexpr double kDefaultHeightSpeed = 64.0;
 
 [[nodiscard]] bool cameraParamsValid(const Camera& camera);
+[[nodiscard]] double normalizeYaw(double yaw);
 
 void moveForward(Camera& camera, double distance);
 void strafeRight(Camera& camera, double distance);

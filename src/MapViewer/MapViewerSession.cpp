@@ -247,7 +247,7 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
         m_camera.z = config.cameraZ;
     }
     if (config.overrideYaw) {
-        m_camera.yaw = config.yaw;
+        m_camera.yaw = View::normalizeYaw(config.yaw);
     }
     refreshWalk();
     return true;
@@ -295,7 +295,7 @@ void MapViewerSession::spawnCamera()
         m_spawn.x = pose_.x;
         m_spawn.y = pose_.y;
         m_spawn.z = pose_.z;
-        m_spawn.yaw = pose_.yaw;
+        m_spawn.yaw = View::normalizeYaw(pose_.yaw);
     }
     m_camera = m_spawn;
 }
@@ -526,18 +526,42 @@ void MapViewerSession::drawMap(RasterForge::Framebuffer& framebuffer)
         }
     }
 
+    const ScreenPoint origin_ = m_view.worldToScreen(m_camera.x, m_camera.y);
     const double yawRad_ = m_camera.yaw * 0.017453292519943295;
     const double fovRad_ = m_camera.horizontalFov * 0.017453292519943295;
-    const double reach_ = 12.0;
-    drawWorldLine(framebuffer, m_view, m_camera.x, m_camera.y,
-                  m_camera.x + std::cos(yawRad_) * reach_, m_camera.y + std::sin(yawRad_) * reach_,
-                  kCamera);
-    drawWorldLine(framebuffer, m_view, m_camera.x, m_camera.y,
-                  m_camera.x + std::cos(yawRad_ + fovRad_ * 0.5) * reach_,
-                  m_camera.y + std::sin(yawRad_ + fovRad_ * 0.5) * reach_, kFov);
-    drawWorldLine(framebuffer, m_view, m_camera.x, m_camera.y,
-                  m_camera.x + std::cos(yawRad_ - fovRad_ * 0.5) * reach_,
-                  m_camera.y + std::sin(yawRad_ - fovRad_ * 0.5) * reach_, kFov);
+    // Screen Y grows downward, while map Y grows north.
+    const double headingX_ = std::cos(yawRad_);
+    const double headingY_ = -std::sin(yawRad_);
+    constexpr double kMarker = 4.0;
+    constexpr double kHeading = 22.0;
+    constexpr double kFovReach = 46.0;
+
+    auto drawScreen = [&](double x0, double y0, double x1, double y1, RasterForge::Color color) {
+        (void)RasterForge::drawLine(framebuffer, toScreenCoord(x0), toScreenCoord(y0),
+                                    toScreenCoord(x1), toScreenCoord(y1), color);
+    };
+
+    drawScreen(origin_.x - kMarker, origin_.y, origin_.x + kMarker, origin_.y, kCamera);
+    drawScreen(origin_.x, origin_.y - kMarker, origin_.x, origin_.y + kMarker, kCamera);
+
+    const double tipX_ = origin_.x + headingX_ * kHeading;
+    const double tipY_ = origin_.y + headingY_ * kHeading;
+    drawScreen(origin_.x, origin_.y, tipX_, tipY_, kCamera);
+    const double leftX_ = -headingY_;
+    const double leftY_ = headingX_;
+    drawScreen(tipX_, tipY_, tipX_ - headingX_ * 6.0 + leftX_ * 4.0,
+               tipY_ - headingY_ * 6.0 + leftY_ * 4.0, kCamera);
+    drawScreen(tipX_, tipY_, tipX_ - headingX_ * 6.0 - leftX_ * 4.0,
+               tipY_ - headingY_ * 6.0 - leftY_ * 4.0, kCamera);
+
+    const double fovLeftX_ = std::cos(yawRad_ + fovRad_ * 0.5);
+    const double fovLeftY_ = -std::sin(yawRad_ + fovRad_ * 0.5);
+    const double fovRightX_ = std::cos(yawRad_ - fovRad_ * 0.5);
+    const double fovRightY_ = -std::sin(yawRad_ - fovRad_ * 0.5);
+    drawScreen(origin_.x, origin_.y, origin_.x + fovLeftX_ * kFovReach,
+               origin_.y + fovLeftY_ * kFovReach, kFov);
+    drawScreen(origin_.x, origin_.y, origin_.x + fovRightX_ * kFovReach,
+               origin_.y + fovRightY_ * kFovReach, kFov);
 }
 
 void MapViewerSession::drawPerspective(RasterForge::Framebuffer& framebuffer)
