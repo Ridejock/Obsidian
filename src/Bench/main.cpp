@@ -14,6 +14,10 @@
 #include <Resources/ResourceManager.h>
 #include <View/Camera.h>
 
+#ifndef OBSIDIAN_VERSION
+#error "OBSIDIAN_VERSION must be set from the CMake project version"
+#endif
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -87,6 +91,7 @@ void printUsage(std::FILE* out)
     std::fprintf(out, "  --json [path]         machine-readable JSON, stdout if path omitted\n");
     std::fprintf(out, "  --csv [path]          machine-readable CSV, stdout if path omitted\n");
     std::fprintf(out, "  --wad file --map NAME optional local WAD run; never required\n");
+    std::fprintf(out, "  --version             print the Obsidian version\n");
 }
 
 [[nodiscard]] bool parseInt(const char* text, int& value)
@@ -121,6 +126,10 @@ void printUsage(std::FILE* out)
         };
         if (arg_ == "--help") {
             error = "help";
+            return false;
+        }
+        if (arg_ == "--version") {
+            error = "version";
             return false;
         }
         if (arg_ == "--scene") {
@@ -398,6 +407,10 @@ int main(int argc, char** argv)
     if (!parseArgs(argc, argv, options_, error_)) {
         if (error_ == "help") {
             printUsage(stdout);
+            return 0;
+        }
+        if (error_ == "version") {
+            std::printf("obsidian-bench %s\n", OBSIDIAN_VERSION);
             return 0;
         }
         std::fprintf(stderr, "%s\n", error_.c_str());

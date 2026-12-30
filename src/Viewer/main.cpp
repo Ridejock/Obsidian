@@ -12,6 +12,10 @@
 #include <limits>
 #include <string>
 
+#ifndef OBSIDIAN_VERSION
+#error "OBSIDIAN_VERSION must be set from the CMake project version"
+#endif
+
 namespace {
 
 void printUsage()
@@ -20,6 +24,7 @@ void printUsage()
     std::puts("Usage: obsidian-wadview [--wad] <file.wad> [more.wad ...]");
     std::puts("                       [--category palette|flat|patch|texture] [--index N]");
     std::puts("                       [--headless] [--output path.ppm] [--frames N]");
+    std::puts("                       [--version] [--help]");
     std::puts("Controls: Left/Right browse, Up/Down category, P/Shift+P palette,");
     std::puts("          L/Shift+L lighting, +/- zoom, T checkerboard, Escape quit.");
 }
@@ -51,10 +56,25 @@ Obsidian::ViewerKey mapKey(Obsidian::Key key)
     }
 }
 
+[[nodiscard]] bool wantsVersion(int argc, char** argv)
+{
+    for (int i_ = 1; i_ < argc; ++i_) {
+        if (argv[i_] != nullptr && std::string(argv[i_]) == "--version") {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
 {
+    if (wantsVersion(argc, argv)) {
+        std::printf("obsidian-wadview %s\n", OBSIDIAN_VERSION);
+        return 0;
+    }
+
     Obsidian::ViewerConfig config_;
     std::string error_;
     if (!Obsidian::parseViewerArgs(argc, argv, config_, error_)) {

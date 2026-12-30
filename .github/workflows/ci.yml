@@ -54,6 +54,14 @@ jobs:
           cmake -S RasterForge -B build/rasterforge -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
           cmake --build build/rasterforge
           ctest --test-dir build/rasterforge --output-on-failure
+          cmake -DRASTERFORGE_SOURCE_DIR="$PWD/RasterForge" -P RasterForge/cmake/CheckBoundary.cmake
+
+      - name: RasterForge install and consumer
+        run: |
+          cmake --install build/rasterforge --prefix "$PWD/build/rasterforge-prefix"
+          cmake -S examples/rasterforge-consumer -B build/rasterforge-consumer -G Ninja -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_PREFIX_PATH=$PWD/build/rasterforge-prefix"
+          cmake --build build/rasterforge-consumer
+          ./build/rasterforge-consumer/rasterforge-consumer
 
       - name: Resources standalone
         run: |
@@ -132,6 +140,14 @@ jobs:
           cmake -S RasterForge -B build/rasterforge -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
           cmake --build build/rasterforge
           ctest --test-dir build/rasterforge --output-on-failure
+          cmake -DRASTERFORGE_SOURCE_DIR="$PWD/RasterForge" -P RasterForge/cmake/CheckBoundary.cmake
+
+      - name: RasterForge install and consumer
+        run: |
+          cmake --install build/rasterforge --prefix "$PWD/build/rasterforge-prefix"
+          cmake -S examples/rasterforge-consumer -B build/rasterforge-consumer -G Ninja -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_PREFIX_PATH=$PWD/build/rasterforge-prefix"
+          cmake --build build/rasterforge-consumer
+          ./build/rasterforge-consumer/rasterforge-consumer
 
       - name: Resources standalone
         run: |
@@ -201,6 +217,14 @@ jobs:
           cmake -S RasterForge -B build/rasterforge -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
           cmake --build build/rasterforge
           ctest --test-dir build/rasterforge --output-on-failure
+          cmake -DRASTERFORGE_SOURCE_DIR="$PWD/RasterForge" -P RasterForge/cmake/CheckBoundary.cmake
+
+      - name: RasterForge install and consumer
+        run: |
+          cmake --install build/rasterforge --prefix "$PWD/build/rasterforge-prefix"
+          cmake -S examples/rasterforge-consumer -B build/rasterforge-consumer -G Ninja -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_PREFIX_PATH=$PWD/build/rasterforge-prefix"
+          cmake --build build/rasterforge-consumer
+          ./build/rasterforge-consumer/rasterforge-consumer.exe
 
       - name: Resources standalone
         run: |
@@ -268,6 +292,7 @@ jobs:
           cmake -S RasterForge -B build/rasterforge -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
           cmake --build build/rasterforge
           ctest --test-dir build/rasterforge --output-on-failure
+          cmake -DRASTERFORGE_SOURCE_DIR="$PWD/RasterForge" -P RasterForge/cmake/CheckBoundary.cmake
 
       - name: Resources standalone
         run: |
@@ -403,6 +428,7 @@ jobs:
           cmake -S RasterForge -B build/rasterforge -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
           cmake --build build/rasterforge
           ctest --test-dir build/rasterforge --output-on-failure
+          cmake -DRASTERFORGE_SOURCE_DIR="$PWD/RasterForge" -P RasterForge/cmake/CheckBoundary.cmake
 
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON

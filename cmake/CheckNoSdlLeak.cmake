@@ -151,7 +151,22 @@ foreach(src IN LISTS rasterforge_sources)
         message(SEND_ERROR "Render include found in ${src}")
         set(failed TRUE)
     endif()
+    if(raster_contents MATCHES "#[ \t]*include[ \t]*[<\"]Obsidian")
+        message(SEND_ERROR "Obsidian include found in ${src}")
+        set(failed TRUE)
+    endif()
+    if(raster_contents MATCHES "#[ \t]*include[ \t]*[<\"]Platform")
+        message(SEND_ERROR "Platform include found in ${src}")
+        set(failed TRUE)
+    endif()
+    if(raster_contents MATCHES "SDL")
+        message(SEND_ERROR "SDL name found in ${src}")
+        set(failed TRUE)
+    endif()
 endforeach()
+
+set(RASTERFORGE_SOURCE_DIR "${OBSIDIAN_SOURCE_DIR}/RasterForge")
+include("${RASTERFORGE_SOURCE_DIR}/cmake/CheckBoundary.cmake")
 
 file(GLOB_RECURSE resources_sources
     "${OBSIDIAN_SOURCE_DIR}/Resources/*.c"

@@ -17,3 +17,6 @@ target_compile_definitions(ResourcesTests PRIVATE
 add_dependencies(ResourcesTests obsidian-wadinfo)
 obsidian_set_warnings(ResourcesTests)
 add_test(NAME ResourcesTests COMMAND ResourcesTests)
+
+add_test(NAME ObsidianWadinfoVersion COMMAND obsidian-wadinfo --version)
+set_tests_properties(ObsidianWadinfoVersion PROPERTIES PASS_REGULAR_EXPRESSION "${PROJECT_VERSION}")

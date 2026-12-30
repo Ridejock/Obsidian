@@ -7,7 +7,7 @@
 
 namespace RasterForge {
 
-// Explicit 32-bit pixel format used by every framebuffer in M0.
+// Explicit 32-bit pixel format used by every Framebuffer.
 // Memory layout is four bytes in order R, G, B, A. Hashing and image output
 // walk those bytes, so results do not depend on host endianness.
 enum class PixelFormat : std::uint8_t {

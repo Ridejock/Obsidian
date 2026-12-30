@@ -15,8 +15,12 @@ namespace {
 
 void printUsage()
 {
-    std::fprintf(stderr, "usage: obsidian-wadinfo <file.wad>\n");
+    std::fprintf(stderr, "usage: obsidian-wadinfo [--version] <file.wad>\n");
 }
+
+#ifndef OBSIDIAN_VERSION
+#error "OBSIDIAN_VERSION must be set from the CMake project version"
+#endif
 
 void printDiagnostic(const std::filesystem::path& path, const Resources::WadError& error)
 {
@@ -28,6 +32,14 @@ void printDiagnostic(const std::filesystem::path& path, const Resources::WadErro
 
 int main(int argc, char** argv)
 {
+    if (argc == 2 && std::string(argv[1]) == "--version") {
+        std::printf("obsidian-wadinfo %s\n", OBSIDIAN_VERSION);
+        return 0;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--help") {
+        printUsage();
+        return 0;
+    }
     if (argc != 2) {
         printUsage();
         return 1;

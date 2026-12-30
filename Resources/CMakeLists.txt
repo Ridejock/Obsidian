@@ -42,6 +42,7 @@ obsidian_set_warnings(ObsidianResources)
 
 add_executable(obsidian-wadinfo tools/wadinfo.cpp)
 target_link_libraries(obsidian-wadinfo PRIVATE Obsidian::Resources)
+target_compile_definitions(obsidian-wadinfo PRIVATE "OBSIDIAN_VERSION=\"${PROJECT_VERSION}\"")
 obsidian_set_warnings(obsidian-wadinfo)
 
 option(RESOURCES_BUILD_TESTS "Build Resources unit tests" ${PROJECT_IS_TOP_LEVEL})
