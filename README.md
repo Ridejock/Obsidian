@@ -2,7 +2,7 @@
 
 Obsidian v0.1.0 is the rendering foundation. It is a modern C++20, software-rendered 2.5D game engine inspired by classic BSP-based rendering technology. The approach is hybrid: proven rendering algorithms combined with a modern architecture.
 
-The libraries load locally supplied WAD archives, decode indexed graphics and classic maps, and draw a first-person textured view with walls, planes, sky, masked surfaces, and sprites. Gameplay is out of scope. Commercial WADs are not included and must be supplied by the user. The per-milestone history is in [CHANGELOG.md](CHANGELOG.md).
+The libraries load locally supplied WAD archives, decode indexed graphics and classic maps, and draw a first-person textured view with walls, planes, sky, masked surfaces, and sprites. This branch adds M9 player movement and collision. Doors, combat, AI, audio, and inventory remain out of scope. Commercial WADs are not included and must be supplied by the user. The per-milestone history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Architecture
 
@@ -14,6 +14,7 @@ obsidian (application)
     ├── Map                  Classic map geometry, BSP tree, traversal
     ├── View                 Camera, world-to-camera transform, projection, near clip
     ├── Render               BSP wall projection, visplanes, sky, visibility, lighting
+    ├── Simulation           Fixed ticks, player state, movement, and collision
     └── Obsidian platform    SDL3 window, streaming texture, present, resize
 
 obsidian-wadview             Graphical resource viewer
@@ -69,7 +70,15 @@ cmake --build build/render
 ctest --test-dir build/render --output-on-failure
 ```
 
-**SDL3 is isolated in the platform layer.** Public headers under `include/`, `RasterForge/include/`, `Resources/include/`, `Graphics/include/`, `Map/include/`, `View/include/`, and `Render/include/` contain no SDL types. SDL headers appear only in `src/Platform/*.cpp`. `ctest` runs `CheckNoSdlLeak` to enforce that boundary.
+**Simulation** (`Obsidian::Simulation`) is a standalone static library. It has no SDL, RasterForge, Resources, Graphics, Map, View, or Render dependency, so movement and collision can be tested headless:
+
+```bash
+cmake -S Simulation -B build/simulation -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/simulation
+ctest --test-dir build/simulation --output-on-failure
+```
+
+**SDL3 is isolated in the platform layer.** Public headers under `include/`, `RasterForge/include/`, `Resources/include/`, `Graphics/include/`, `Map/include/`, `View/include/`, `Render/include/`, and `Simulation/include/` contain no SDL types. SDL headers appear only in `src/Platform/*.cpp`. `ctest` runs `CheckNoSdlLeak` to enforce that boundary.
 
 **Headless mode** never constructs the platform layer and never calls `SDL_Init`. It renders one frame and writes a binary PPM.
 
@@ -145,7 +154,7 @@ ctest --test-dir build/render --output-on-failure
 
 ## Licensing and upstream source
 
-Original Obsidian, RasterForge, Resources, Graphics, Map, View, and Render code is licensed under **GPL-2.0-or-later**. Source, build, and workflow files carry `SPDX-License-Identifier: GPL-2.0-or-later` and `Copyright (C) 2026 Ervin Ashley`. The repository `LICENSE` file is the unmodified GNU General Public License, version 2.
+Original Obsidian, RasterForge, Resources, Graphics, Map, View, Render, and Simulation code is licensed under **GPL-2.0-or-later**. Source, build, and workflow files carry `SPDX-License-Identifier: GPL-2.0-or-later` and `Copyright (C) 2026 Ervin Ashley`. The repository `LICENSE` file is the unmodified GNU General Public License, version 2.
 
 M0 through M6 incorporate **no Doom or other upstream game source**. Format layouts follow the publicly documented classic WAD structures. When later milestones do incorporate original Doom source, each derived file will keep the upstream copyright and permission notices, record the origin, and remain under the upstream license terms. Commercial game assets, including WAD files, are not part of this repository; `*.wad` is ignored in any capitalization. Tests build archive bytes in code.
 
@@ -170,7 +179,7 @@ ctest --preset debug
 
 Other presets: `release`, `debug-asan-ubsan`, `debug-tsan`.
 
-Warnings are strict on Obsidian, RasterForge, Resources, Graphics, Map, View, and Render targets. CI also passes `-DOBSIDIAN_WARNINGS_AS_ERRORS=ON`. SDL is not built with those flags.
+Warnings are strict on Obsidian, RasterForge, Resources, Graphics, Map, View, Render, and Simulation targets. CI also passes `-DOBSIDIAN_WARNINGS_AS_ERRORS=ON`. SDL is not built with those flags.
 
 ### Run
 
@@ -254,6 +263,8 @@ Headless map frame, no SDL video init:
 ./build/debug/bin/obsidian-mapview --headless --view textured --camera 32 32 41 --yaw 0 --tick 0 --output textured.ppm path/to/file.wad
 ```
 
+`--mouse-sensitivity` sets player-mode yaw in degrees per mouse pixel. The default is 0.15.
+
 ```powershell
 .\build\debug\bin\obsidian-mapview.exe --headless --map MAP01 --output map.ppm C:\wads\file.wad
 .\build\debug\bin\obsidian-mapview.exe --headless --view perspective --camera 32 32 41 --yaw 90 --output view.ppm C:\wads\file.wad
@@ -266,9 +277,12 @@ Controls:
 | W / S | Move forward / backward |
 | A / D | Strafe left / right |
 | Left / Right | Turn |
-| PageUp / PageDown | Raise / lower the camera |
+| PageUp / PageDown | Raise / lower the spectator camera |
 | Tab | Cycle top-down, wireframe, and textured views |
-| I | Toggle textured rendering statistics |
+| G | Toggle player mode and spectator mode |
+| Shift | Run while player mode is active |
+| M | Release or recapture the mouse in player mode |
+| I | Toggle textured rendering statistics, and player collision stats in player mode, including dropped simulation ticks |
 | `[` / `]` | Previous / next map |
 | Mouse drag, Shift+arrows | Pan the top-down view |
 | Wheel, + / - | Zoom toward the cursor, or the view centre for keys |
@@ -281,7 +295,7 @@ Controls:
 | Comma / Period | Previous / next subsector in front-to-back order |
 | Escape | Quit |
 
-Map Y points up. One-sided lines are drawn light grey; two-sided lines are drawn cyan. The top-down view also shows the camera, its field of view, and the current subsector. The perspective view is a wireframe debugger: segs are drawn with floor and ceiling heights from their sectors, and occluded lines may remain visible. The textured view draws opaque walls, textured floors and ceilings, sky, masked middles, and static map things as sprites. Thing-to-sprite mapping and animation sequences come from `data/doom-things.txt` and `data/doom-anims.txt`, or from `--sprites` and `--anims`. `--tick N` freezes animation at that simulation tick; otherwise the windowed viewer advances 35 ticks per second. If BSP data is unusable, wireframe and textured modes show a message and the top-down view keeps working. If PLAYPAL or COLORMAP is missing, textured mode shows a message and the other modes still work. Camera keys work in every view. Movement is frame-rate independent while keys are held. The window shows the map name, camera pose, subsector, sector, zoom, and diagnostic total. `I` shows subsector, segment, column, pixel, occlusion, wall, plane, sky, span, masked, sprite, and overdraw counts; CPU time is shown only in the window so headless images stay byte-identical. Headless textured mode prints the same counters to stdout. Use the release preset for interactive textured viewing; a debug build can be slow:
+Map Y points up. One-sided lines are drawn light grey; two-sided lines are drawn cyan. The top-down view also shows the camera, its field of view, and the current subsector. The perspective view is a wireframe debugger: segs are drawn with floor and ceiling heights from their sectors, and occluded lines may remain visible. The textured view draws opaque walls, textured floors and ceilings, sky, masked middles, and static map things as sprites. Thing-to-sprite mapping and animation sequences come from `data/doom-things.txt` and `data/doom-anims.txt`, or from `--sprites` and `--anims`. `--tick N` freezes animation at that simulation tick; otherwise the windowed viewer advances 35 ticks per second. If BSP data is unusable, wireframe and textured modes show a message and the top-down view keeps working. If PLAYPAL or COLORMAP is missing, textured mode shows a message and the other modes still work. Spectator camera keys work in every view. Spectator movement is frame-rate independent while keys are held. Player mode uses a 120 Hz simulation, WASD, mouse yaw, and cylinder collision; the camera is derived from player state and interpolated for display. `G` switches modes. The window shows the map name, camera pose, subsector, sector, zoom, spectator or player, and diagnostic total. `I` shows subsector, segment, column, pixel, occlusion, wall, plane, sky, span, masked, sprite, and overdraw counts; in player mode it also shows position, floor, ceiling, grounded state, and sector. CPU time is shown only in the window so headless images stay byte-identical. Headless textured mode prints the same counters to stdout. Headless runs stay in spectator mode so M8 frame hashes remain comparable. See `docs/m9-movement.md` for collision rules. Use the release preset for interactive textured viewing; a debug build can be slow:
 
 ```bash
 cmake --preset release
@@ -307,8 +321,9 @@ Every diagnostic is written to stderr. The viewer stays idle, with no redraw, wh
 - Map unit tests: exact decoded records, discovery across maps and archives, whole-group overrides, mixed-group prevention, Hexen and UDMF rejection, validation errors and warnings, truncation, limits, BSP records, tree validation, point-on-side ties, zero-length partitions, front-to-back order against an independent side test, and spawn selection
 - View unit tests: camera translation, rotation, reset, field of view, near plane, known projections, perspective scaling, near-plane clipping, extreme coordinates, and yaw wrapping into `[0, 360)` without negative zero
 - Render unit tests: lighting tables, missing textures and flats, square, split, and three-room maps, clipped-versus-unclipped texels, reusable scratch storage, cameras outside the map, closed-scene overdraw, adjacent sectors that share a flat but not a light, cameras with the eye on or outside a plane, a subsector whose segs disagree on the sector, negative and large flat wrapping, sky rotation and translation, continuous sky across heights, masked grates, sprite projection and occlusion, distance lighting, tick animation, and comparison against an independent ray-intersection reference renderer that reports wall, plane, sky, masked, and sprite hits
+- Simulation unit tests: sector lookup, highest-floor and lowest-ceiling support at a boundary, solid walls, sliding, high-speed sweeps, corners, blocking lines, portals, stairs, oversized steps, low ceilings, gravity, diagonal speed, command replay, determinism, frame-rate independence, clock clamping and dropped-tick counts, exact-fit corridors, doorways, and pillar gaps, including off-centre exact-fit approaches, concave-corner holding, exact step and headroom boundaries, step-up eye smoothing, interpolated eye clamp under a lower ceiling, and dropping off a ledge
 - Viewer tests: headless drawing, selection, palette and lighting cycling, palette Left/Right matching the drawn swatches, continued operation after a malformed resource, and a real `obsidian-wadview` run that prints every diagnostic
-- Map viewer tests: world-to-screen, zoom at the cursor, fit, headless drawing of a synthetic map with exact pixels, camera marker heading at low and high zoom, top-down drawing when BSP data is malformed, deterministic perspective wireframe output with pitch padding, deterministic textured output with pitch padding, a real `obsidian-mapview` run that prints every diagnostic, and rejection of an unknown `--map` or out-of-range `--index`
+- Map viewer tests: world-to-screen, zoom at the cursor, fit, headless drawing of a synthetic map with exact pixels, camera marker heading at low and high zoom, top-down drawing when BSP data is malformed, deterministic perspective wireframe output with pitch padding, deterministic textured output with pitch padding, a real `obsidian-mapview` run that prints every diagnostic, rejection of an unknown `--map` or out-of-range `--index`, and a synthetic-map player spawn that translates one-sided lines into blocking segments
 - CLI parsing tests for empty, negative, trailing, and overflowing integers
 - Headless application smoke (`obsidian --headless`)
 - Present-path tests using SDL's dummy video driver and software renderer, checking exact colours, nearest-neighbour scaling, pitch padding, and letterboxing before `SDL_RenderPresent`

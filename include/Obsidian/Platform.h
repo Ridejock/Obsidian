@@ -65,6 +65,10 @@ enum class Key {
     Comma,
     Period,
     I,
+    G,
+    M,
+    LeftShift,
+    RightShift,
 };
 
 enum class PointerKind {
@@ -80,6 +84,8 @@ struct PointerEvent {
     int y = 0;
     int button = 0;
     float wheelY = 0.0f;
+    float xrel = 0.0f;
+    float yrel = 0.0f;
 };
 
 struct KeyEvent {
@@ -119,6 +125,9 @@ public:
     [[nodiscard]] int windowHeight() const;
     [[nodiscard]] int pixelWidth() const;
     [[nodiscard]] int pixelHeight() const;
+
+    void setRelativeMouseMode(bool enabled);
+    [[nodiscard]] bool relativeMouseMode() const;
 
     void setSize(int width, int height);
     // Best-effort. Some platforms cannot minimize.

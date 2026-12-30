@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
+
+#pragma once
+
+#include <Simulation/Clock.h>
+#include <Simulation/Collision.h>
+#include <Simulation/Config.h>
+#include <Simulation/Player.h>
+#include <Simulation/World.h>
+
+namespace Simulation {
+
+// Headless player simulation. Independent of SDL, RasterForge, and the renderer.
+class Simulator {
+public:
+    explicit Simulator(SimulationConfig config = {});
+
+    void setConfig(const SimulationConfig& config);
+    [[nodiscard]] const SimulationConfig& config() const { return m_config; }
+
+    void setWorld(World world);
+    [[nodiscard]] const World& world() const { return m_world; }
+
+    // Places the player at (x, y) with the given yaw. Feet snap to the support
+    // floor. Returns false when the world is unusable or the pose is invalid.
+    [[nodiscard]] bool spawn(double x, double y, double yaw);
+
+    void setPlayer(const PlayerState& player);
+    [[nodiscard]] const PlayerState& player() const { return m_player; }
+    [[nodiscard]] const PlayerState& previousPlayer() const { return m_previous; }
+
+    void tick(const MoveCommand& command);
+    void tick(const MoveCommand& command, CommandLog& log);
+
+    // Replay a recorded stream from the current state.
+    void replay(const CommandLog& log);
+
+    [[nodiscard]] CameraPose cameraPose() const;
+    [[nodiscard]] CameraPose interpolatedCamera(double alpha) const;
+
+    [[nodiscard]] FixedClock& clock() { return m_clock; }
+    [[nodiscard]] const FixedClock& clock() const { return m_clock; }
+
+private:
+    void refreshSupport();
+    void applyVertical(double dt);
+
+    SimulationConfig m_config;
+    World m_world;
+    PlayerState m_player;
+    PlayerState m_previous;
+    FixedClock m_clock;
+};
+
+} // namespace Simulation

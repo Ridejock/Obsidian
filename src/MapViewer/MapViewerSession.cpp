@@ -277,6 +277,8 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
     }
     fitCurrent();
     spawnCamera();
+    rebuildCollisionWorld();
+    spawnPlayer();
     if (config.overrideCamera) {
         m_camera.x = config.cameraX;
         m_camera.y = config.cameraY;
@@ -286,6 +288,7 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
         m_camera.yaw = View::normalizeYaw(config.yaw);
     }
     refreshWalk();
+    setMouseSensitivity(config.mouseSensitivity);
     m_tick = config.tick;
     m_tickLocked = config.headless || config.tick != 0;
     m_spritesPath = config.spritesPath;
@@ -417,6 +420,39 @@ void MapViewerSession::spawnCamera()
     m_camera = m_spawn;
 }
 
+void MapViewerSession::rebuildCollisionWorld()
+{
+    m_collisionWorld = Simulation::World{};
+    if (m_maps.maps().empty()) {
+        return;
+    }
+    const Map::Level& level_ = m_maps.maps()[static_cast<std::size_t>(m_index)];
+    if (!level_.usable()) {
+        return;
+    }
+    m_collisionWorld = collisionWorldFromLevel(level_);
+    m_simulator.setWorld(m_collisionWorld);
+}
+
+void MapViewerSession::spawnPlayer()
+{
+    m_pendingYaw = 0.0;
+    if (!Simulation::worldValid(m_collisionWorld)) {
+        return;
+    }
+    const double yaw_ = m_spawn.yaw;
+    (void)m_simulator.spawn(m_spawn.x, m_spawn.y, yaw_);
+}
+
+void MapViewerSession::syncCameraFromPlayer(double alpha)
+{
+    const Simulation::CameraPose pose_ = m_simulator.interpolatedCamera(alpha);
+    m_camera.x = pose_.x;
+    m_camera.y = pose_.y;
+    m_camera.z = pose_.z;
+    m_camera.yaw = View::normalizeYaw(pose_.yaw);
+}
+
 void MapViewerSession::refreshWalk()
 {
     m_walk.clear();
@@ -444,6 +480,8 @@ void MapViewerSession::selectMap(int index)
     m_index = (index % count_ + count_) % count_;
     fitCurrent();
     spawnCamera();
+    rebuildCollisionWorld();
+    spawnPlayer();
     m_inspectIndex = 0;
     refreshWalk();
     prepareScene();
@@ -483,7 +521,14 @@ void MapViewerSession::handle(MapViewerKey key)
         break;
     case MapViewerKey::ResetCamera:
         View::resetCamera(m_camera, m_spawn);
+        spawnPlayer();
+        if (m_playerMode) {
+            syncCameraFromPlayer(1.0);
+        }
         refreshWalk();
+        break;
+    case MapViewerKey::TogglePlayer:
+        setPlayerMode(!m_playerMode);
         break;
     case MapViewerKey::ToggleView:
         if (m_mode == ViewerMode::Map) {
@@ -576,6 +621,104 @@ void MapViewerSession::tick(double dtSeconds, bool forward, bool back, bool stra
     if (moved_) {
         refreshWalk();
     }
+}
+
+void MapViewerSession::addLookDelta(double mouseDx)
+{
+    if (!std::isfinite(mouseDx) || !m_playerMode) {
+        return;
+    }
+    // Mouse right turns right. Yaw is counter-clockwise positive, so a
+    // rightward delta subtracts from yaw. The delta is consumed on the next
+    // simulation tick so it stays part of the command stream.
+    m_pendingYaw -= mouseDx * m_mouseSensitivity;
+}
+
+void MapViewerSession::setMouseSensitivity(double sensitivity)
+{
+    if (!std::isfinite(sensitivity) || sensitivity <= 0.0) {
+        m_mouseSensitivity = 0.15;
+        return;
+    }
+    m_mouseSensitivity = sensitivity;
+}
+
+void MapViewerSession::setPlayerMode(bool enabled)
+{
+    if (enabled == m_playerMode) {
+        return;
+    }
+    m_pendingYaw = 0.0;
+    m_playerModeNote.clear();
+    if (!enabled) {
+        m_playerMode = false;
+        return;
+    }
+    if (!Simulation::worldValid(m_collisionWorld)) {
+        m_playerMode = false;
+        m_playerModeNote = "player mode unavailable";
+        return;
+    }
+    if (m_simulator.spawn(m_camera.x, m_camera.y, m_camera.yaw)) {
+        m_playerMode = true;
+        syncCameraFromPlayer(1.0);
+        refreshWalk();
+        return;
+    }
+    if (m_simulator.spawn(m_spawn.x, m_spawn.y, m_spawn.yaw)) {
+        m_playerMode = true;
+        m_playerModeNote = "player spawned at map start";
+        syncCameraFromPlayer(1.0);
+        refreshWalk();
+        return;
+    }
+    m_playerMode = false;
+    m_playerModeNote = "player spawn failed";
+}
+
+void MapViewerSession::tickPlayer(double dtSeconds, bool forward, bool back, bool strafeLeft,
+                                  bool strafeRight, bool turnLeft, bool turnRight, bool run)
+{
+    if (!m_playerMode) {
+        return;
+    }
+    Simulation::MoveCommand command_;
+    if (forward) {
+        command_.forward += 1.0;
+    }
+    if (back) {
+        command_.forward -= 1.0;
+    }
+    if (strafeRight) {
+        command_.strafe += 1.0;
+    }
+    if (strafeLeft) {
+        command_.strafe -= 1.0;
+    }
+    command_.run = run;
+    const double tickTurn_ =
+        View::kDefaultTurnSpeed * Simulation::tickDuration(m_simulator.config());
+    double keyYaw_ = 0.0;
+    if (turnLeft) {
+        keyYaw_ += tickTurn_;
+    }
+    if (turnRight) {
+        keyYaw_ -= tickTurn_;
+    }
+
+    const int ticks_ = m_simulator.clock().consume(dtSeconds);
+    if (ticks_ <= 0) {
+        syncCameraFromPlayer(m_simulator.clock().interpolationAlpha());
+        refreshWalk();
+        return;
+    }
+    for (int i_ = 0; i_ < ticks_; ++i_) {
+        command_.yawDelta = m_pendingYaw + keyYaw_;
+        m_pendingYaw = 0.0;
+        m_simulator.tick(command_);
+    }
+    syncCameraFromPlayer(m_simulator.clock().interpolationAlpha());
+    refreshWalk();
 }
 
 bool MapViewerSession::advanceAnimation(double dtSeconds)
@@ -857,6 +1000,18 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
                      kText);
         }
     }
+    if (m_showStats && m_playerMode) {
+        const Simulation::PlayerState& player_ = m_simulator.player();
+        const int playerY_ = (m_showStats && m_mode == ViewerMode::Textured)
+                                 ? (m_inspectTraversal ? 92 : 80)
+                                 : (m_inspectTraversal ? 44 : 32);
+        drawText(framebuffer, 8, playerY_,
+                 std::format("ply {:.1f},{:.1f},{:.1f} fl {:.1f} ceil {:.1f} {} sec {} drop {}",
+                             player_.x, player_.y, player_.z, player_.floorHeight,
+                             player_.ceilingHeight, player_.grounded ? "ground" : "air",
+                             player_.sector, m_simulator.clock().droppedTicks()),
+                 kText);
+    }
 }
 
 std::string MapViewerSession::statusLine() const
@@ -868,12 +1023,14 @@ std::string MapViewerSession::statusLine() const
     const auto sub_ = Map::findSubsector(level_, m_camera.x, m_camera.y);
     const auto sector_ = Map::findSector(level_, m_camera.x, m_camera.y);
     return std::format(
-        "{} {}/{}  {}  cam {:.1f},{:.1f},{:.1f} yaw {:.1f}  ss {} sec {}  zoom {:.3f}{}{}",
+        "{} {}/{}  {}  cam {:.1f},{:.1f},{:.1f} yaw {:.1f}  ss {} sec {}  zoom {:.3f}{}{}{}{}",
         level_.name(), m_index + 1, m_maps.maps().size(),
         m_mode == ViewerMode::Perspective ? "view"
                                           : (m_mode == ViewerMode::Textured ? "tex" : "map"),
         m_camera.x, m_camera.y, m_camera.z, m_camera.yaw, sub_ ? static_cast<int>(*sub_) : -1,
         sector_ ? static_cast<int>(*sector_) : -1, m_view.scale(),
+        m_playerMode ? "  player" : "  spectator",
+        m_playerModeNote.empty() ? "" : std::format("  {}", m_playerModeNote),
         level_.usable() ? "" : "  unusable", level_.bspUsable() ? "" : "  no-bsp");
 }
 
@@ -991,6 +1148,13 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
                 return false;
             }
             config.animsPath = value_;
+        } else if (arg_ == "--mouse-sensitivity") {
+            const char* value_ = needValue_("--mouse-sensitivity");
+            if (value_ == nullptr || !parseDouble(value_, config.mouseSensitivity) ||
+                config.mouseSensitivity <= 0.0) {
+                error = "invalid --mouse-sensitivity";
+                return false;
+            }
         } else if (arg_ == "--yaw") {
             const char* value_ = needValue_("--yaw");
             if (value_ == nullptr || !parseDouble(value_, config.yaw)) {
