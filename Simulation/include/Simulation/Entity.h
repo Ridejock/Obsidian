@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
+
+#pragma once
+
+#include <Simulation/World.h>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Simulation {
+
+// Generation 0 is never assigned to a live entity. A default-constructed
+// handle is therefore invalid.
+struct EntityId {
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+
+    constexpr auto operator<=>(const EntityId&) const = default;
+
+    [[nodiscard]] constexpr bool valid() const { return generation != 0; }
+};
+
+using DefinitionId = std::uint32_t;
+inline constexpr DefinitionId kInvalidDefinition = 0xffffffffu;
+
+struct Transform {
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+    double yaw = 0.0;
+};
+
+struct Collider {
+    double radius = 16.0;
+    double height = 56.0;
+    bool solid = false;
+    // Overlap-only volumes never block movement. They emit events when
+    // another collidable footprint enters them.
+    bool overlap = false;
+};
+
+struct Motion {
+    double velocityX = 0.0;
+    double velocityY = 0.0;
+    double velocityZ = 0.0;
+    bool gravity = false;
+    bool grounded = true;
+};
+
+struct Visual {
+    std::string sprite;
+    std::string animation;
+    int frame = 0;
+    int ticksPerFrame = 4;
+    int frameCount = 1;
+    int animTick = 0;
+    bool fullBright = false;
+};
+
+struct Identity {
+    DefinitionId definition = kInvalidDefinition;
+};
+
+struct Lifetime {
+    int remainingTicks = 0;
+};
+
+struct OverlapSensor {
+    bool armed = true;
+};
+
+enum class ScriptKind {
+    None,
+    Patrol,
+};
+
+struct Script {
+    ScriptKind kind = ScriptKind::None;
+    double speed = 40.0;
+    std::vector<Vec2> points;
+    int target = 0;
+};
+
+struct ColliderDef {
+    double radius = 16.0;
+    double height = 56.0;
+    bool solid = false;
+    bool overlap = false;
+};
+
+struct MotionDef {
+    bool gravity = false;
+};
+
+struct VisualDef {
+    std::string sprite;
+    std::string animation;
+    bool fullBright = false;
+    int ticksPerFrame = 4;
+    int frameCount = 1;
+};
+
+struct LifetimeDef {
+    int ticks = 0;
+};
+
+struct TriggerDef {
+    double radius = 16.0;
+    double height = 56.0;
+};
+
+struct ScriptDef {
+    ScriptKind kind = ScriptKind::None;
+    double speed = 40.0;
+    std::vector<Vec2> points;
+};
+
+// Immutable after load. Instances copy the fields they need into runtime
+// components. The engine understands components; it does not special-case
+// definition identifiers.
+struct EntityDefinition {
+    std::string id;
+    std::optional<ColliderDef> collider;
+    std::optional<MotionDef> motion;
+    std::optional<VisualDef> visual;
+    std::optional<LifetimeDef> lifetime;
+    std::optional<TriggerDef> trigger;
+    std::optional<ScriptDef> script;
+};
+
+struct SpawnRequest {
+    Transform transform;
+    std::optional<Collider> collider;
+    std::optional<Motion> motion;
+    std::optional<Visual> visual;
+    std::optional<Identity> identity;
+    std::optional<Lifetime> lifetime;
+    std::optional<OverlapSensor> trigger;
+    std::optional<Script> script;
+    bool player = false;
+};
+
+struct EntityVisualState {
+    EntityId id;
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+    double yaw = 0.0;
+    std::string sprite;
+    int frame = 0;
+    bool fullBright = false;
+};
+
+struct OverlapEvent {
+    EntityId trigger;
+    EntityId other;
+};
+
+// Read-only visual and event state published once per tick.
+struct EntitySnapshot {
+    std::vector<EntityVisualState> visuals;
+    std::vector<OverlapEvent> overlaps;
+    std::uint64_t version = 0;
+};
+
+// Dense table keyed by DefinitionId. Lookup by content id is load-time only.
+class DefinitionTable {
+public:
+    void clear();
+    [[nodiscard]] bool add(EntityDefinition definition, std::string& error);
+    [[nodiscard]] const EntityDefinition* find(DefinitionId id) const;
+    [[nodiscard]] std::optional<DefinitionId> findId(std::string_view contentId) const;
+    [[nodiscard]] std::size_t size() const { return m_definitions.size(); }
+    [[nodiscard]] const std::vector<EntityDefinition>& definitions() const { return m_definitions; }
+
+private:
+    std::vector<EntityDefinition> m_definitions;
+};
+
+[[nodiscard]] bool definitionValid(const EntityDefinition& definition, std::string& error);
+[[nodiscard]] SpawnRequest spawnFromDefinition(const EntityDefinition& definition, DefinitionId id,
+                                               Transform transform);
+
+} // namespace Simulation

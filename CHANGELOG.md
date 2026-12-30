@@ -6,6 +6,9 @@ All notable changes to Obsidian are recorded here. The format follows [Keep a Ch
 
 ### Added
 
+- **M11 entity system**: generational entity handles, plain-data components, validated JSON definitions, brute-force spatial queries, and a read-only render snapshot. The player is an entity; the registry transform is the only authoritative player position.
+- Solid entity cylinders block movement with the M9 tangent rule. Overlap-only volumes emit events. Grounded entities ride lifts. Solid entities reverse closing doors.
+- `--synthetic entities` loads the original ENTITIES playground. MAP01 decorations spawn from `data/doom-entity-things.txt` in player mode.
 - **M10 interactive world**: `Simulation::World` owns dynamic floor and ceiling heights. Generic sector movers drive doors and lifts. Use and walk-over triggers are data-driven. The renderer consumes a per-tick height snapshot without rebuilding the BSP.
 - Interactive doors with configurable speed, opening target, wait, stay-open, manual Use retrigger, and obstruction reverse. Closing doors do not crush; they reverse when they would meet the player.
 - Lifts that raise and lower floors, carry a grounded player, and stop when a rising floor would trap the player. Split-floor support prefers a stationary floor when heights are equal.

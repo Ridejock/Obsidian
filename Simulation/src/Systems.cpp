@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
+
+#include <Simulation/Systems.h>
+
+#include <Simulation/Collision.h>
+#include <Simulation/Query.h>
+
+#include <cmath>
+
+namespace Simulation {
+namespace {
+
+void applyScript(EntityRegistry& registry, EntityId id, Transform& transform, Motion& motion,
+                 double dt)
+{
+    Script* script_ = registry.script(id);
+    if (script_ == nullptr || script_->kind != ScriptKind::Patrol || script_->points.size() < 2) {
+        return;
+    }
+    if (script_->target < 0 || static_cast<std::size_t>(script_->target) >= script_->points.size()) {
+        script_->target = 0;
+    }
+    const Vec2 goal_ = script_->points[static_cast<std::size_t>(script_->target)];
+    const double dx_ = goal_.x - transform.x;
+    const double dy_ = goal_.y - transform.y;
+    const double dist_ = std::sqrt(dx_ * dx_ + dy_ * dy_);
+    if (dist_ <= 1.0) {
+        script_->target = (script_->target + 1) % static_cast<int>(script_->points.size());
+        motion.velocityX = 0.0;
+        motion.velocityY = 0.0;
+        return;
+    }
+    const double speed_ = script_->speed;
+    motion.velocityX = dx_ / dist_ * speed_;
+    motion.velocityY = dy_ / dist_ * speed_;
+    transform.yaw = std::atan2(dy_, dx_) * (180.0 / 3.14159265358979323846);
+    if (transform.yaw < 0.0) {
+        transform.yaw += 360.0;
+    }
+    (void)dt;
+}
+
+void moveActor(World& world, EntityRegistry& registry, EntityId id, const SimulationConfig& config,
+               double dt)
+{
+    Transform* transform_ = registry.transform(id);
+    Collider* collider_ = registry.collider(id);
+    Motion* motion_ = registry.motion(id);
+    if (transform_ == nullptr) {
+        return;
+    }
+    if (motion_ != nullptr) {
+        applyScript(registry, id, *transform_, *motion_, dt);
+    }
+
+    const double radius_ = collider_ != nullptr ? collider_->radius : 0.0;
+    const double height_ = collider_ != nullptr ? collider_->height : config.player.height;
+    SimulationConfig actorConfig_ = config;
+    actorConfig_.player.radius = radius_ > 0.0 ? radius_ : config.player.radius;
+    actorConfig_.player.height = height_;
+
+    PlayerState body_;
+    body_.x = transform_->x;
+    body_.y = transform_->y;
+    body_.z = transform_->z;
+    body_.yaw = transform_->yaw;
+
+    if (motion_ != nullptr && collider_ != nullptr) {
+        const Vec2 delta_{motion_->velocityX * dt, motion_->velocityY * dt};
+        depenetrate(world, body_, actorConfig_, &registry, id);
+        const SlideResult slide_ = slideMove(world, body_, delta_, actorConfig_, &registry, id);
+        body_.x = slide_.position.x;
+        body_.y = slide_.position.y;
+        depenetrate(world, body_, actorConfig_, &registry, id);
+    }
+
+    const Support support_ = collider_ != nullptr
+                                 ? querySupport(world, body_.x, body_.y, collider_->radius)
+                                 : querySupport(world, body_.x, body_.y, 0.0);
+    if (support_.valid) {
+        body_.floorHeight = support_.floorHeight;
+        body_.ceilingHeight = support_.ceilingHeight;
+        body_.sector = support_.sector;
+    }
+
+    if (motion_ != nullptr && motion_->gravity) {
+        if (motion_->grounded && support_.valid && support_.floorHeight + 1.0e-6 < body_.z) {
+            motion_->grounded = false;
+        }
+        if (!motion_->grounded) {
+            motion_->velocityZ -= config.player.gravity * dt;
+            body_.z += motion_->velocityZ * dt;
+            if (support_.valid && body_.z <= support_.floorHeight) {
+                body_.z = support_.floorHeight;
+                motion_->velocityZ = 0.0;
+                motion_->grounded = true;
+            }
+        } else if (support_.valid) {
+            body_.z = support_.floorHeight;
+            motion_->velocityZ = 0.0;
+        }
+        if (support_.valid && body_.z + height_ > support_.ceilingHeight) {
+            body_.z = support_.ceilingHeight - height_;
+            if (motion_->velocityZ > 0.0) {
+                motion_->velocityZ = 0.0;
+            }
+        }
+    } else if (motion_ != nullptr && motion_->grounded && support_.valid) {
+        body_.z = support_.floorHeight;
+        motion_->velocityZ = 0.0;
+    }
+
+    transform_->x = body_.x;
+    transform_->y = body_.y;
+    transform_->z = body_.z;
+    transform_->yaw = body_.yaw;
+}
+
+} // namespace
+
+void updateEntityMotion(World& world, EntityRegistry& registry, const SimulationConfig& config,
+                        double dt)
+{
+    for (std::uint32_t index_ : registry.liveIndices()) {
+        const EntityId id_ = registry.idAt(index_);
+        if (id_ == registry.player()) {
+            continue;
+        }
+        moveActor(world, registry, id_, config, dt);
+    }
+}
+
+void detectOverlapEvents(EntityRegistry& registry)
+{
+    registry.clearOverlaps();
+    for (std::uint32_t triggerIndex_ : registry.liveIndices()) {
+        const EntityId triggerId_ = registry.idAt(triggerIndex_);
+        const OverlapSensor* trigger_ = registry.trigger(triggerId_);
+        const Transform* triggerT_ = registry.transform(triggerId_);
+        const Collider* triggerC_ = registry.collider(triggerId_);
+        if (trigger_ == nullptr || triggerT_ == nullptr || triggerC_ == nullptr) {
+            continue;
+        }
+        for (std::uint32_t otherIndex_ : registry.liveIndices()) {
+            if (otherIndex_ == triggerIndex_) {
+                continue;
+            }
+            const EntityId otherId_ = registry.idAt(otherIndex_);
+            const Transform* otherT_ = registry.transform(otherId_);
+            const Collider* otherC_ = registry.collider(otherId_);
+            if (otherT_ == nullptr) {
+                continue;
+            }
+            Collider probe_ = otherC_ != nullptr ? *otherC_ : Collider{0.0, 1.0, false, false};
+            if (entitiesOverlap(*triggerT_, *triggerC_, *otherT_, probe_)) {
+                registry.recordOverlap(OverlapEvent{triggerId_, otherId_});
+            }
+        }
+    }
+}
+
+void updateAnimationAndLifetime(EntityRegistry& registry)
+{
+    for (std::uint32_t index_ : registry.liveIndices()) {
+        const EntityId id_ = registry.idAt(index_);
+        if (Visual* visual_ = registry.visual(id_)) {
+            visual_->animTick += 1;
+            const int ticks_ = visual_->ticksPerFrame > 0 ? visual_->ticksPerFrame : 1;
+            const int frames_ = visual_->frameCount > 0 ? visual_->frameCount : 1;
+            visual_->frame = (visual_->animTick / ticks_) % frames_;
+        }
+        if (Lifetime* lifetime_ = registry.lifetime(id_)) {
+            lifetime_->remainingTicks -= 1;
+            if (lifetime_->remainingTicks <= 0) {
+                registry.queueDestroy(id_);
+            }
+        }
+    }
+}
+
+} // namespace Simulation

@@ -1,0 +1,19 @@
+{
+    "schema_version": 1,
+    "id": "industrial_lamp",
+    "components": {
+        "collider": {
+            "radius": 12.0,
+            "height": 48.0,
+            "solid": true
+        },
+        "motion": {
+            "gravity": true
+        },
+        "visual": {
+            "sprite": "LAMP",
+            "animation": "idle",
+            "full_bright": true
+        }
+    }
+}

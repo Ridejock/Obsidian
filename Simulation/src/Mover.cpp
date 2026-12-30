@@ -101,6 +101,52 @@ void setPlaneHeight(Sector& sector, MovePlane plane, double height)
     return support_.ceilingHeight - support_.floorHeight + kHeightEps < config.height;
 }
 
+[[nodiscard]] bool entityCeilingObstructs(const World& world, const EntityRegistry& entities,
+                                          int sector, double proposed)
+{
+    for (std::uint32_t index_ : entities.liveIndices()) {
+        const EntityId id_ = entities.idAt(index_);
+        const Transform* transform_ = entities.transform(id_);
+        const Collider* collider_ = entities.collider(id_);
+        if (transform_ == nullptr || collider_ == nullptr || !collider_->solid) {
+            continue;
+        }
+        if (!playerOverlapsSector(world, transform_->x, transform_->y, collider_->radius, sector)) {
+            continue;
+        }
+        if (proposed + kHeightEps < transform_->z + collider_->height) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] bool entityFloorObstructs(World& world, const EntityRegistry& entities, int sector,
+                                        double proposed)
+{
+    for (std::uint32_t index_ : entities.liveIndices()) {
+        const EntityId id_ = entities.idAt(index_);
+        const Transform* transform_ = entities.transform(id_);
+        const Collider* collider_ = entities.collider(id_);
+        if (transform_ == nullptr || collider_ == nullptr || !collider_->solid) {
+            continue;
+        }
+        if (!playerOverlapsSector(world, transform_->x, transform_->y, collider_->radius, sector)) {
+            continue;
+        }
+        Sector& data_ = world.sectors[static_cast<std::size_t>(sector)];
+        const double previous_ = data_.floorHeight;
+        data_.floorHeight = proposed;
+        const Support support_ = querySupport(world, transform_->x, transform_->y, collider_->radius);
+        data_.floorHeight = previous_;
+        if (support_.valid &&
+            support_.ceilingHeight - support_.floorHeight + kHeightEps < collider_->height) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void stopMover(SectorMover& mover)
 {
     mover.active = false;
@@ -308,6 +354,12 @@ bool activateLift(World& world, int liftIndex)
 
 void updateMovers(World& world, const PlayerState& player, const SimulationConfig& config, double dt)
 {
+    updateMovers(world, player, config, dt, nullptr);
+}
+
+void updateMovers(World& world, const PlayerState& player, const SimulationConfig& config, double dt,
+                  const EntityRegistry* entities)
+{
     if (!(dt > 0.0)) {
         return;
     }
@@ -381,9 +433,15 @@ void updateMovers(World& world, const PlayerState& player, const SimulationConfi
         bool obstructed_ = false;
         if (mover_.plane == MovePlane::Ceiling && proposed_ < current_) {
             obstructed_ = ceilingObstructs(world, player, config.player, mover_.sector, proposed_);
+            if (!obstructed_ && entities != nullptr) {
+                obstructed_ = entityCeilingObstructs(world, *entities, mover_.sector, proposed_);
+            }
         } else if (mover_.plane == MovePlane::Floor && proposed_ > current_) {
             obstructed_ =
                 floorObstructs(world, player, config.player, mover_.sector, proposed_);
+            if (!obstructed_ && entities != nullptr) {
+                obstructed_ = entityFloorObstructs(world, *entities, mover_.sector, proposed_);
+            }
         }
 
         if (obstructed_) {
@@ -508,8 +566,71 @@ void carryPlayer(World& world, PlayerState& player, const SimulationConfig& conf
     }
 }
 
+void carryEntities(World& world, EntityRegistry& entities, const SimulationConfig& config,
+                   const std::vector<double>& previousFloors)
+{
+    (void)config;
+    for (std::uint32_t index_ : entities.liveIndices()) {
+        const EntityId id_ = entities.idAt(index_);
+        if (id_ == entities.player()) {
+            continue;
+        }
+        Transform* transform_ = entities.transform(id_);
+        Collider* collider_ = entities.collider(id_);
+        Motion* motion_ = entities.motion(id_);
+        if (transform_ == nullptr || collider_ == nullptr) {
+            continue;
+        }
+        const Support support_ =
+            querySupport(world, transform_->x, transform_->y, collider_->radius);
+        if (!support_.valid) {
+            continue;
+        }
+        if (motion_ != nullptr && !motion_->grounded) {
+            continue;
+        }
+        bool supportMoved_ = false;
+        if (support_.sector >= 0 &&
+            static_cast<std::size_t>(support_.sector) < previousFloors.size()) {
+            supportMoved_ = std::abs(support_.floorHeight -
+                                     previousFloors[static_cast<std::size_t>(support_.sector)]) >
+                            1.0e-12;
+        }
+        const bool crossed_ = std::abs(transform_->z - support_.floorHeight) > 1.0e-12;
+        if (!supportMoved_ && !crossed_) {
+            transform_->z = support_.floorHeight;
+            continue;
+        }
+        if (!supportMoved_ && support_.floorHeight + 1.0e-12 < transform_->z) {
+            transform_->z = support_.floorHeight;
+            if (motion_ != nullptr) {
+                motion_->velocityZ = 0.0;
+                motion_->grounded = true;
+            }
+            continue;
+        }
+        if (!supportMoved_) {
+            continue;
+        }
+        transform_->z = support_.floorHeight;
+        if (motion_ != nullptr) {
+            motion_->velocityZ = 0.0;
+            motion_->grounded = true;
+        }
+        if (transform_->z + collider_->height > support_.ceilingHeight) {
+            transform_->z = support_.ceilingHeight - collider_->height;
+        }
+    }
+}
+
 void resolveClosingObstruction(World& world, PlayerState& player, const SimulationConfig& config,
                                const std::vector<double>& previousCeilings)
+{
+    resolveClosingObstruction(world, player, config, previousCeilings, nullptr);
+}
+
+void resolveClosingObstruction(World& world, PlayerState& player, const SimulationConfig& config,
+                               const std::vector<double>& previousCeilings, EntityRegistry* entities)
 {
     bool changed_ = false;
     for (Door& door_ : world.doors) {
@@ -519,13 +640,36 @@ void resolveClosingObstruction(World& world, PlayerState& player, const Simulati
         if (door_.sector < 0 || static_cast<std::size_t>(door_.sector) >= world.sectors.size()) {
             continue;
         }
-        if (!playerOverlapsSector(world, player.x, player.y, config.player.radius, door_.sector)) {
-            continue;
-        }
         Sector& sector_ = world.sectors[static_cast<std::size_t>(door_.sector)];
-        const Support support_ = querySupport(world, player.x, player.y, config.player.radius);
-        const double top_ = playerTop(player, config.player, support_);
-        if (sector_.ceilingHeight + kHeightEps >= top_) {
+        bool blocked_ = false;
+        double top_ = 0.0;
+        if (playerOverlapsSector(world, player.x, player.y, config.player.radius, door_.sector)) {
+            const Support support_ = querySupport(world, player.x, player.y, config.player.radius);
+            top_ = playerTop(player, config.player, support_);
+            blocked_ = sector_.ceilingHeight + kHeightEps < top_;
+        }
+        if (!blocked_ && entities != nullptr) {
+            for (std::uint32_t index_ : entities->liveIndices()) {
+                const EntityId id_ = entities->idAt(index_);
+                const Transform* transform_ = entities->transform(id_);
+                const Collider* collider_ = entities->collider(id_);
+                if (transform_ == nullptr || collider_ == nullptr || !collider_->solid) {
+                    continue;
+                }
+                if (!playerOverlapsSector(world, transform_->x, transform_->y, collider_->radius,
+                                          door_.sector)) {
+                    continue;
+                }
+                const double entityTop_ = transform_->z + collider_->height;
+                if (sector_.ceilingHeight + kHeightEps < entityTop_) {
+                    blocked_ = true;
+                    if (entityTop_ > top_) {
+                        top_ = entityTop_;
+                    }
+                }
+            }
+        }
+        if (!blocked_) {
             continue;
         }
         double restored_ = sector_.ceilingHeight;

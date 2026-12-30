@@ -3,6 +3,8 @@
 
 #include <Simulation/Simulator.h>
 
+#include <Simulation/Systems.h>
+
 #include <cassert>
 #include <cmath>
 #include <numbers>
@@ -125,6 +127,117 @@ void Simulator::setWorld(World world)
     }
     m_world.pendingCrossings.clear();
     publishHeightSnapshot(m_world);
+    m_registry.reset();
+    m_entitySnapshot = {};
+    m_effects.clear();
+    m_player = {};
+    m_previous = {};
+}
+
+void Simulator::setDefinitions(DefinitionTable definitions)
+{
+    m_definitions = std::move(definitions);
+}
+
+EntityId Simulator::spawnEntity(const SpawnRequest& request)
+{
+    return m_registry.create(request);
+}
+
+EntityId Simulator::spawnDefinition(std::string_view contentId, Transform transform)
+{
+    const auto id_ = m_definitions.findId(contentId);
+    if (!id_) {
+        return {};
+    }
+    const EntityDefinition* definition_ = m_definitions.find(*id_);
+    if (definition_ == nullptr) {
+        return {};
+    }
+    return m_registry.create(spawnFromDefinition(*definition_, *id_, transform));
+}
+
+void Simulator::queueSpawn(SpawnRequest request)
+{
+    m_registry.queueCreate(std::move(request));
+}
+
+void Simulator::queueDestroy(EntityId id)
+{
+    m_registry.queueDestroy(id);
+}
+
+void Simulator::queueEffect(std::string_view contentId, Transform transform, int periodTicks)
+{
+    PeriodicEffect effect_;
+    effect_.contentId = std::string(contentId);
+    effect_.transform = transform;
+    effect_.periodTicks = periodTicks > 0 ? periodTicks : 1;
+    effect_.remaining = 0;
+    m_effects.push_back(std::move(effect_));
+}
+
+void Simulator::pullPlayerFromRegistry()
+{
+    const EntityId id_ = m_registry.player();
+    m_player.id = id_;
+    if (const Transform* transform_ = m_registry.transform(id_)) {
+        m_player.x = transform_->x;
+        m_player.y = transform_->y;
+        m_player.z = transform_->z;
+        m_player.yaw = transform_->yaw;
+    }
+}
+
+void Simulator::pushPlayerToRegistry()
+{
+    const EntityId id_ = m_registry.player();
+    m_player.id = id_;
+    if (Transform* transform_ = m_registry.transform(id_)) {
+        transform_->x = m_player.x;
+        transform_->y = m_player.y;
+        transform_->z = m_player.z;
+        transform_->yaw = m_player.yaw;
+    }
+}
+
+void Simulator::publishEntities()
+{
+    m_registry.publishSnapshot(m_entitySnapshot);
+}
+
+void Simulator::spawnPeriodicEffects()
+{
+    for (PeriodicEffect& effect_ : m_effects) {
+        if (effect_.remaining > 0) {
+            --effect_.remaining;
+            continue;
+        }
+        const auto id_ = m_definitions.findId(effect_.contentId);
+        if (!id_) {
+            effect_.remaining = effect_.periodTicks;
+            continue;
+        }
+        const EntityDefinition* definition_ = m_definitions.find(*id_);
+        if (definition_ != nullptr) {
+            m_registry.queueCreate(spawnFromDefinition(*definition_, *id_, effect_.transform));
+        }
+        effect_.remaining = effect_.periodTicks;
+    }
+}
+
+const PlayerState& Simulator::player() const
+{
+    m_playerView = m_player;
+    const EntityId id_ = m_registry.player();
+    m_playerView.id = id_;
+    if (const Transform* transform_ = m_registry.transform(id_)) {
+        m_playerView.x = transform_->x;
+        m_playerView.y = transform_->y;
+        m_playerView.z = transform_->z;
+        m_playerView.yaw = transform_->yaw;
+    }
+    return m_playerView;
 }
 
 bool Simulator::spawn(double x, double y, double yaw)
@@ -133,11 +246,23 @@ bool Simulator::spawn(double x, double y, double yaw)
         !std::isfinite(y) || !std::isfinite(yaw)) {
         return false;
     }
+    if (m_registry.alive(m_registry.player())) {
+        m_registry.queueDestroy(m_registry.player());
+        m_registry.processDestroys();
+    }
     m_player = PlayerState{};
     m_player.x = x;
     m_player.y = y;
     m_player.yaw = normalizeYaw(yaw);
-    depenetrate(m_world, m_player, m_config);
+    SpawnRequest playerSpawn_;
+    playerSpawn_.player = true;
+    playerSpawn_.transform = Transform{m_player.x, m_player.y, m_player.z, m_player.yaw};
+    playerSpawn_.collider = Collider{m_config.player.radius, m_config.player.height, true, false};
+    playerSpawn_.motion = Motion{};
+    const EntityId playerId_ = m_registry.create(playerSpawn_);
+    m_player.id = playerId_;
+    depenetrate(m_world, m_player, m_config, &m_registry, playerId_);
+    pushPlayerToRegistry();
     refreshSupport();
     if (m_player.floorHeight != 0.0 || m_player.sector >= 0) {
         m_player.z = m_player.floorHeight;
@@ -146,6 +271,7 @@ bool Simulator::spawn(double x, double y, double yaw)
     m_player.grounded = true;
     m_player.eyeOffset = 0.0;
     m_player.eyeOffsetRate = 0.0;
+    pushPlayerToRegistry();
     refreshSupport();
     m_previous = m_player;
     m_useHeld = false;
@@ -162,6 +288,7 @@ bool Simulator::spawn(double x, double y, double yaw)
             return false;
         }
     }
+    m_registry.publishSnapshot(m_entitySnapshot);
     return true;
 }
 
@@ -169,6 +296,15 @@ void Simulator::setPlayer(const PlayerState& player)
 {
     m_player = player;
     m_player.yaw = normalizeYaw(m_player.yaw);
+    if (!m_registry.alive(m_registry.player())) {
+        SpawnRequest playerSpawn_;
+        playerSpawn_.player = true;
+        playerSpawn_.transform = Transform{m_player.x, m_player.y, m_player.z, m_player.yaw};
+        playerSpawn_.collider = Collider{m_config.player.radius, m_config.player.height, true, false};
+        (void)m_registry.create(playerSpawn_);
+    }
+    pushPlayerToRegistry();
+    pullPlayerFromRegistry();
     m_previous = m_player;
     m_useHeld = false;
 }
@@ -237,27 +373,37 @@ void Simulator::applyHorizontal(const MoveCommand& command, double dt)
     const Vec2 delta_{(cos_ * forward_ + sin_ * strafe_) * speed_ * dt,
                       (sin_ * forward_ - cos_ * strafe_) * speed_ * dt};
 
-    depenetrate(m_world, m_player, m_config);
-    const SlideResult slide_ = slideMove(m_world, m_player, delta_, m_config);
+    pullPlayerFromRegistry();
+    depenetrate(m_world, m_player, m_config, &m_registry, m_registry.player());
+    const SlideResult slide_ =
+        slideMove(m_world, m_player, delta_, m_config, &m_registry, m_registry.player());
     m_player.x = slide_.position.x;
     m_player.y = slide_.position.y;
-    depenetrate(m_world, m_player, m_config);
+    depenetrate(m_world, m_player, m_config, &m_registry, m_registry.player());
+    pushPlayerToRegistry();
 }
 
 void Simulator::tick(const MoveCommand& command)
 {
+    pullPlayerFromRegistry();
     m_previous = m_player;
     if (!simulationConfigValid(m_config) || !worldValid(m_world)) {
         return;
     }
 
-    // 1. Consume player commands.
+    // Merged M10/M11 tick order:
+    // 1. Process queued creation requests, including periodic effects.
+    spawnPeriodicEffects();
+    m_registry.processCreates();
+
+    // 2. Consume player commands.
     const MoveCommand clamped_ = clampCommand(command);
     m_player.yaw = normalizeYaw(m_player.yaw + clamped_.yawDelta);
+    pushPlayerToRegistry();
     const double dt_ = tickDuration(m_config);
 
-    // 2. Resolve interaction requests. Walk-over events recorded last tick
-    // run here, ordered by segment index.
+    // 3. Resolve M10 interaction requests. Walk-over events recorded last
+    // tick run here, ordered by segment index.
     clearDoorActivations(m_world);
     tickDoorCooldowns(m_world, dt_);
     resolvePendingCrossings(m_world, m_player, m_config);
@@ -267,7 +413,7 @@ void Simulator::tick(const MoveCommand& command)
         resolveUse(m_world, m_player, m_config);
     }
 
-    // 3. Update active sector movers. Each proposal is validated before the
+    // 4. Update active sector movers. Each proposal is validated before the
     // authoritative heights change.
     m_previousFloors.resize(m_world.sectors.size());
     m_previousCeilings.resize(m_world.sectors.size());
@@ -275,23 +421,40 @@ void Simulator::tick(const MoveCommand& command)
         m_previousFloors[i_] = m_world.sectors[i_].floorHeight;
         m_previousCeilings[i_] = m_world.sectors[i_].ceilingHeight;
     }
-    updateMovers(m_world, m_player, m_config, dt_);
+    updateMovers(m_world, m_player, m_config, dt_, &m_registry);
 
-    // 4. Resolve player support and obstruction after the movers have moved.
+    // 5. Resolve support, carry, and obstruction after the movers have moved.
     carryPlayer(m_world, m_player, m_config, m_previousFloors);
+    pushPlayerToRegistry();
+    carryEntities(m_world, m_registry, m_config, m_previousFloors);
 
-    // 5. Process player movement and gravity.
+    // 6. Process player movement and gravity, then other entity motion.
     applyHorizontal(clamped_, dt_);
     applyVertical(dt_);
+    pushPlayerToRegistry();
+    updateEntityMotion(m_world, m_registry, m_config, dt_);
+    pullPlayerFromRegistry();
     // Walking into a closing door can overlap after the mover step. Reverse
     // before the snapshot so the ceiling never commits below the player.
-    resolveClosingObstruction(m_world, m_player, m_config, m_previousCeilings);
+    resolveClosingObstruction(m_world, m_player, m_config, m_previousCeilings, &m_registry);
+    pushPlayerToRegistry();
 
-    // 6. Record crossing-trigger events for the next tick.
+    // 7. Record M10 crossing-trigger events for the next tick.
     recordCrossings(m_world, {m_previous.x, m_previous.y}, {m_player.x, m_player.y});
 
-    // 7. Publish the completed render snapshot. One writer, one copy.
+    // 8. Detect overlap events from trigger volumes.
+    detectOverlapEvents(m_registry);
+
+    // 9. Update animation and lifetime counters.
+    updateAnimationAndLifetime(m_registry);
+
+    // 10. Process destruction requests.
+    m_registry.processDestroys();
+
+    // 11. Publish the completed snapshots. One writer, one copy.
     publishHeightSnapshot(m_world);
+    m_registry.publishSnapshot(m_entitySnapshot);
+    pullPlayerFromRegistry();
 }
 
 void Simulator::tick(const MoveCommand& command, CommandLog& log)
@@ -309,13 +472,13 @@ void Simulator::replay(const CommandLog& log)
 
 CameraPose Simulator::cameraPose() const
 {
-    return cameraFromPlayer(m_player, m_config.player);
+    return cameraFromPlayer(player(), m_config.player);
 }
 
 CameraPose Simulator::interpolatedCamera(double alpha) const
 {
     CameraPose pose_ = interpolatePose(cameraFromPlayer(m_previous, m_config.player),
-                                       cameraFromPlayer(m_player, m_config.player), alpha);
+                                       cameraFromPlayer(player(), m_config.player), alpha);
     // The current tick may already have clamped the eye under a lower ceiling.
     // Blending from the previous eye can otherwise sit above that limit on an
     // in-between frame, so the displayed eye uses the current ceiling clamp.

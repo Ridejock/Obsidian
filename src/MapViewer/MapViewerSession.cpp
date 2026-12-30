@@ -9,6 +9,9 @@
 #include <Render/Sprite.h>
 #include <View/Projection.h>
 
+#include <fstream>
+#include <sstream>
+
 #include <algorithm>
 #include <cerrno>
 #include <charconv>
@@ -236,7 +239,12 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
 {
     m_resources = Resources::ResourceManager{};
     Resources::WadError wadError_;
-    if (config.synthetic) {
+    if (config.syntheticEntities) {
+        if (!m_resources.loadMemory(buildEntityWad(), wadError_)) {
+            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            return false;
+        }
+    } else if (config.synthetic) {
         if (!m_resources.loadMemory(buildInteractiveWad(), wadError_)) {
             error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
             return false;
@@ -302,7 +310,9 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
     m_spritesPath = config.spritesPath;
     m_animsPath = config.animsPath;
     loadViewerData();
+    loadEntityDefinitions();
     prepareScene();
+    spawnWorldEntities();
     return true;
 }
 
@@ -356,6 +366,8 @@ void MapViewerSession::prepareScene()
     buildMapSprites(level_, m_catalog, m_spriteData, m_spriteDefs, sprites_, notes_);
     m_scene.setSpriteDefs(m_spriteDefs);
     m_sprites = sprites_;
+    m_staticSprites = sprites_;
+    m_spriteIndex.clear();
     m_scene.setSprites(m_sprites);
     m_appliedHeightVersion = 0;
     m_scene.setTick(m_tick);
@@ -441,6 +453,7 @@ void MapViewerSession::rebuildCollisionWorld()
     }
     m_collisionWorld = collisionWorldFromLevel(level_);
     m_simulator.setWorld(m_collisionWorld);
+    m_entityWorld = false;
 }
 
 void MapViewerSession::spawnPlayer()
@@ -494,6 +507,7 @@ void MapViewerSession::selectMap(int index)
     m_inspectIndex = 0;
     refreshWalk();
     prepareScene();
+    spawnWorldEntities();
 }
 
 void MapViewerSession::handle(MapViewerKey key)
@@ -663,6 +677,12 @@ void MapViewerSession::setPlayerMode(bool enabled)
     m_playerModeNote.clear();
     if (!enabled) {
         m_playerMode = false;
+        if (m_entityWorld && !m_maps.maps().empty() &&
+            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "ENTITIES") {
+            m_entityWorld = false;
+            m_sprites = m_staticSprites;
+            m_scene.setSprites(m_sprites);
+        }
         return;
     }
     if (!Simulation::worldValid(m_collisionWorld)) {
@@ -672,6 +692,7 @@ void MapViewerSession::setPlayerMode(bool enabled)
     }
     if (m_simulator.spawn(m_camera.x, m_camera.y, m_camera.yaw)) {
         m_playerMode = true;
+        spawnWorldEntities();
         syncCameraFromPlayer(1.0);
         refreshWalk();
         return;
@@ -679,6 +700,7 @@ void MapViewerSession::setPlayerMode(bool enabled)
     if (m_simulator.spawn(m_spawn.x, m_spawn.y, m_spawn.yaw)) {
         m_playerMode = true;
         m_playerModeNote = "player spawned at map start";
+        spawnWorldEntities();
         syncCameraFromPlayer(1.0);
         refreshWalk();
         return;
@@ -710,6 +732,10 @@ void MapViewerSession::applyDynamicHeights()
 
 void MapViewerSession::reanchorSprites()
 {
+    if (m_entityWorld) {
+        applyEntitySprites();
+        return;
+    }
     if (m_maps.maps().empty()) {
         return;
     }
@@ -719,6 +745,170 @@ void MapViewerSession::reanchorSprites()
             sprite_.z = m_scene.floorHeight(*sector_);
         }
     }
+    m_scene.setSprites(m_sprites);
+}
+
+void MapViewerSession::loadEntityDefinitions()
+{
+    m_entityDefinitions.clear();
+    m_doomEntityThings.clear();
+    const std::filesystem::path dir_ = resolveDataFile({}, "entities");
+    if (!dir_.empty() && std::filesystem::is_directory(dir_)) {
+        const Content::LoadResult loaded_ = Content::loadDefinitionsDirectory(dir_);
+        if (loaded_.ok) {
+            m_entityDefinitions = loaded_.definitions;
+        } else {
+            for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
+                std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
+                                         diagnostic_.reason);
+            }
+        }
+    }
+    const std::filesystem::path doomDefs_ = resolveDataFile({}, "doom-entities.json");
+    if (!doomDefs_.empty()) {
+        Content::LoadResult loaded_ = Content::loadDefinitionsFile(doomDefs_);
+        if (loaded_.ok) {
+            for (const Simulation::EntityDefinition& definition_ : loaded_.definitions.definitions()) {
+                std::string error_;
+                if (!m_entityDefinitions.add(definition_, error_) && !error_.empty()) {
+                    std::cerr << error_ << '\n';
+                }
+            }
+        }
+    }
+    const std::filesystem::path things_ = resolveDataFile({}, "doom-entity-things.txt");
+    if (!things_.empty()) {
+        std::ifstream in_(things_);
+        std::string line_;
+        while (std::getline(in_, line_)) {
+            if (line_.empty() || line_[0] == '#') {
+                continue;
+            }
+            std::istringstream row_(line_);
+            int type_ = 0;
+            std::string id_;
+            if (row_ >> type_ >> id_) {
+                m_doomEntityThings[type_] = id_;
+            }
+        }
+    }
+}
+
+void MapViewerSession::spawnWorldEntities()
+{
+    m_entityWorld = false;
+    m_overlapEvents = 0;
+    m_simulator.setDefinitions(m_entityDefinitions);
+    if (m_maps.maps().empty()) {
+        return;
+    }
+    const Map::Level& level_ = m_maps.maps()[static_cast<std::size_t>(m_index)];
+    if (level_.name() == "ENTITIES") {
+        if (m_entityWorld) {
+            applyEntitySprites();
+            return;
+        }
+        m_entityWorld = true;
+        auto spawn_ = [&](std::string_view id, double x, double y, double yaw) {
+            Simulation::Transform transform_;
+            transform_.x = x;
+            transform_.y = y;
+            transform_.yaw = yaw;
+            if (const auto sector_ = Map::findSector(level_, x, y)) {
+                if (*sector_ < level_.sectors().size()) {
+                    transform_.z = static_cast<double>(level_.sectors()[*sector_].floorHeight);
+                }
+            }
+            (void)m_simulator.spawnDefinition(id, transform_);
+        };
+        spawn_("industrial_lamp", 180.0, 72.0, 0.0);
+        spawn_("fern_tuft", 96.0, 188.0, 0.0);
+        spawn_("patrol_drone", 96.0, 64.0, 0.0);
+        spawn_("overlap_pad", 140.0, 128.0, 0.0);
+        spawn_("solid_crate", 272.0, 128.0, 0.0);
+        spawn_("solid_crate", 400.0, 128.0, 0.0);
+        Simulation::Transform spark_;
+        spark_.x = 80.0;
+        spark_.y = 80.0;
+        m_simulator.queueEffect("spark_burst", spark_, 90);
+        m_simulator.publishEntities();
+        applyEntitySprites();
+        return;
+    }
+    if (!m_playerMode) {
+        return;
+    }
+    m_entityWorld = true;
+    for (const Map::Thing& thing_ : level_.things()) {
+        const auto found_ = m_doomEntityThings.find(static_cast<int>(thing_.type));
+        if (found_ == m_doomEntityThings.end()) {
+            continue;
+        }
+        Simulation::Transform transform_;
+        transform_.x = static_cast<double>(thing_.x);
+        transform_.y = static_cast<double>(thing_.y);
+        transform_.yaw = static_cast<double>(thing_.angle);
+        if (const auto sector_ = Map::findSector(level_, transform_.x, transform_.y)) {
+            if (*sector_ < level_.sectors().size()) {
+                transform_.z = static_cast<double>(level_.sectors()[*sector_].floorHeight);
+            }
+        }
+        (void)m_simulator.spawnDefinition(found_->second, transform_);
+    }
+    m_simulator.publishEntities();
+    applyEntitySprites();
+}
+
+void MapViewerSession::applyEntitySprites()
+{
+    if (!m_sceneReady) {
+        return;
+    }
+    m_sprites.clear();
+    const Simulation::EntitySnapshot& snapshot_ = m_simulator.entitySnapshot();
+    for (const Simulation::EntityVisualState& visual_ : snapshot_.visuals) {
+        int defIndex_ = -1;
+        const auto existing_ = m_spriteIndex.find(visual_.sprite);
+        if (existing_ != m_spriteIndex.end()) {
+            defIndex_ = existing_->second;
+        } else {
+            Render::SpriteDef def_;
+            def_.name = visual_.sprite;
+            int frames_ = 1;
+            for (const Simulation::EntityDefinition& definition_ :
+                 m_entityDefinitions.definitions()) {
+                if (definition_.visual && definition_.visual->sprite == visual_.sprite) {
+                    frames_ = definition_.visual->frameCount;
+                    break;
+                }
+            }
+            for (int frameIndex_ = 0; frameIndex_ < frames_; ++frameIndex_) {
+                Render::SpriteFrameDef frame_;
+                const char letter_ = static_cast<char>('A' + frameIndex_);
+                frame_.patch = visual_.sprite + letter_ + "0";
+                frame_.frame = frameIndex_;
+                frame_.rotation = 0;
+                def_.frames.push_back(frame_);
+            }
+            defIndex_ = static_cast<int>(m_spriteDefs.size());
+            m_spriteIndex[visual_.sprite] = defIndex_;
+            m_spriteDefs.push_back(std::move(def_));
+            m_scene.setSpriteDefs(m_spriteDefs);
+        }
+        if (defIndex_ < 0) {
+            continue;
+        }
+        Render::SpriteInstance sprite_;
+        sprite_.x = visual_.x;
+        sprite_.y = visual_.y;
+        sprite_.z = visual_.z;
+        sprite_.angle = visual_.yaw;
+        sprite_.def = defIndex_;
+        sprite_.frame = visual_.frame;
+        sprite_.fullBright = visual_.fullBright;
+        m_sprites.push_back(sprite_);
+    }
+    m_overlapEvents = static_cast<int>(snapshot_.overlaps.size());
     m_scene.setSprites(m_sprites);
 }
 
@@ -768,6 +958,9 @@ void MapViewerSession::tickPlayer(double dtSeconds, bool forward, bool back, boo
     }
     syncCameraFromPlayer(m_simulator.clock().interpolationAlpha());
     applyDynamicHeights();
+    if (m_entityWorld) {
+        applyEntitySprites();
+    }
     refreshWalk();
 }
 
@@ -1082,8 +1275,8 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
             }
         }
         drawText(framebuffer, 8, playerY_ + 12,
-                 std::format("doors open {} moving {}  lifts moving {}  use E", doorsOpen_,
-                             doorsMoving_, liftsMoving_),
+                 std::format("doors open {} moving {}  lifts moving {}  use E  overlaps {}",
+                             doorsOpen_, doorsMoving_, liftsMoving_, m_overlapEvents),
                  kText);
     }
 }
@@ -1227,11 +1420,14 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
             if (value_ == nullptr) {
                 return false;
             }
-            if (std::string_view(value_) != "interactive") {
+            if (std::string_view(value_) == "interactive") {
+                config.synthetic = true;
+            } else if (std::string_view(value_) == "entities") {
+                config.syntheticEntities = true;
+            } else {
                 error = "invalid --synthetic";
                 return false;
             }
-            config.synthetic = true;
         } else if (arg_ == "--use-reach") {
             const char* value_ = needValue_("--use-reach");
             if (value_ == nullptr || !parseDouble(value_, config.useReach) ||
@@ -1276,7 +1472,7 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
             return false;
         }
     }
-    if (config.wadPath.empty() && !config.synthetic) {
+    if (config.wadPath.empty() && !config.synthetic && !config.syntheticEntities) {
         error = "missing WAD path";
         return false;
     }

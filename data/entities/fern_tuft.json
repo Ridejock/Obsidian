@@ -1,0 +1,11 @@
+{
+    "schema_version": 1,
+    "id": "fern_tuft",
+    "components": {
+        "visual": {
+            "sprite": "FERN",
+            "animation": "idle",
+            "full_bright": false
+        }
+    }
+}

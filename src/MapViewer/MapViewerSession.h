@@ -4,9 +4,12 @@
 #pragma once
 
 #include "CollisionWorld.h"
+#include "EntityMap.h"
 #include "InteractiveMap.h"
 #include "MapView.h"
 #include "SpriteLoad.h"
+
+#include <Content/Definitions.h>
 
 #include <Graphics/Catalog.h>
 #include <Map/Bsp.h>
@@ -20,6 +23,7 @@
 
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Obsidian {
@@ -78,6 +82,7 @@ struct MapViewerConfig {
     // Degrees of yaw per mouse pixel. Default 0.15.
     double mouseSensitivity = 0.15;
     bool synthetic = false;
+    bool syntheticEntities = false;
     double useReach = 64.0;
 };
 
@@ -130,7 +135,10 @@ private:
     void prepareScene();
     void applyDynamicHeights();
     void reanchorSprites();
+    void applyEntitySprites();
     void loadViewerData();
+    void loadEntityDefinitions();
+    void spawnWorldEntities();
     [[nodiscard]] std::filesystem::path resolveDataFile(const std::filesystem::path& requested,
                                                         std::string_view fallback) const;
 
@@ -166,6 +174,12 @@ private:
     ViewerSpriteData m_spriteData;
     std::vector<Render::SpriteDef> m_spriteDefs;
     std::vector<Render::SpriteInstance> m_sprites;
+    std::vector<Render::SpriteInstance> m_staticSprites;
+    std::unordered_map<std::string, int> m_spriteIndex;
+    Simulation::DefinitionTable m_entityDefinitions;
+    std::unordered_map<int, std::string> m_doomEntityThings;
+    bool m_entityWorld = false;
+    int m_overlapEvents = 0;
     std::uint64_t m_appliedHeightVersion = 0;
     std::filesystem::path m_spritesPath;
     std::filesystem::path m_animsPath;

@@ -3,6 +3,9 @@
 
 #include <Simulation/Collision.h>
 
+#include <Simulation/Query.h>
+#include <Simulation/Registry.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -67,7 +70,10 @@ constexpr double kTimeEps = 1.0e-10;
     if (candidate.t > best.t + kTimeEps) {
         return false;
     }
-    return candidate.segment < best.segment;
+    if (candidate.segment != best.segment) {
+        return candidate.segment < best.segment;
+    }
+    return candidate.entity < best.entity;
 }
 
 void considerCircleHit(Vec2 origin, Vec2 delta, double radius, Vec2 centre, int segment,
@@ -309,8 +315,43 @@ bool addPlane(Vec2* planes, int& count, int maxPlanes, Vec2 normal)
     return clipped_;
 }
 
+[[nodiscard]] bool entityBlocks(const EntityRegistry& registry, EntityId id, EntityId ignore,
+                                const PlayerState& player, double moverHeight)
+{
+    if (id == ignore) {
+        return false;
+    }
+    const Collider* collider_ = registry.collider(id);
+    const Transform* transform_ = registry.transform(id);
+    if (collider_ == nullptr || transform_ == nullptr || !collider_->solid) {
+        return false;
+    }
+    return intervalsOverlapZ(player.z, moverHeight, transform_->z, collider_->height);
+}
+
+void considerEntityHits(const EntityRegistry& registry, EntityId ignore, const PlayerState& player,
+                        double moverHeight, Vec2 origin, Vec2 delta, double radius, SweepHit& best)
+{
+    for (std::uint32_t index_ : registry.liveIndices()) {
+        const EntityId id_ = registry.idAt(index_);
+        if (!entityBlocks(registry, id_, ignore, player, moverHeight)) {
+            continue;
+        }
+        const Transform* transform_ = registry.transform(id_);
+        const Collider* collider_ = registry.collider(id_);
+        SweepHit hit_;
+        considerCircleHit(origin, delta, radius + collider_->radius, {transform_->x, transform_->y},
+                          -1, hit_);
+        hit_.entity = static_cast<int>(index_);
+        if (betterHit(hit_, best)) {
+            best = hit_;
+        }
+    }
+}
+
 void gatherTouches(const World& world, const PlayerState& player, Vec2 position, Vec2 remaining,
-                   const SimulationConfig& config, Vec2* planes, int& count, int maxPlanes)
+                   const SimulationConfig& config, Vec2* planes, int& count, int maxPlanes,
+                   const EntityRegistry* entities, EntityId ignore, double moverHeight)
 {
     const double radius_ = collisionRadius(config);
     const double slop_ = contactSlop(config);
@@ -332,6 +373,31 @@ void gatherTouches(const World& world, const PlayerState& player, Vec2 position,
         // Record the contact even when the remaining motion is tangent. An
         // exact gap needs both jamb normals, including the far one.
         (void)remaining;
+        if (!addPlane(planes, count, maxPlanes, normal_)) {
+            count = maxPlanes + 1;
+            return;
+        }
+    }
+    if (entities == nullptr) {
+        return;
+    }
+    for (std::uint32_t index_ : entities->liveIndices()) {
+        const EntityId id_ = entities->idAt(index_);
+        if (!entityBlocks(*entities, id_, ignore, player, moverHeight)) {
+            continue;
+        }
+        const Transform* transform_ = entities->transform(id_);
+        const Collider* collider_ = entities->collider(id_);
+        const Vec2 away_ = sub(position, {transform_->x, transform_->y});
+        const double dist_ = length(away_);
+        const double combined_ = radius_ + collider_->radius;
+        if (dist_ > combined_ + slop_) {
+            continue;
+        }
+        Vec2 normal_ = normalizeOrZero(away_);
+        if (lengthSq(normal_) <= kEps) {
+            normal_ = {1.0, 0.0};
+        }
         if (!addPlane(planes, count, maxPlanes, normal_)) {
             count = maxPlanes + 1;
             return;
@@ -382,8 +448,26 @@ SweepHit sweepCircleSegment(Vec2 origin, Vec2 delta, double radius, const Segmen
     return best_;
 }
 
+SweepHit sweepCircleCircle(Vec2 origin, Vec2 delta, double radius, Vec2 centre, double otherRadius)
+{
+    SweepHit best_;
+    if (!std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(delta.x) ||
+        !std::isfinite(delta.y) || !std::isfinite(radius) || radius < 0.0 ||
+        !std::isfinite(otherRadius) || otherRadius < 0.0) {
+        return best_;
+    }
+    considerCircleHit(origin, delta, radius + otherRadius, centre, -1, best_);
+    return best_;
+}
+
 SlideResult slideMove(const World& world, const PlayerState& player, Vec2 delta,
                       const SimulationConfig& config)
+{
+    return slideMove(world, player, delta, config, nullptr, {});
+}
+
+SlideResult slideMove(const World& world, const PlayerState& player, Vec2 delta,
+                      const SimulationConfig& config, const EntityRegistry* entities, EntityId ignore)
 {
     SlideResult result_;
     result_.position = {player.x, player.y};
@@ -394,6 +478,7 @@ SlideResult slideMove(const World& world, const PlayerState& player, Vec2 delta,
     }
 
     const double radius_ = collisionRadius(config);
+    const double moverHeight_ = config.player.height;
     const int maxIter_ = config.maxSlideIterations > 0 ? config.maxSlideIterations : 1;
     Vec2 remaining_ = delta;
     const int maxPlanes_ = config.maxContactPlanes > 0 ? config.maxContactPlanes : 1;
@@ -415,6 +500,10 @@ SlideResult slideMove(const World& world, const PlayerState& player, Vec2 delta,
             if (betterHit(hit_, best_)) {
                 best_ = hit_;
             }
+        }
+        if (entities != nullptr) {
+            considerEntityHits(*entities, ignore, player, moverHeight_, result_.position, remaining_,
+                               radius_, best_);
         }
         if (!best_.hit) {
             result_.position = add(result_.position, remaining_);
@@ -441,8 +530,32 @@ SlideResult slideMove(const World& world, const PlayerState& player, Vec2 delta,
                 overflow_ = !addPlane(planes_.data(), planeCount_, maxPlanes_, hit_.normal) || overflow_;
             }
         }
+        if (entities != nullptr) {
+            SweepHit entityHits_;
+            considerEntityHits(*entities, ignore, player, moverHeight_, origin_, step_, radius_,
+                               entityHits_);
+            if (entityHits_.hit && entityHits_.t <= best_.t + 1.0e-8) {
+                overflow_ =
+                    !addPlane(planes_.data(), planeCount_, maxPlanes_, entityHits_.normal) || overflow_;
+            }
+            for (std::uint32_t index_ : entities->liveIndices()) {
+                const EntityId id_ = entities->idAt(index_);
+                if (!entityBlocks(*entities, id_, ignore, player, moverHeight_)) {
+                    continue;
+                }
+                const Transform* transform_ = entities->transform(id_);
+                const Collider* collider_ = entities->collider(id_);
+                SweepHit hit_;
+                considerCircleHit(origin_, step_, radius_ + collider_->radius,
+                                  {transform_->x, transform_->y}, -1, hit_);
+                if (hit_.hit && hit_.t <= best_.t + 1.0e-8) {
+                    overflow_ =
+                        !addPlane(planes_.data(), planeCount_, maxPlanes_, hit_.normal) || overflow_;
+                }
+            }
+        }
         gatherTouches(world, player, result_.position, remaining_, config, planes_.data(), planeCount_,
-                      maxPlanes_);
+                      maxPlanes_, entities, ignore, moverHeight_);
         if (overflow_ || planeCount_ > maxPlanes_) {
             remaining_ = {};
             break;
@@ -459,6 +572,12 @@ SlideResult slideMove(const World& world, const PlayerState& player, Vec2 delta,
 }
 
 void depenetrate(const World& world, PlayerState& player, const SimulationConfig& config)
+{
+    depenetrate(world, player, config, nullptr, {});
+}
+
+void depenetrate(const World& world, PlayerState& player, const SimulationConfig& config,
+                 const EntityRegistry* entities, EntityId ignore)
 {
     const double radius_ = collisionRadius(config);
     const int maxIter_ = config.maxDepenetrateIterations > 0 ? config.maxDepenetrateIterations : 1;
@@ -489,6 +608,32 @@ void depenetrate(const World& world, PlayerState& player, const SimulationConfig
             player.x += away_.x * push_;
             player.y += away_.y * push_;
             pushed_ = true;
+        }
+        if (entities != nullptr) {
+            for (std::uint32_t index_ : entities->liveIndices()) {
+                const EntityId id_ = entities->idAt(index_);
+                if (!entityBlocks(*entities, id_, ignore, player, config.player.height)) {
+                    continue;
+                }
+                const Transform* transform_ = entities->transform(id_);
+                const Collider* collider_ = entities->collider(id_);
+                Vec2 away_ = sub({player.x, player.y}, {transform_->x, transform_->y});
+                double dist_ = length(away_);
+                const double combined_ = radius_ + collider_->radius;
+                if (dist_ >= combined_ - 1.0e-6) {
+                    continue;
+                }
+                if (dist_ <= kEps) {
+                    away_ = {1.0, 0.0};
+                    dist_ = 0.0;
+                } else {
+                    away_ = mul(away_, 1.0 / dist_);
+                }
+                const double push_ = combined_ - dist_;
+                player.x += away_.x * push_;
+                player.y += away_.y * push_;
+                pushed_ = true;
+            }
         }
         if (!pushed_) {
             break;

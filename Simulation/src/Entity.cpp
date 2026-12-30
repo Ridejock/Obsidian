@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
+
+#include <Simulation/Entity.h>
+
+#include <cmath>
+#include <format>
+
+namespace Simulation {
+namespace {
+
+[[nodiscard]] bool finitePositive(double value)
+{
+    return std::isfinite(value) && value > 0.0;
+}
+
+} // namespace
+
+void DefinitionTable::clear()
+{
+    m_definitions.clear();
+}
+
+bool DefinitionTable::add(EntityDefinition definition, std::string& error)
+{
+    error.clear();
+    if (!definitionValid(definition, error)) {
+        return false;
+    }
+    if (findId(definition.id)) {
+        error = std::format("duplicate definition id '{}'", definition.id);
+        return false;
+    }
+    m_definitions.push_back(std::move(definition));
+    return true;
+}
+
+const EntityDefinition* DefinitionTable::find(DefinitionId id) const
+{
+    if (id >= m_definitions.size()) {
+        return nullptr;
+    }
+    return &m_definitions[id];
+}
+
+std::optional<DefinitionId> DefinitionTable::findId(std::string_view contentId) const
+{
+    for (std::size_t i_ = 0; i_ < m_definitions.size(); ++i_) {
+        if (m_definitions[i_].id == contentId) {
+            return static_cast<DefinitionId>(i_);
+        }
+    }
+    return std::nullopt;
+}
+
+bool definitionValid(const EntityDefinition& definition, std::string& error)
+{
+    error.clear();
+    if (definition.id.empty()) {
+        error = "definition id is empty";
+        return false;
+    }
+    if (definition.collider) {
+        if (!finitePositive(definition.collider->radius) || definition.collider->radius > 1024.0) {
+            error = "collider.radius is out of range";
+            return false;
+        }
+        if (!finitePositive(definition.collider->height) || definition.collider->height > 1024.0) {
+            error = "collider.height is out of range";
+            return false;
+        }
+        if (definition.collider->solid && definition.collider->overlap) {
+            error = "collider cannot be both solid and overlap-only";
+            return false;
+        }
+    }
+    if (definition.visual) {
+        if (definition.visual->sprite.empty()) {
+            error = "visual.sprite is empty";
+            return false;
+        }
+        if (definition.visual->ticksPerFrame <= 0 || definition.visual->ticksPerFrame > 1024) {
+            error = "visual.ticks_per_frame is out of range";
+            return false;
+        }
+        if (definition.visual->frameCount <= 0 || definition.visual->frameCount > 256) {
+            error = "visual.frame_count is out of range";
+            return false;
+        }
+    }
+    if (definition.lifetime) {
+        if (definition.lifetime->ticks <= 0 || definition.lifetime->ticks > 1'000'000) {
+            error = "lifetime.ticks is out of range";
+            return false;
+        }
+    }
+    if (definition.trigger) {
+        if (!finitePositive(definition.trigger->radius) || definition.trigger->radius > 1024.0) {
+            error = "trigger.radius is out of range";
+            return false;
+        }
+        if (!finitePositive(definition.trigger->height) || definition.trigger->height > 1024.0) {
+            error = "trigger.height is out of range";
+            return false;
+        }
+    }
+    if (definition.script) {
+        if (definition.script->kind == ScriptKind::Patrol) {
+            if (!std::isfinite(definition.script->speed) || definition.script->speed < 0.0 ||
+                definition.script->speed > 1024.0) {
+                error = "script.speed is out of range";
+                return false;
+            }
+            if (definition.script->points.size() < 2) {
+                error = "script.points needs at least two waypoints";
+                return false;
+            }
+            for (const Vec2& point_ : definition.script->points) {
+                if (!std::isfinite(point_.x) || !std::isfinite(point_.y)) {
+                    error = "script.points contains a non-finite coordinate";
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+SpawnRequest spawnFromDefinition(const EntityDefinition& definition, DefinitionId id,
+                                 Transform transform)
+{
+    SpawnRequest request_;
+    request_.transform = transform;
+    request_.identity = Identity{id};
+    if (definition.collider) {
+        Collider collider_;
+        collider_.radius = definition.collider->radius;
+        collider_.height = definition.collider->height;
+        collider_.solid = definition.collider->solid;
+        collider_.overlap = definition.collider->overlap;
+        request_.collider = collider_;
+    } else if (definition.trigger) {
+        Collider collider_;
+        collider_.radius = definition.trigger->radius;
+        collider_.height = definition.trigger->height;
+        collider_.solid = false;
+        collider_.overlap = true;
+        request_.collider = collider_;
+        request_.trigger = OverlapSensor{};
+    }
+    if (definition.motion) {
+        Motion motion_;
+        motion_.gravity = definition.motion->gravity;
+        request_.motion = motion_;
+    }
+    if (definition.visual) {
+        Visual visual_;
+        visual_.sprite = definition.visual->sprite;
+        visual_.animation = definition.visual->animation;
+        visual_.fullBright = definition.visual->fullBright;
+        visual_.ticksPerFrame = definition.visual->ticksPerFrame;
+        visual_.frameCount = definition.visual->frameCount;
+        request_.visual = visual_;
+    }
+    if (definition.lifetime) {
+        request_.lifetime = Lifetime{definition.lifetime->ticks};
+    }
+    if (definition.script) {
+        Script script_;
+        script_.kind = definition.script->kind;
+        script_.speed = definition.script->speed;
+        script_.points = definition.script->points;
+        request_.script = script_;
+        if (!request_.motion) {
+            request_.motion = Motion{};
+        }
+    }
+    return request_;
+}
+
+} // namespace Simulation

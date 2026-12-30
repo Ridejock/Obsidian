@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Map-adapter content: Doom thing type -> entity definition.
+# Radii and heights follow the publicly documented Doom values.
+# Monsters, pickups, and player starts are omitted; they stay static
+# sprites or are skipped. No commercial art is stored here.
+2035 doom_barrel
+2028 doom_column
+30 doom_lamp
+31 doom_lamp
+32 doom_lamp
+33 doom_column
+35 doom_candelabra
+36 doom_column
+37 doom_column
+41 doom_column
+42 doom_column
+43 doom_tree
+47 doom_column
+48 doom_column
+54 doom_tall_tree
+34 doom_candle
+44 doom_torch
+45 doom_torch
+46 doom_torch
+55 doom_torch
+56 doom_torch
+57 doom_torch
+70 doom_candle

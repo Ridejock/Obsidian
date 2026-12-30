@@ -1,0 +1,19 @@
+{
+    "schema_version": 1,
+    "id": "solid_crate",
+    "components": {
+        "collider": {
+            "radius": 14.0,
+            "height": 40.0,
+            "solid": true
+        },
+        "motion": {
+            "gravity": true
+        },
+        "visual": {
+            "sprite": "CRAT",
+            "animation": "idle",
+            "full_bright": false
+        }
+    }
+}

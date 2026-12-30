@@ -31,6 +31,10 @@ add_library(ObsidianSimulation STATIC
     src/Collision.cpp
     src/Mover.cpp
     src/Activate.cpp
+    src/Entity.cpp
+    src/Registry.cpp
+    src/Query.cpp
+    src/Systems.cpp
     src/Simulator.cpp
 )
 add_library(Obsidian::Simulation ALIAS ObsidianSimulation)

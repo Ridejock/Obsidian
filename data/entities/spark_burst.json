@@ -1,0 +1,16 @@
+{
+    "schema_version": 1,
+    "id": "spark_burst",
+    "components": {
+        "visual": {
+            "sprite": "SPAR",
+            "animation": "idle",
+            "full_bright": true,
+            "ticks_per_frame": 4,
+            "frame_count": 2
+        },
+        "lifetime": {
+            "ticks": 48
+        }
+    }
+}

@@ -56,6 +56,7 @@ add_library(ObsidianMapViewer STATIC
     MapViewer/SpriteLoad.cpp
     MapViewer/CollisionWorld.cpp
     MapViewer/InteractiveMap.cpp
+    MapViewer/EntityMap.cpp
     Viewer/Font.cpp
 )
 target_include_directories(ObsidianMapViewer
@@ -64,7 +65,7 @@ target_include_directories(ObsidianMapViewer
 )
 target_link_libraries(ObsidianMapViewer
     PUBLIC Obsidian::Map Obsidian::View Obsidian::Render Obsidian::Graphics Obsidian::Simulation
-           RasterForge::RasterForge
+           Obsidian::Content RasterForge::RasterForge
 )
 target_compile_features(ObsidianMapViewer PUBLIC cxx_std_20)
 obsidian_set_warnings(ObsidianMapViewer)
@@ -94,5 +95,10 @@ add_custom_command(TARGET obsidian-mapview POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             ${PROJECT_SOURCE_DIR}/data/doom-things.txt
             ${PROJECT_SOURCE_DIR}/data/doom-anims.txt
+            ${PROJECT_SOURCE_DIR}/data/doom-entities.json
+            ${PROJECT_SOURCE_DIR}/data/doom-entity-things.txt
             $<TARGET_FILE_DIR:obsidian-mapview>/data
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${PROJECT_SOURCE_DIR}/data/entities
+            $<TARGET_FILE_DIR:obsidian-mapview>/data/entities
 )

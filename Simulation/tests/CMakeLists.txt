@@ -7,6 +7,7 @@ add_executable(SimulationTests
     CollisionTests.cpp
     MovementTests.cpp
     InteractiveTests.cpp
+    EntityTests.cpp
 )
 target_link_libraries(SimulationTests PRIVATE Obsidian::Simulation)
 obsidian_set_warnings(SimulationTests)
