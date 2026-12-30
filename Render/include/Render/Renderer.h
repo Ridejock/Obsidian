@@ -36,7 +36,7 @@ public:
 
 private:
     struct VisPlane {
-        int height = 0;
+        double height = 0.0;
         int light = 0;
         int sector = -1;
         const std::uint8_t* texels = nullptr;
@@ -57,7 +57,7 @@ private:
     };
 
     struct PlaneOccluder {
-        int height = 0;
+        double height = 0.0;
         int y0 = 0;
         int y1 = 0;
         bool sky = false;

@@ -236,7 +236,12 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
 {
     m_resources = Resources::ResourceManager{};
     Resources::WadError wadError_;
-    if (!m_resources.loadFile(config.wadPath, wadError_)) {
+    if (config.synthetic) {
+        if (!m_resources.loadMemory(buildInteractiveWad(), wadError_)) {
+            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            return false;
+        }
+    } else if (!m_resources.loadFile(config.wadPath, wadError_)) {
         error = std::format("{}: {} at offset {}", config.wadPath.string(), wadError_.reason,
                             wadError_.offset);
         return false;
@@ -289,6 +294,9 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
     }
     refreshWalk();
     setMouseSensitivity(config.mouseSensitivity);
+    Simulation::SimulationConfig simConfig_ = m_simulator.config();
+    simConfig_.useReach = config.useReach;
+    m_simulator.setConfig(simConfig_);
     m_tick = config.tick;
     m_tickLocked = config.headless || config.tick != 0;
     m_spritesPath = config.spritesPath;
@@ -347,7 +355,9 @@ void MapViewerSession::prepareScene()
     std::vector<std::string> notes_;
     buildMapSprites(level_, m_catalog, m_spriteData, m_spriteDefs, sprites_, notes_);
     m_scene.setSpriteDefs(m_spriteDefs);
-    m_scene.setSprites(sprites_);
+    m_sprites = sprites_;
+    m_scene.setSprites(m_sprites);
+    m_appliedHeightVersion = 0;
     m_scene.setTick(m_tick);
     m_sceneReady = true;
     for (const std::string& name_ : m_scene.missingTextures()) {
@@ -530,6 +540,8 @@ void MapViewerSession::handle(MapViewerKey key)
     case MapViewerKey::TogglePlayer:
         setPlayerMode(!m_playerMode);
         break;
+    case MapViewerKey::Use:
+        break;
     case MapViewerKey::ToggleView:
         if (m_mode == ViewerMode::Map) {
             m_mode = ViewerMode::Perspective;
@@ -676,8 +688,44 @@ void MapViewerSession::setPlayerMode(bool enabled)
     m_playerModeNote = "player spawn failed";
 }
 
+void MapViewerSession::applyDynamicHeights()
+{
+    if (!m_sceneReady) {
+        return;
+    }
+    const Simulation::HeightSnapshot& snapshot_ = m_simulator.snapshot();
+    if (snapshot_.floor.size() != m_simulator.world().sectors.size()) {
+        return;
+    }
+    std::vector<Render::SectorHeight> heights_(snapshot_.floor.size());
+    for (std::size_t i_ = 0; i_ < heights_.size(); ++i_) {
+        heights_[i_].floor = snapshot_.floor[i_];
+        heights_[i_].ceiling = snapshot_.ceiling[i_];
+    }
+    m_scene.setSectorHeights(heights_);
+    if (m_scene.heightVersion() != m_appliedHeightVersion) {
+        reanchorSprites();
+        m_appliedHeightVersion = m_scene.heightVersion();
+    }
+}
+
+void MapViewerSession::reanchorSprites()
+{
+    if (m_maps.maps().empty()) {
+        return;
+    }
+    const Map::Level& level_ = m_maps.maps()[static_cast<std::size_t>(m_index)];
+    for (Render::SpriteInstance& sprite_ : m_sprites) {
+        if (const auto sector_ = Map::findSector(level_, sprite_.x, sprite_.y)) {
+            sprite_.z = m_scene.floorHeight(*sector_);
+        }
+    }
+    m_scene.setSprites(m_sprites);
+}
+
 void MapViewerSession::tickPlayer(double dtSeconds, bool forward, bool back, bool strafeLeft,
-                                  bool strafeRight, bool turnLeft, bool turnRight, bool run)
+                                  bool strafeRight, bool turnLeft, bool turnRight, bool run,
+                                  bool use)
 {
     if (!m_playerMode) {
         return;
@@ -696,6 +744,7 @@ void MapViewerSession::tickPlayer(double dtSeconds, bool forward, bool back, boo
         command_.strafe -= 1.0;
     }
     command_.run = run;
+    command_.use = use;
     const double tickTurn_ =
         View::kDefaultTurnSpeed * Simulation::tickDuration(m_simulator.config());
     double keyYaw_ = 0.0;
@@ -709,6 +758,7 @@ void MapViewerSession::tickPlayer(double dtSeconds, bool forward, bool back, boo
     const int ticks_ = m_simulator.clock().consume(dtSeconds);
     if (ticks_ <= 0) {
         syncCameraFromPlayer(m_simulator.clock().interpolationAlpha());
+        applyDynamicHeights();
         refreshWalk();
         return;
     }
@@ -718,6 +768,7 @@ void MapViewerSession::tickPlayer(double dtSeconds, bool forward, bool back, boo
         m_simulator.tick(command_);
     }
     syncCameraFromPlayer(m_simulator.clock().interpolationAlpha());
+    applyDynamicHeights();
     refreshWalk();
 }
 
@@ -953,6 +1004,11 @@ void MapViewerSession::drawTextured(RasterForge::Framebuffer& framebuffer)
         return;
     }
     const auto start_ = std::chrono::steady_clock::now();
+    if (m_playerMode) {
+        applyDynamicHeights();
+    } else {
+        m_scene.clearSectorHeights();
+    }
     m_renderer.render(framebuffer, m_scene, m_camera, &m_stats);
     const auto end_ = std::chrono::steady_clock::now();
     m_lastRenderMs = std::chrono::duration<double, std::milli>(end_ - start_).count();
@@ -1010,6 +1066,27 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
                              player_.x, player_.y, player_.z, player_.floorHeight,
                              player_.ceilingHeight, player_.grounded ? "ground" : "air",
                              player_.sector, m_simulator.clock().droppedTicks()),
+                 kText);
+        int doorsOpen_ = 0;
+        int doorsMoving_ = 0;
+        for (const Simulation::Door& door_ : m_simulator.world().doors) {
+            if (door_.phase == Simulation::DoorPhase::Open) {
+                ++doorsOpen_;
+            } else if (door_.phase == Simulation::DoorPhase::Opening ||
+                       door_.phase == Simulation::DoorPhase::Closing) {
+                ++doorsMoving_;
+            }
+        }
+        int liftsMoving_ = 0;
+        for (const Simulation::Lift& lift_ : m_simulator.world().lifts) {
+            if (lift_.phase == Simulation::LiftPhase::Lowering ||
+                lift_.phase == Simulation::LiftPhase::Raising) {
+                ++liftsMoving_;
+            }
+        }
+        drawText(framebuffer, 8, playerY_ + 12,
+                 std::format("doors open {} moving {}  lifts moving {}  use E", doorsOpen_,
+                             doorsMoving_, liftsMoving_),
                  kText);
     }
 }
@@ -1148,6 +1225,23 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
                 return false;
             }
             config.animsPath = value_;
+        } else if (arg_ == "--synthetic") {
+            const char* value_ = needValue_("--synthetic");
+            if (value_ == nullptr) {
+                return false;
+            }
+            if (std::string_view(value_) != "interactive") {
+                error = "invalid --synthetic";
+                return false;
+            }
+            config.synthetic = true;
+        } else if (arg_ == "--use-reach") {
+            const char* value_ = needValue_("--use-reach");
+            if (value_ == nullptr || !parseDouble(value_, config.useReach) ||
+                config.useReach <= 0.0) {
+                error = "invalid --use-reach";
+                return false;
+            }
         } else if (arg_ == "--mouse-sensitivity") {
             const char* value_ = needValue_("--mouse-sensitivity");
             if (value_ == nullptr || !parseDouble(value_, config.mouseSensitivity) ||
@@ -1185,7 +1279,7 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
             return false;
         }
     }
-    if (config.wadPath.empty()) {
+    if (config.wadPath.empty() && !config.synthetic) {
         error = "missing WAD path";
         return false;
     }

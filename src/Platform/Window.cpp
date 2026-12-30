@@ -182,6 +182,9 @@ struct Window::Impl {
             case SDLK_M:
                 mapped_ = Key::M;
                 break;
+            case SDLK_E:
+                mapped_ = Key::E;
+                break;
             case SDLK_LSHIFT:
                 mapped_ = Key::LeftShift;
                 break;

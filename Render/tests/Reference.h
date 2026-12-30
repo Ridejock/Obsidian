@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <Render/Scene.h>
 #include <Render/Sprite.h>
 #include <Render/Types.h>
 
@@ -27,7 +28,8 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                      const View::Camera& camera, int width, int height,
                      std::vector<Render::SurfaceHit>& hits,
                      std::span<const Render::SpriteInstance> sprites = {},
-                     std::span<const Render::SpriteDef> defs = {});
+                     std::span<const Render::SpriteDef> defs = {},
+                     std::span<const Render::SectorHeight> heights = {});
 
 [[nodiscard]] ReferenceStats compareHits(const std::vector<Render::SurfaceHit>& rendered,
                                          const std::vector<Render::SurfaceHit>& reference,

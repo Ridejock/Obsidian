@@ -2,7 +2,7 @@
 
 Obsidian v0.1.0 is the rendering foundation. It is a modern C++20, software-rendered 2.5D game engine inspired by classic BSP-based rendering technology. The approach is hybrid: proven rendering algorithms combined with a modern architecture.
 
-The libraries load locally supplied WAD archives, decode indexed graphics and classic maps, and draw a first-person textured view with walls, planes, sky, masked surfaces, and sprites. This branch adds M9 player movement and collision. Doors, combat, AI, audio, and inventory remain out of scope. Commercial WADs are not included and must be supplied by the user. The per-milestone history is in [CHANGELOG.md](CHANGELOG.md).
+The libraries load locally supplied WAD archives, decode indexed graphics and classic maps, and draw a first-person textured view with walls, planes, sky, masked surfaces, and sprites. This branch adds M10 interactive doors, lifts, switches, and walk-over triggers. Combat, AI, audio, and inventory remain out of scope. Commercial WADs are not included and must be supplied by the user. The per-milestone history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Architecture
 
@@ -14,7 +14,7 @@ obsidian (application)
     ├── Map                  Classic map geometry, BSP tree, traversal
     ├── View                 Camera, world-to-camera transform, projection, near clip
     ├── Render               BSP wall projection, visplanes, sky, visibility, lighting
-    ├── Simulation           Fixed ticks, player state, movement, and collision
+    ├── Simulation           Fixed ticks, player state, movement, collision, and sector movers
     └── Obsidian platform    SDL3 window, streaming texture, present, resize
 
 obsidian-wadview             Graphical resource viewer
@@ -70,7 +70,7 @@ cmake --build build/render
 ctest --test-dir build/render --output-on-failure
 ```
 
-**Simulation** (`Obsidian::Simulation`) is a standalone static library. It has no SDL, RasterForge, Resources, Graphics, Map, View, or Render dependency, so movement and collision can be tested headless:
+**Simulation** (`Obsidian::Simulation`) is a standalone static library. It has no SDL, RasterForge, Resources, Graphics, Map, View, or Render dependency, so movement, collision, and interactive sector motion can be tested headless. The static map stays immutable. Dynamic floor and ceiling heights live in `Simulation::World` and are published as a read-only snapshot each tick. See `docs/m10-interactive-world.md`.
 
 ```bash
 cmake -S Simulation -B build/simulation -G Ninja -DCMAKE_BUILD_TYPE=Debug
@@ -280,6 +280,7 @@ Controls:
 | PageUp / PageDown | Raise / lower the spectator camera |
 | Tab | Cycle top-down, wireframe, and textured views |
 | G | Toggle player mode and spectator mode |
+| E | Use a nearby switch or door while player mode is active |
 | Shift | Run while player mode is active |
 | M | Release or recapture the mouse in player mode |
 | I | Toggle textured rendering statistics, and player collision stats in player mode, including dropped simulation ticks |
@@ -295,7 +296,7 @@ Controls:
 | Comma / Period | Previous / next subsector in front-to-back order |
 | Escape | Quit |
 
-Map Y points up. One-sided lines are drawn light grey; two-sided lines are drawn cyan. The top-down view also shows the camera, its field of view, and the current subsector. The perspective view is a wireframe debugger: segs are drawn with floor and ceiling heights from their sectors, and occluded lines may remain visible. The textured view draws opaque walls, textured floors and ceilings, sky, masked middles, and static map things as sprites. Thing-to-sprite mapping and animation sequences come from `data/doom-things.txt` and `data/doom-anims.txt`, or from `--sprites` and `--anims`. `--tick N` freezes animation at that simulation tick; otherwise the windowed viewer advances 35 ticks per second. If BSP data is unusable, wireframe and textured modes show a message and the top-down view keeps working. If PLAYPAL or COLORMAP is missing, textured mode shows a message and the other modes still work. Spectator camera keys work in every view. Spectator movement is frame-rate independent while keys are held. Player mode uses a 120 Hz simulation, WASD, mouse yaw, and cylinder collision; the camera is derived from player state and interpolated for display. `G` switches modes. The window shows the map name, camera pose, subsector, sector, zoom, spectator or player, and diagnostic total. `I` shows subsector, segment, column, pixel, occlusion, wall, plane, sky, span, masked, sprite, and overdraw counts; in player mode it also shows position, floor, ceiling, grounded state, and sector. CPU time is shown only in the window so headless images stay byte-identical. Headless textured mode prints the same counters to stdout. Headless runs stay in spectator mode so M8 frame hashes remain comparable. See `docs/m9-movement.md` for collision rules. Use the release preset for interactive textured viewing; a debug build can be slow:
+Map Y points up. One-sided lines are drawn light grey; two-sided lines are drawn cyan. The top-down view also shows the camera, its field of view, and the current subsector. The perspective view is a wireframe debugger: segs are drawn with floor and ceiling heights from their sectors, and occluded lines may remain visible. The textured view draws opaque walls, textured floors and ceilings, sky, masked middles, and static map things as sprites. Thing-to-sprite mapping and animation sequences come from `data/doom-things.txt` and `data/doom-anims.txt`, or from `--sprites` and `--anims`. `--tick N` freezes animation at that simulation tick; otherwise the windowed viewer advances 35 ticks per second. If BSP data is unusable, wireframe and textured modes show a message and the top-down view keeps working. If PLAYPAL or COLORMAP is missing, textured mode shows a message and the other modes still work. Spectator camera keys work in every view. Spectator movement is frame-rate independent while keys are held. Player mode uses a 120 Hz simulation, WASD, mouse yaw, and cylinder collision; the camera is derived from player state and interpolated for display. `G` switches modes. The window shows the map name, camera pose, subsector, sector, zoom, spectator or player, and diagnostic total. `I` shows subsector, segment, column, pixel, occlusion, wall, plane, sky, span, masked, sprite, and overdraw counts; in player mode it also shows position, floor, ceiling, grounded state, and sector. CPU time is shown only in the window so headless images stay byte-identical. Headless textured mode prints the same counters to stdout. Headless runs stay in spectator mode so M8 frame hashes remain comparable. See `docs/m9-movement.md` for collision rules and `docs/m10-interactive-world.md` for doors, lifts, and triggers. `--synthetic interactive` loads the original INTERACT playtest map. Use the release preset for interactive textured viewing; a debug build can be slow:
 
 ```bash
 cmake --preset release

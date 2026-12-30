@@ -69,6 +69,11 @@ struct ResolvedSpriteDef {
     std::vector<ResolvedSpriteFrame> frames;
 };
 
+struct SectorHeight {
+    double floor = 0.0;
+    double ceiling = 128.0;
+};
+
 // Prepared map, textures, flats, sky, lighting, animations and sprites.
 // Pointers into the catalog stay valid only while that catalog remains alive
 // and unmodified. prepare() resolves every sidedef name, sector flat and the
@@ -85,8 +90,17 @@ public:
     void setSpriteDefs(std::span<const SpriteDef> defs);
     void setSprites(std::span<const SpriteInstance> sprites);
     void setTick(int tick);
+    // Empty span restores the immutable map heights. Heights stay doubles so
+    // fractional mover positions are not truncated. Only sectors whose values
+    // change are marked dirty.
+    void setSectorHeights(std::span<const SectorHeight> heights);
+    void clearSectorHeights();
 
     [[nodiscard]] bool ready() const { return m_ready; }
+    [[nodiscard]] double floorHeight(std::size_t sector) const;
+    [[nodiscard]] double ceilingHeight(std::size_t sector) const;
+    [[nodiscard]] std::uint64_t heightVersion() const { return m_heightVersion; }
+    [[nodiscard]] const std::vector<int>& dirtySectors() const { return m_dirtySectors; }
     [[nodiscard]] const Map::Level* level() const { return m_level; }
     [[nodiscard]] const std::vector<ResolvedSide>& sides() const { return m_sides; }
     [[nodiscard]] const std::vector<ResolvedSector>& sectors() const { return m_sectors; }
@@ -166,6 +180,9 @@ private:
     int m_tick = 0;
     bool m_skyMissing = false;
     bool m_ready = false;
+    std::vector<SectorHeight> m_heights;
+    std::vector<int> m_dirtySectors;
+    std::uint64_t m_heightVersion = 0;
 };
 
 } // namespace Render

@@ -14,4 +14,8 @@ inline constexpr std::uint16_t kLinedefBlocking = 0x0001u;
 
 [[nodiscard]] Simulation::World collisionWorldFromLevel(const Map::Level& level);
 
+// Translate a documented subset of classic linedef specials into generic
+// Simulation actions. Unsupported specials are ignored. Keyed doors stay inert.
+void attachMapActions(const Map::Level& level, Simulation::World& world);
+
 } // namespace Obsidian

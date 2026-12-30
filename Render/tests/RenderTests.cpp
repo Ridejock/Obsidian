@@ -10,6 +10,7 @@
 #include <Graphics/Catalog.h>
 #include <Map/MapSet.h>
 #include <RasterForge/Framebuffer.h>
+#include <RasterForge/Hash.h>
 #include <Render/Renderer.h>
 #include <Render/Scene.h>
 #include <Render/Types.h>
@@ -1430,4 +1431,60 @@ TEST(ZeroHeightSectorFillsFloorAndCeiling)
         }
     }
     CHECK_EQ(filled_, 48 * 32);
+}
+
+TEST(DynamicHeightsMatchIndependentReference)
+{
+    Loaded loaded_ = loadWad(RenderFixture::texturedSquare());
+    CHECK(!loaded_.maps.maps().empty());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    std::vector<Render::SectorHeight> heights_(loaded_.maps.maps()[0].sectors().size());
+    for (std::size_t i_ = 0; i_ < heights_.size(); ++i_) {
+        heights_[i_].floor =
+            static_cast<double>(loaded_.maps.maps()[0].sectors()[i_].floorHeight) + 0.5;
+        heights_[i_].ceiling =
+            static_cast<double>(loaded_.maps.maps()[0].sectors()[i_].ceilingHeight) - 0.25;
+    }
+    scene_.setSectorHeights(heights_);
+    CHECK(!scene_.dirtySectors().empty());
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 40);
+    CHECK(framebuffer_.has_value());
+    Render::Renderer renderer_;
+    std::vector<Render::SurfaceHit> rendered_;
+    std::vector<Render::SurfaceHit> reference_;
+    const View::Camera camera_ = lookCamera(32.0, 32.0, 41.0, 0.0);
+    renderer_.render(*framebuffer_, scene_, camera_, nullptr, &rendered_);
+    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 64, 40, reference_,
+                                {}, {}, heights_);
+    const RenderTest::ReferenceStats stats_ = RenderTest::compareHits(rendered_, reference_, 64, 40);
+    CHECK(stats_.mismatches == 0);
+}
+
+TEST(UnchangedHeightsStayAtMapDefaults)
+{
+    Loaded loaded_ = loadWad(RenderFixture::texturedSquare());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    CHECK(std::abs(scene_.floorHeight(0) -
+                   static_cast<double>(loaded_.maps.maps()[0].sectors()[0].floorHeight)) < 1.0e-12);
+    auto framebufferA_ = RasterForge::Framebuffer::tryCreate(64, 40);
+    auto framebufferB_ = RasterForge::Framebuffer::tryCreate(64, 40);
+    CHECK(framebufferA_.has_value());
+    CHECK(framebufferB_.has_value());
+    Render::Renderer renderer_;
+    const View::Camera camera_ = lookCamera(32.0, 32.0, 41.0, 15.0);
+    renderer_.render(*framebufferA_, scene_, camera_);
+    std::vector<Render::SectorHeight> heights_(loaded_.maps.maps()[0].sectors().size());
+    for (std::size_t i_ = 0; i_ < heights_.size(); ++i_) {
+        heights_[i_].floor = static_cast<double>(loaded_.maps.maps()[0].sectors()[i_].floorHeight);
+        heights_[i_].ceiling =
+            static_cast<double>(loaded_.maps.maps()[0].sectors()[i_].ceilingHeight);
+    }
+    scene_.setSectorHeights(heights_);
+    CHECK(scene_.dirtySectors().empty());
+    renderer_.render(*framebufferB_, scene_, camera_);
+    CHECK(RasterForge::hashVisible(*framebufferA_) == RasterForge::hashVisible(*framebufferB_));
 }

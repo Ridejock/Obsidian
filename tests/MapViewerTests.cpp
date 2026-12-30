@@ -510,7 +510,7 @@ TEST(CollisionAdapterTranslatesBlockingAndSpawnsPlayer)
     CHECK(session_.statusLine().find("player") != std::string::npos);
     const double startX_ = session_.player().x;
     for (int i_ = 0; i_ < 30; ++i_) {
-        session_.tickPlayer(1.0 / 60.0, true, false, false, false, false, false, false);
+        session_.tickPlayer(1.0 / 60.0, true, false, false, false, false, false, false, false);
     }
     CHECK(session_.player().x > startX_);
     CHECK(session_.player().x < 256.0 - 16.0 + 0.5);

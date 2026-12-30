@@ -55,6 +55,7 @@ add_library(ObsidianMapViewer STATIC
     MapViewer/MapViewerSession.cpp
     MapViewer/SpriteLoad.cpp
     MapViewer/CollisionWorld.cpp
+    MapViewer/InteractiveMap.cpp
     Viewer/Font.cpp
 )
 target_include_directories(ObsidianMapViewer

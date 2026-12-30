@@ -286,7 +286,7 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
         plane_.maxX = -1;
     }
 
-    auto findPlane_ = [&](int planeHeight, int light, int sector, const std::uint8_t* texels,
+    auto findPlane_ = [&](double planeHeight, int light, int sector, const std::uint8_t* texels,
                           int texWidth, int texHeight, bool sky, bool ceiling, int x) -> VisPlane& {
         for (std::size_t i_ = 0; i_ < m_planeCount; ++i_) {
             VisPlane& plane_ = m_planes[i_];
@@ -317,7 +317,7 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
         return plane_;
     };
 
-    auto recordInterval_ = [&](int x, int y0, int y1, int planeHeight, int light, int sector,
+    auto recordInterval_ = [&](int x, int y0, int y1, double planeHeight, int light, int sector,
                                const std::uint8_t* texels, int texWidth, int texHeight, bool sky,
                                bool ceiling, bool occlude = true) {
         if (x < 0 || x >= width_ || y0 >= y1) {
@@ -469,14 +469,20 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
             // Front heights, light and clip decisions use the subsector sector.
             // Textures and offsets stay on the seg's own sidedef. The back
             // sector comes from the other side of the linedef.
-            const double frontFloor_ = static_cast<double>(sector_.floorHeight);
-            const double frontCeil_ = static_cast<double>(sector_.ceilingHeight);
-            const double backFloor_ = backSector_ != nullptr
-                                          ? static_cast<double>(backSector_->floorHeight)
-                                          : frontFloor_;
-            const double backCeil_ = backSector_ != nullptr
-                                         ? static_cast<double>(backSector_->ceilingHeight)
-                                         : frontCeil_;
+            const double frontFloor_ = scene.floorHeight(*sectorIndex_);
+            const double frontCeil_ = scene.ceilingHeight(*sectorIndex_);
+            std::uint16_t backSectorIndex_ = 0;
+            bool haveBack_ = false;
+            if (backSector_ != nullptr) {
+                const std::uint16_t backSide_ =
+                    seg_.direction == 0 ? line_.backSidedef : line_.frontSidedef;
+                if (backSide_ < level_.sidedefs().size()) {
+                    backSectorIndex_ = level_.sidedefs()[backSide_].sector;
+                    haveBack_ = backSectorIndex_ < level_.sectors().size();
+                }
+            }
+            const double backFloor_ = haveBack_ ? scene.floorHeight(backSectorIndex_) : frontFloor_;
+            const double backCeil_ = haveBack_ ? scene.ceilingHeight(backSectorIndex_) : frontCeil_;
             const double openingBottom_ = std::max(frontFloor_, backFloor_);
             const double openingTop_ = std::min(frontCeil_, backCeil_);
             const bool closedOpening_ =
@@ -611,11 +617,11 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                 const int fillFloor0_ = std::max(clip_.top, spanBot_);
                 const int fillFloor1_ = clip_.bottom;
                 if (fillCeil0_ < fillCeil1_) {
-                    recordInterval_(x_, fillCeil0_, fillCeil1_, sector_.ceilingHeight, light_,
+                    recordInterval_(x_, fillCeil0_, fillCeil1_, frontCeil_, light_,
                                     sectorId_, ceilTexels_, ceilTexW_, ceilTexH_, skyCeil_, true);
                 }
                 if (fillFloor0_ < fillFloor1_) {
-                    recordInterval_(x_, fillFloor0_, fillFloor1_, sector_.floorHeight, light_,
+                    recordInterval_(x_, fillFloor0_, fillFloor1_, frontFloor_, light_,
                                     sectorId_, floorTexels_, floorTexW_, floorTexH_, skyFloor_,
                                     false);
                 }
@@ -625,7 +631,7 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                     int draw1_ = std::min({wallBot_, clip_.bottom, y1});
                     draw0_ = std::max(draw0_, y0);
                     if (draw0_ < draw1_) {
-                        recordInterval_(x_, draw0_, draw1_, sector_.ceilingHeight, light_,
+                        recordInterval_(x_, draw0_, draw1_, frontCeil_, light_,
                                         sectorId_, scene.skyTexels(), scene.skyWidth(),
                                         scene.skyHeight(), true, true, false);
                         Occluder skyOcc_;
@@ -834,8 +840,7 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                             const double skyDy_ = static_cast<double>(height_) * 0.5 -
                                                   (static_cast<double>(y_) + 0.5);
                             if (std::abs(skyDy_) > kHorizonEps) {
-                                hit_.depth = (static_cast<double>(plane_.height) - camera.z) *
-                                             focal_ / skyDy_;
+                                hit_.depth = (plane_.height - camera.z) * focal_ / skyDy_;
                             }
                             writeHit(hits, width_, height_, sx_, y_, hit_);
                         }
@@ -850,7 +855,7 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                 const double dy_ = static_cast<double>(height_) * 0.5 - screenY_;
                 double depth_ = 0.0;
                 if (std::abs(dy_) > kHorizonEps) {
-                    depth_ = (static_cast<double>(plane_.height) - camera.z) * focal_ / dy_;
+                    depth_ = (plane_.height - camera.z) * focal_ / dy_;
                 }
                 if (!(depth_ > 0.0) || !std::isfinite(depth_)) {
                     // Edge-on or horizon rows still receive a deterministic
@@ -1060,7 +1065,7 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                     continue;
                 }
                 const double planeDepth_ =
-                    (static_cast<double>(plane_.height) - camera.z) * focal_ / dy_;
+                    (plane_.height - camera.z) * focal_ / dy_;
                 if (planeDepth_ > 0.0 && std::isfinite(planeDepth_)) {
                     m_nearDepth[static_cast<std::size_t>(y_)] =
                         std::min(m_nearDepth[static_cast<std::size_t>(y_)], planeDepth_);
