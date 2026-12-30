@@ -1,6 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Original animation sequences for the Obsidian map viewer.
 # Format: wall|flat ticksPerFrame frame [frame ...]
+# Classic Doom stores each cycle as a start name and an end name, then uses
+# every texture or flat between those names in resource order. These lists
+# spell out the DOOM2 frames for those ranges. FIRELAV2 sits immediately
+# before FIRELAV3, so the lava-fire cycle is FIRELAV3 FIRELAVA only.
+# If two sequences of the same kind share a frame, both stay loaded, the
+# overlap is reported once with both sequence names, and the first sequence
+# in this file wins.
 
 flat 8 NUKAGE1 NUKAGE2 NUKAGE3
 flat 8 FWATER1 FWATER2 FWATER3 FWATER4
@@ -16,9 +23,9 @@ wall 8 BLODGR1 BLODGR2 BLODGR3 BLODGR4
 wall 8 SLADRIP1 SLADRIP2 SLADRIP3
 wall 8 BLODRIP1 BLODRIP2 BLODRIP3 BLODRIP4
 wall 8 FIREBLU1 FIREBLU2
-wall 8 FIRELAV2 FIRELAV3 FIRELAVA
+wall 8 FIRELAV3 FIRELAVA
 wall 8 FIREMAG1 FIREMAG2 FIREMAG3
-wall 8 FIREWALA FIREWALL
+wall 8 FIREWALA FIREWALB FIREWALL
 wall 8 GSTFONT1 GSTFONT2 GSTFONT3
 wall 8 ROCKRED1 ROCKRED2 ROCKRED3
 wall 8 BFALL1 BFALL2 BFALL3 BFALL4

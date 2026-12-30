@@ -967,6 +967,9 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
         }
         int light_ = 255;
         int sectorId_ = -1;
+        // A sprite exactly on a BSP partition takes the sector chosen by
+        // Map::findSector. That lookup uses the classic point-on-side tie
+        // rule, so the boundary side is deterministic.
         if (const auto sector_ = Map::findSector(level_, sprite_.x, sprite_.y)) {
             sectorId_ = static_cast<int>(*sector_);
             if (*sector_ < level_.sectors().size()) {

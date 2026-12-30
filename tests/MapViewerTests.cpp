@@ -470,9 +470,14 @@ TEST(OverlappingAnimationSequencesAreReportedOnce)
     Obsidian::ViewerSpriteData data_;
     std::string error_;
     CHECK(Obsidian::loadViewerSpriteData({}, anims_.path, data_, error_));
-    CHECK_EQ(data_.animations.size(), static_cast<std::size_t>(1));
-    CHECK_EQ(data_.notes.size(), static_cast<std::size_t>(1));
-    CHECK(data_.notes[0].find("overlapping animation") != std::string::npos);
+    CHECK_EQ(data_.animations.size(), static_cast<std::size_t>(3));
+    CHECK_EQ(data_.notes.size(), static_cast<std::size_t>(3));
+    CHECK(data_.notes[0].find("wall FIRELAV3..FIRELAVA") != std::string::npos);
+    CHECK(data_.notes[0].find("wall FIRELAV2..FIRELAV3") != std::string::npos);
+    CHECK(data_.notes[1].find("wall FIRELAV3..FIRELAVA") != std::string::npos);
+    CHECK(data_.notes[1].find("wall FIRELAV2..FIRELAVA") != std::string::npos);
+    CHECK(data_.notes[2].find("wall FIRELAV2..FIRELAV3") != std::string::npos);
+    CHECK(data_.notes[2].find("wall FIRELAV2..FIRELAVA") != std::string::npos);
 }
 
 TEST(MapViewerCliRequiresWad)

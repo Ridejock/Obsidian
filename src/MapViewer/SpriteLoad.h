@@ -20,6 +20,10 @@ struct ViewerSpriteData {
     std::vector<std::string> notes;
 };
 
+// Loads thing mappings and animation sequences. Overlapping sequences of the
+// same kind are all kept. Each overlap is reported once in data.notes with
+// both sequence names. The first sequence in the file wins when a frame
+// belongs to more than one sequence.
 [[nodiscard]] bool loadViewerSpriteData(const std::filesystem::path& thingsPath,
                                         const std::filesystem::path& animsPath,
                                         ViewerSpriteData& data, std::string& error);

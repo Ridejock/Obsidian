@@ -279,11 +279,11 @@ TEST(MaskedTextureColumnReportsCoveredTexelsOnce)
         int texel[4]{};
     } seen_;
     auto record_ = [](void* context, int y, int texel) {
-        auto& seen_ = *static_cast<Seen*>(context);
-        if (seen_.count < 4) {
-            seen_.y[seen_.count] = y;
-            seen_.texel[seen_.count] = texel;
-            ++seen_.count;
+        auto& recorded_ = *static_cast<Seen*>(context);
+        if (recorded_.count < 4) {
+            recorded_.y[recorded_.count] = y;
+            recorded_.texel[recorded_.count] = texel;
+            ++recorded_.count;
         }
     };
     CHECK_EQ(RasterForge::drawMaskedTextureColumn(*framebuffer_, 1, 0, 4, view_, 0.0, 1.0, colors_,

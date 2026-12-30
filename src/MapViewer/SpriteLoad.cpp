@@ -135,11 +135,18 @@ bool loadViewerSpriteData(const std::filesystem::path& thingsPath,
             if (sequence_.frames.size() < 2) {
                 continue;
             }
-            bool overlap_ = false;
+            auto sequenceName_ = [](const Render::AnimSequence& sequence) {
+                std::string name_ = sequence.kind == Render::AnimKind::Flat ? "flat " : "wall ";
+                name_ += sequence.frames.front();
+                name_ += "..";
+                name_ += sequence.frames.back();
+                return name_;
+            };
             for (const Render::AnimSequence& existing_ : data.animations) {
                 if (existing_.kind != sequence_.kind) {
                     continue;
                 }
+                bool overlap_ = false;
                 for (const std::string& candidate_ : sequence_.frames) {
                     for (const std::string& seen_ : existing_.frames) {
                         if (candidate_ == seen_) {
@@ -147,9 +154,11 @@ bool loadViewerSpriteData(const std::filesystem::path& thingsPath,
                         }
                     }
                 }
-            }
-            if (overlap_) {
-                const std::string note_ = "overlapping animation " + sequence_.frames.front();
+                if (!overlap_) {
+                    continue;
+                }
+                const std::string note_ = "overlapping animation " + sequenceName_(existing_) +
+                                          " and " + sequenceName_(sequence_);
                 bool known_ = false;
                 for (const std::string& existingNote_ : data.notes) {
                     if (existingNote_ == note_) {
@@ -159,7 +168,6 @@ bool loadViewerSpriteData(const std::filesystem::path& thingsPath,
                 if (!known_) {
                     data.notes.push_back(note_);
                 }
-                continue;
             }
             data.animations.push_back(std::move(sequence_));
         }
