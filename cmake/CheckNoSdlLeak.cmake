@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Ervin Ashley
 
 # Fail if SDL headers or types appear outside the platform implementation.
-# Also fail if Resources or Graphics depend on SDL, and if RasterForge depends
-# on Resources or Graphics.
+# Also fail if Resources, Graphics, or Map depend on SDL, and if RasterForge
+# depends on Resources, Graphics, or Map.
 # Usage:
 #   cmake -D OBSIDIAN_SOURCE_DIR=<root> -P cmake/CheckNoSdlLeak.cmake
 
@@ -15,6 +15,7 @@ set(public_roots
     "${OBSIDIAN_SOURCE_DIR}/RasterForge"
     "${OBSIDIAN_SOURCE_DIR}/Resources"
     "${OBSIDIAN_SOURCE_DIR}/Graphics"
+    "${OBSIDIAN_SOURCE_DIR}/Map"
     "${OBSIDIAN_SOURCE_DIR}/include"
 )
 
@@ -60,6 +61,22 @@ function(obsidian_scan_graphics_file path)
     endif()
 endfunction()
 
+function(obsidian_scan_map_file path)
+    file(READ "${path}" contents)
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]SDL")
+        message(SEND_ERROR "SDL include found in ${path}")
+        set(failed TRUE PARENT_SCOPE)
+    endif()
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]RasterForge")
+        message(SEND_ERROR "RasterForge include found in ${path}")
+        set(failed TRUE PARENT_SCOPE)
+    endif()
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]Graphics")
+        message(SEND_ERROR "Graphics include found in ${path}")
+        set(failed TRUE PARENT_SCOPE)
+    endif()
+endfunction()
+
 foreach(root IN LISTS public_roots)
     if(EXISTS "${root}")
         file(GLOB_RECURSE headers
@@ -90,6 +107,10 @@ foreach(src IN LISTS rasterforge_sources)
         message(SEND_ERROR "Graphics include found in ${src}")
         set(failed TRUE)
     endif()
+    if(raster_contents MATCHES "#[ \t]*include[ \t]*[<\"]Map")
+        message(SEND_ERROR "Map include found in ${src}")
+        set(failed TRUE)
+    endif()
 endforeach()
 
 file(GLOB_RECURSE resources_sources
@@ -112,6 +133,16 @@ foreach(src IN LISTS graphics_sources)
     obsidian_scan_graphics_file("${src}")
 endforeach()
 
+file(GLOB_RECURSE map_sources
+    "${OBSIDIAN_SOURCE_DIR}/Map/*.c"
+    "${OBSIDIAN_SOURCE_DIR}/Map/*.cpp"
+    "${OBSIDIAN_SOURCE_DIR}/Map/*.h"
+    "${OBSIDIAN_SOURCE_DIR}/Map/*.hpp"
+)
+foreach(src IN LISTS map_sources)
+    obsidian_scan_map_file("${src}")
+endforeach()
+
 file(GLOB platform_headers "${OBSIDIAN_SOURCE_DIR}/include/Obsidian/*.h")
 foreach(header IN LISTS platform_headers)
     obsidian_scan_file("${header}" TRUE)
@@ -121,4 +152,4 @@ if(failed)
     message(FATAL_ERROR "SDL leaked outside the platform implementation")
 endif()
 
-message(STATUS "No SDL headers or types in public headers, RasterForge, Resources, or Graphics")
+message(STATUS "No SDL headers or types in public headers, RasterForge, Resources, Graphics, or Map")

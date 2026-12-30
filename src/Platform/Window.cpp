@@ -37,7 +37,9 @@ struct Window::Impl {
     int textureWidth = 0;
     int textureHeight = 0;
     bool closeRequested = false;
+    bool redrawRequested = false;
     std::vector<KeyEvent> keyEvents;
+    std::vector<PointerEvent> pointerEvents;
 
     ~Impl()
     {
@@ -56,6 +58,32 @@ struct Window::Impl {
     {
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
             closeRequested = true;
+        }
+        if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+            event.type == SDL_EVENT_WINDOW_EXPOSED || event.type == SDL_EVENT_WINDOW_RESTORED) {
+            redrawRequested = true;
+        }
+        if (event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+            event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_MOUSE_WHEEL) {
+            PointerEvent pointer_;
+            if (event.type == SDL_EVENT_MOUSE_MOTION) {
+                pointer_.kind = PointerKind::Motion;
+                pointer_.x = static_cast<int>(event.motion.x);
+                pointer_.y = static_cast<int>(event.motion.y);
+            } else if (event.type == SDL_EVENT_MOUSE_WHEEL) {
+                pointer_.kind = PointerKind::Wheel;
+                pointer_.x = static_cast<int>(event.wheel.mouse_x);
+                pointer_.y = static_cast<int>(event.wheel.mouse_y);
+                pointer_.wheelY = event.wheel.y;
+            } else {
+                pointer_.kind = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? PointerKind::ButtonDown
+                                                                         : PointerKind::ButtonUp;
+                pointer_.x = static_cast<int>(event.button.x);
+                pointer_.y = static_cast<int>(event.button.y);
+                pointer_.button = static_cast<int>(event.button.button);
+            }
+            pointerEvents.push_back(pointer_);
+            redrawRequested = true;
         }
         if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
             closeRequested = true;
@@ -92,6 +120,39 @@ struct Window::Impl {
                 break;
             case SDLK_PLUS:
                 mapped_ = Key::Plus;
+                break;
+            case SDLK_W:
+                mapped_ = Key::W;
+                break;
+            case SDLK_A:
+                mapped_ = Key::A;
+                break;
+            case SDLK_S:
+                mapped_ = Key::S;
+                break;
+            case SDLK_D:
+                mapped_ = Key::D;
+                break;
+            case SDLK_R:
+                mapped_ = Key::R;
+                break;
+            case SDLK_F:
+                mapped_ = Key::F;
+                break;
+            case SDLK_HOME:
+                mapped_ = Key::Home;
+                break;
+            case SDLK_PAGEUP:
+                mapped_ = Key::PageUp;
+                break;
+            case SDLK_PAGEDOWN:
+                mapped_ = Key::PageDown;
+                break;
+            case SDLK_LEFTBRACKET:
+                mapped_ = Key::LeftBracket;
+                break;
+            case SDLK_RIGHTBRACKET:
+                mapped_ = Key::RightBracket;
                 break;
             default:
                 break;
@@ -185,6 +246,33 @@ std::vector<KeyEvent> Window::takeKeyEvents()
     std::vector<KeyEvent> events_ = std::move(m_impl->keyEvents);
     m_impl->keyEvents.clear();
     return events_;
+}
+
+std::vector<PointerEvent> Window::takePointerEvents()
+{
+    std::vector<PointerEvent> events_ = std::move(m_impl->pointerEvents);
+    m_impl->pointerEvents.clear();
+    return events_;
+}
+
+bool Window::takeRedrawRequest()
+{
+    const bool requested_ = m_impl->redrawRequested;
+    m_impl->redrawRequested = false;
+    return requested_;
+}
+
+bool Window::mapToFramebuffer(int windowX, int windowY, int& framebufferX, int& framebufferY) const
+{
+    float mappedX_ = 0.0f;
+    float mappedY_ = 0.0f;
+    if (!SDL_RenderCoordinatesFromWindow(m_impl->renderer, static_cast<float>(windowX),
+                                         static_cast<float>(windowY), &mappedX_, &mappedY_)) {
+        return false;
+    }
+    framebufferX = static_cast<int>(mappedX_);
+    framebufferY = static_cast<int>(mappedY_);
+    return true;
 }
 
 bool Window::shouldClose() const
