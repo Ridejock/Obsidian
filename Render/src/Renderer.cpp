@@ -7,43 +7,19 @@
 #include <Map/Level.h>
 #include <Map/Types.h>
 #include <RasterForge/Column.h>
+#include <RasterForge/Span.h>
 #include <View/Projection.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <string_view>
+#include <numbers>
 
 namespace Render {
 namespace {
 
 constexpr RasterForge::Color kBackground{12, 14, 18, 255};
-constexpr RasterForge::Color kFloorBase{48, 92, 48, 255};
-constexpr RasterForge::Color kCeilingBase{48, 64, 110, 255};
-constexpr RasterForge::Color kSkyBase{96, 148, 210, 255};
 constexpr RasterForge::Color kUncovered{40, 40, 40, 255};
-
-[[nodiscard]] bool namesEqualIgnoreCase(std::string_view a, std::string_view b)
-{
-    if (a.size() != b.size()) {
-        return false;
-    }
-    for (std::size_t i_ = 0; i_ < a.size(); ++i_) {
-        const unsigned char ca_ = static_cast<unsigned char>(a[i_]);
-        const unsigned char cb_ = static_cast<unsigned char>(b[i_]);
-        const unsigned char la_ = ca_ >= 'A' && ca_ <= 'Z' ? static_cast<unsigned char>(ca_ + 32) : ca_;
-        const unsigned char lb_ = cb_ >= 'A' && cb_ <= 'Z' ? static_cast<unsigned char>(cb_ + 32) : cb_;
-        if (la_ != lb_) {
-            return false;
-        }
-    }
-    return true;
-}
-
-[[nodiscard]] bool isSkyFlat(std::string_view name)
-{
-    return namesEqualIgnoreCase(name, "F_SKY1");
-}
 
 [[nodiscard]] int wrapIndex(double value, int size)
 {
@@ -52,6 +28,9 @@ constexpr RasterForge::Color kUncovered{40, 40, 40, 255};
     }
     const double sizeD_ = static_cast<double>(size);
     double wrapped_ = std::fmod(value, sizeD_);
+    if (!std::isfinite(wrapped_)) {
+        return 0;
+    }
     if (wrapped_ < 0.0) {
         wrapped_ += sizeD_;
     }
@@ -92,21 +71,22 @@ void writeHit(std::vector<SurfaceHit>* hits, int width, int height, int x, int y
         hit;
 }
 
-int fillSpan(RasterForge::Framebuffer& framebuffer, int x, int firstY, int endY, RasterForge::Color color,
-             std::vector<SurfaceHit>* hits, SurfaceHit hit)
+void notePixel(std::vector<std::uint8_t>& coverage, int width, int height, int x, int y,
+               FrameStats& stats)
 {
-    if (x < 0 || x >= framebuffer.width() || firstY >= endY) {
-        return 0;
+    if (x < 0 || y < 0 || x >= width || y >= height) {
+        return;
     }
-    int y0_ = std::max(firstY, 0);
-    int y1_ = std::min(endY, framebuffer.height());
-    int written_ = 0;
-    for (int y_ = y0_; y_ < y1_; ++y_) {
-        framebuffer.setPixel(x, y_, color);
-        writeHit(hits, framebuffer.width(), framebuffer.height(), x, y_, hit);
-        ++written_;
+    const std::size_t index_ =
+        static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
+    if (index_ >= coverage.size()) {
+        return;
     }
-    return written_;
+    if (coverage[index_] != 0) {
+        ++stats.overdraw;
+    } else {
+        coverage[index_] = 1;
+    }
 }
 
 struct WallEnds {
@@ -121,6 +101,7 @@ struct WallEnds {
 // walker has no near plane; both agree that a front-facing hit with
 // positive depth owns the column.
 inline constexpr double kCoverageNear = 1.0e-4;
+inline constexpr double kHorizonEps = 1.0e-12;
 
 [[nodiscard]] bool clipWall(WallEnds& wall, double nearPlane)
 {
@@ -184,6 +165,76 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
     }
 
     m_clips.assign(static_cast<std::size_t>(width_), ColumnClip{0, height_});
+    const std::size_t pixelCount_ =
+        static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_);
+    if (m_coverage.size() != pixelCount_) {
+        m_coverage.assign(pixelCount_, 0);
+    } else {
+        std::fill(m_coverage.begin(), m_coverage.end(), std::uint8_t{0});
+    }
+
+    m_planeCount = 0;
+    for (VisPlane& plane_ : m_planes) {
+        if (static_cast<int>(plane_.top.size()) != width_) {
+            plane_.top.assign(static_cast<std::size_t>(width_), -1);
+            plane_.bottom.assign(static_cast<std::size_t>(width_), 0);
+        } else {
+            std::fill(plane_.top.begin(), plane_.top.end(), -1);
+        }
+        plane_.minX = width_;
+        plane_.maxX = -1;
+    }
+
+    auto findPlane_ = [&](int planeHeight, int light, int sector, const std::uint8_t* texels,
+                          int texWidth, int texHeight, bool sky, bool ceiling, int x) -> VisPlane& {
+        for (std::size_t i_ = 0; i_ < m_planeCount; ++i_) {
+            VisPlane& plane_ = m_planes[i_];
+            if (plane_.height == planeHeight && plane_.light == light && plane_.texels == texels &&
+                plane_.sky == sky && plane_.ceiling == ceiling &&
+                plane_.top[static_cast<std::size_t>(x)] < 0) {
+                return plane_;
+            }
+        }
+        if (m_planeCount == m_planes.size()) {
+            m_planes.emplace_back();
+            VisPlane& created_ = m_planes.back();
+            created_.top.assign(static_cast<std::size_t>(width_), -1);
+            created_.bottom.assign(static_cast<std::size_t>(width_), 0);
+        }
+        VisPlane& plane_ = m_planes[m_planeCount++];
+        plane_.height = planeHeight;
+        plane_.light = light;
+        plane_.sector = sector;
+        plane_.texels = texels;
+        plane_.texWidth = texWidth;
+        plane_.texHeight = texHeight;
+        plane_.sky = sky;
+        plane_.ceiling = ceiling;
+        plane_.minX = width_;
+        plane_.maxX = -1;
+        std::fill(plane_.top.begin(), plane_.top.end(), -1);
+        return plane_;
+    };
+
+    auto recordInterval_ = [&](int x, int y0, int y1, int planeHeight, int light, int sector,
+                               const std::uint8_t* texels, int texWidth, int texHeight, bool sky,
+                               bool ceiling) {
+        if (x < 0 || x >= width_ || y0 >= y1) {
+            return;
+        }
+        int top_ = std::max(y0, 0);
+        int bot_ = std::min(y1, height_);
+        if (top_ >= bot_) {
+            return;
+        }
+        VisPlane& plane_ =
+            findPlane_(planeHeight, light, sector, texels, texWidth, texHeight, sky, ceiling, x);
+        plane_.top[static_cast<std::size_t>(x)] = top_;
+        plane_.bottom[static_cast<std::size_t>(x)] = bot_;
+        plane_.minX = std::min(plane_.minX, x);
+        plane_.maxX = std::max(plane_.maxX, x);
+    };
+
     int closed_ = 0;
 
     Map::traverseFrontToBack(level_, camera.x, camera.y, m_walk);
@@ -201,16 +252,30 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
             continue;
         }
         const auto sectorIndex_ = level_.subsectorSector(subIndex_);
-        if (!sectorIndex_ || *sectorIndex_ >= level_.sectors().size()) {
+        if (!sectorIndex_ || *sectorIndex_ >= level_.sectors().size() ||
+            *sectorIndex_ >= scene.sectors().size()) {
             continue;
         }
         const Map::Sector& sector_ = level_.sectors()[*sectorIndex_];
+        const ResolvedSector& resolvedSector_ = scene.sectors()[*sectorIndex_];
         const int light_ = static_cast<int>(sector_.lightLevel);
         const int table_ = scene.lightTableFor(light_);
         const RasterForge::ColorTable& colors_ = scene.litColors(table_);
-        const RasterForge::Color floorColor_ = dimColor(kFloorBase, light_);
-        const RasterForge::Color ceilingColor_ = dimColor(kCeilingBase, light_);
-        const RasterForge::Color skyColor_ = dimColor(kSkyBase, light_);
+        const int sectorId_ = static_cast<int>(*sectorIndex_);
+        const bool skyCeil_ = resolvedSector_.ceiling.sky;
+        const bool skyFloor_ = resolvedSector_.floor.sky;
+        const std::uint8_t* ceilTexels_ =
+            skyCeil_ ? scene.skyTexels()
+                     : (resolvedSector_.ceiling.texels != nullptr ? resolvedSector_.ceiling.texels
+                                                                  : scene.fallbackFlat());
+        const std::uint8_t* floorTexels_ =
+            skyFloor_ ? scene.skyTexels()
+                      : (resolvedSector_.floor.texels != nullptr ? resolvedSector_.floor.texels
+                                                                 : scene.fallbackFlat());
+        const int ceilTexW_ = skyCeil_ ? scene.skyWidth() : kFlatSize;
+        const int ceilTexH_ = skyCeil_ ? scene.skyHeight() : kFlatSize;
+        const int floorTexW_ = skyFloor_ ? scene.skyWidth() : kFlatSize;
+        const int floorTexH_ = skyFloor_ ? scene.skyHeight() : kFlatSize;
 
         const Map::Subsector& sub_ = level_.subsectors()[subIndex_];
         for (std::uint16_t s_ = 0; s_ < sub_.segCount; ++s_) {
@@ -300,9 +365,17 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
             const double openingTop_ = std::min(frontCeil_, backCeil_);
             const bool closedOpening_ = !twoSided_ || backSector_ == nullptr ||
                                         !(openingTop_ > openingBottom_);
-            const bool skyUpper_ = twoSided_ && backSector_ != nullptr &&
-                                   isSkyFlat(sector_.ceilingTexture) &&
-                                   isSkyFlat(backSector_->ceilingTexture);
+            bool skyUpper_ = false;
+            if (twoSided_ && backSector_ != nullptr && skyCeil_) {
+                const std::uint16_t backSide_ =
+                    seg_.direction == 0 ? line_.backSidedef : line_.frontSidedef;
+                if (backSide_ < level_.sidedefs().size()) {
+                    const std::uint16_t skyBackSector_ = level_.sidedefs()[backSide_].sector;
+                    if (skyBackSector_ < scene.sectors().size()) {
+                        skyUpper_ = scene.sectors()[skyBackSector_].ceiling.sky;
+                    }
+                }
+            }
 
             const double qA_ = 1.0 / wall_.a.depth;
             const double qB_ = 1.0 / wall_.b.depth;
@@ -365,8 +438,12 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                     const int wrote_ = RasterForge::drawTextureColumn(
                         framebuffer, x_, draw0_, draw1_, column_, v_, vStep_, colors_, kUncovered);
                     stats_.pixelsWritten += static_cast<std::size_t>(wrote_);
+                    stats_.wallPixels += static_cast<std::size_t>(wrote_);
                     if (wrote_ > 0) {
                         ++stats_.columnsRasterized;
+                    }
+                    for (int y_ = std::max(draw0_, 0); y_ < std::min(draw1_, height_); ++y_) {
+                        notePixel(m_coverage, width_, height_, x_, y_, stats_);
                     }
                     if (hits != nullptr) {
                         for (int y_ = std::max(draw0_, 0); y_ < std::min(draw1_, height_); ++y_) {
@@ -379,6 +456,7 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                             hit_.kind = resolved.missing ? SurfaceKind::Fallback : kind;
                             hit_.linedef = static_cast<int>(seg_.linedef);
                             hit_.side = seg_.direction == 0 ? 0 : 1;
+                            hit_.sector = sectorId_;
                             hit_.texelU = uIndex_;
                             hit_.texelV = wrapIndex(vPix_, texH_);
                             hit_.light = light_;
@@ -396,35 +474,34 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                     }
                 };
 
-                SurfaceHit planeHit_;
-                planeHit_.light = light_;
-                planeHit_.linedef = -1;
-                planeHit_.side = -1;
-
                 const int ceilPix_ = firstCoveredPixel(ceilY_);
                 const int floorPix_ = firstCoveredPixel(floorY_);
                 const int spanTop_ = std::min(ceilPix_, floorPix_);
                 const int spanBot_ = std::max(ceilPix_, floorPix_);
-                const bool skyCeil_ = isSkyFlat(sector_.ceilingTexture);
                 const int fillCeil0_ = clip_.top;
                 const int fillCeil1_ = std::min(clip_.bottom, spanTop_);
                 const int fillFloor0_ = std::max(clip_.top, spanBot_);
                 const int fillFloor1_ = clip_.bottom;
                 if (fillCeil0_ < fillCeil1_) {
-                    planeHit_.kind = skyCeil_ ? SurfaceKind::Sky : SurfaceKind::Ceiling;
-                    planeHit_.linedef = -1;
-                    planeHit_.side = -1;
-                    stats_.pixelsWritten += static_cast<std::size_t>(fillSpan(
-                        framebuffer, x_, fillCeil0_, fillCeil1_,
-                        skyCeil_ ? skyColor_ : ceilingColor_, hits, planeHit_));
+                    recordInterval_(x_, fillCeil0_, fillCeil1_, sector_.ceilingHeight, light_,
+                                    sectorId_, ceilTexels_, ceilTexW_, ceilTexH_, skyCeil_, true);
                 }
                 if (fillFloor0_ < fillFloor1_) {
-                    planeHit_.kind = SurfaceKind::Floor;
-                    planeHit_.linedef = -1;
-                    planeHit_.side = -1;
-                    stats_.pixelsWritten += static_cast<std::size_t>(
-                        fillSpan(framebuffer, x_, fillFloor0_, fillFloor1_, floorColor_, hits, planeHit_));
+                    recordInterval_(x_, fillFloor0_, fillFloor1_, sector_.floorHeight, light_,
+                                    sectorId_, floorTexels_, floorTexW_, floorTexH_, skyFloor_,
+                                    false);
                 }
+
+                auto recordSkyUpper_ = [&](int y0, int y1) {
+                    int draw0_ = std::max({wallTop_, clip_.top, ceilPix_});
+                    int draw1_ = std::min({wallBot_, clip_.bottom, y1});
+                    draw0_ = std::max(draw0_, y0);
+                    if (draw0_ < draw1_) {
+                        recordInterval_(x_, draw0_, draw1_, sector_.ceilingHeight, light_, sectorId_,
+                                        scene.skyTexels(), scene.skyWidth(), scene.skyHeight(), true,
+                                        true);
+                    }
+                };
 
                 if (!twoSided_ || closedOpening_) {
                     if (!twoSided_) {
@@ -438,13 +515,7 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                             const int upperBot_ = firstCoveredPixel(
                                 screenYOf(backCeil_, camera.z, depth_, height_, focal_));
                             if (skyUpper_) {
-                                int draw0_ = std::max({wallTop_, clip_.top, ceilPix_});
-                                int draw1_ = std::min({wallBot_, clip_.bottom, upperBot_});
-                                planeHit_.kind = SurfaceKind::Sky;
-                                planeHit_.linedef = static_cast<int>(seg_.linedef);
-                                planeHit_.side = seg_.direction == 0 ? 0 : 1;
-                                stats_.pixelsWritten += static_cast<std::size_t>(fillSpan(
-                                    framebuffer, x_, draw0_, draw1_, skyColor_, hits, planeHit_));
+                                recordSkyUpper_(ceilPix_, upperBot_);
                             } else {
                                 const double pegZ_ = upperUnpeg_ ? frontCeil_ : backCeil_;
                                 drawTextured_(ceilPix_, upperBot_, resolved_.upper, pegZ_, !upperUnpeg_,
@@ -470,13 +541,7 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                     const int upperBot_ =
                         firstCoveredPixel(screenYOf(backCeil_, camera.z, depth_, height_, focal_));
                     if (skyUpper_) {
-                        int draw0_ = std::max({wallTop_, clip_.top, ceilPix_});
-                        int draw1_ = std::min({wallBot_, clip_.bottom, upperBot_});
-                        planeHit_.kind = SurfaceKind::Sky;
-                        planeHit_.linedef = static_cast<int>(seg_.linedef);
-                        planeHit_.side = seg_.direction == 0 ? 0 : 1;
-                        stats_.pixelsWritten += static_cast<std::size_t>(
-                            fillSpan(framebuffer, x_, draw0_, draw1_, skyColor_, hits, planeHit_));
+                        recordSkyUpper_(ceilPix_, upperBot_);
                     } else {
                         const double pegZ_ = upperUnpeg_ ? frontCeil_ : backCeil_;
                         drawTextured_(ceilPix_, upperBot_, resolved_.upper, pegZ_, !upperUnpeg_,
@@ -509,6 +574,152 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
         }
     }
 
+    const double yawRad_ = camera.yaw * (std::numbers::pi / 180.0);
+    const double cosYaw_ = std::cos(yawRad_);
+    const double sinYaw_ = std::sin(yawRad_);
+    const RasterForge::ColorTable& skyColors_ = scene.litColors(0);
+
+    auto skySample_ = [&](int x, int y, int& texelU, int& texelV) {
+        const double offset_ =
+            (static_cast<double>(x) + 0.5) - static_cast<double>(width_) * 0.5;
+        const double angle_ =
+            camera.yaw - std::atan(offset_ / focal_) * (180.0 / std::numbers::pi);
+        const double u_ = angle_ * (static_cast<double>(kSkyRepeat) *
+                                    static_cast<double>(scene.skyWidth()) / 360.0);
+        const double v_ = (static_cast<double>(y) + 0.5) * static_cast<double>(scene.skyHeight()) /
+                          static_cast<double>(height_);
+        texelU = wrapIndex(u_, scene.skyWidth());
+        texelV = wrapIndex(v_, scene.skyHeight());
+    };
+
+    for (std::size_t planeIndex_ = 0; planeIndex_ < m_planeCount; ++planeIndex_) {
+        const VisPlane& plane_ = m_planes[planeIndex_];
+        if (plane_.minX > plane_.maxX || plane_.texels == nullptr || plane_.texWidth <= 0 ||
+            plane_.texHeight <= 0) {
+            continue;
+        }
+        const RasterForge::ColorTable& colors_ =
+            plane_.sky ? skyColors_ : scene.litColors(scene.lightTableFor(plane_.light));
+        int minY_ = height_;
+        int maxY_ = 0;
+        for (int x_ = plane_.minX; x_ <= plane_.maxX; ++x_) {
+            const int top_ = plane_.top[static_cast<std::size_t>(x_)];
+            if (top_ < 0) {
+                continue;
+            }
+            minY_ = std::min(minY_, top_);
+            maxY_ = std::max(maxY_, plane_.bottom[static_cast<std::size_t>(x_)]);
+        }
+        for (int y_ = minY_; y_ < maxY_; ++y_) {
+            int x_ = plane_.minX;
+            while (x_ <= plane_.maxX) {
+                const int top_ = plane_.top[static_cast<std::size_t>(x_)];
+                const int bot_ = plane_.bottom[static_cast<std::size_t>(x_)];
+                if (top_ < 0 || y_ < top_ || y_ >= bot_) {
+                    ++x_;
+                    continue;
+                }
+                const int startX_ = x_;
+                ++x_;
+                while (x_ <= plane_.maxX) {
+                    const int nextTop_ = plane_.top[static_cast<std::size_t>(x_)];
+                    const int nextBot_ = plane_.bottom[static_cast<std::size_t>(x_)];
+                    if (nextTop_ < 0 || y_ < nextTop_ || y_ >= nextBot_) {
+                        break;
+                    }
+                    ++x_;
+                }
+                const int endX_ = x_;
+                ++stats_.spanCount;
+
+                if (plane_.sky) {
+                    std::uint8_t* dest_ =
+                        framebuffer.pixels() +
+                        (static_cast<std::size_t>(y_) * static_cast<std::size_t>(framebuffer.pitchPixels()) +
+                         static_cast<std::size_t>(startX_)) *
+                            4u;
+                    for (int sx_ = startX_; sx_ < endX_; ++sx_) {
+                        int texelU_ = 0;
+                        int texelV_ = 0;
+                        skySample_(sx_, y_, texelU_, texelV_);
+                        const std::size_t texel_ =
+                            static_cast<std::size_t>(texelV_) *
+                                static_cast<std::size_t>(plane_.texWidth) +
+                            static_cast<std::size_t>(texelU_);
+                        const RasterForge::Color color_ = colors_[plane_.texels[texel_]];
+                        dest_[0] = color_.r;
+                        dest_[1] = color_.g;
+                        dest_[2] = color_.b;
+                        dest_[3] = color_.a;
+                        notePixel(m_coverage, width_, height_, sx_, y_, stats_);
+                        ++stats_.pixelsWritten;
+                        ++stats_.skyPixels;
+                        if (hits != nullptr) {
+                            SurfaceHit hit_;
+                            hit_.kind = SurfaceKind::Sky;
+                            hit_.sector = plane_.sector;
+                            hit_.texelU = texelU_;
+                            hit_.texelV = texelV_;
+                            hit_.light = plane_.light;
+                            writeHit(hits, width_, height_, sx_, y_, hit_);
+                        }
+                        if (sx_ + 1 < endX_) {
+                            dest_ += 4;
+                        }
+                    }
+                    continue;
+                }
+
+                const double screenY_ = static_cast<double>(y_) + 0.5;
+                const double dy_ = static_cast<double>(height_) * 0.5 - screenY_;
+                double depth_ = 0.0;
+                if (std::abs(dy_) > kHorizonEps) {
+                    depth_ = (static_cast<double>(plane_.height) - camera.z) * focal_ / dy_;
+                }
+                if (!(depth_ > 0.0) || !std::isfinite(depth_)) {
+                    // Edge-on or horizon rows still receive a deterministic
+                    // fallback so recorded coverage is never left as background.
+                    depth_ = kCoverageNear;
+                }
+                const double camX0_ =
+                    ((static_cast<double>(startX_) + 0.5) - static_cast<double>(width_) * 0.5) /
+                    focal_ * depth_;
+                const double worldX0_ = camera.x + depth_ * cosYaw_ + camX0_ * sinYaw_;
+                const double worldY0_ = camera.y + depth_ * sinYaw_ - camX0_ * cosYaw_;
+                const double camStep_ = depth_ / focal_;
+                const double u_ = worldX0_;
+                const double v_ = -worldY0_;
+                const double uStep_ = camStep_ * sinYaw_;
+                const double vStep_ = camStep_ * cosYaw_;
+                RasterForge::TextureSpanView span_;
+                span_.width = plane_.texWidth;
+                span_.height = plane_.texHeight;
+                span_.indices = plane_.texels;
+                const int wrote_ = RasterForge::drawTextureSpan(
+                    framebuffer, y_, startX_, endX_, span_, u_, v_, uStep_, vStep_, colors_,
+                    kUncovered);
+                stats_.pixelsWritten += static_cast<std::size_t>(wrote_);
+                stats_.planePixels += static_cast<std::size_t>(wrote_);
+                for (int sx_ = startX_; sx_ < endX_; ++sx_) {
+                    notePixel(m_coverage, width_, height_, sx_, y_, stats_);
+                    if (hits != nullptr) {
+                        const double camX_ =
+                            ((static_cast<double>(sx_) + 0.5) - static_cast<double>(width_) * 0.5) /
+                            focal_ * depth_;
+                        const double worldX_ = camera.x + depth_ * cosYaw_ + camX_ * sinYaw_;
+                        const double worldY_ = camera.y + depth_ * sinYaw_ - camX_ * cosYaw_;
+                        SurfaceHit hit_;
+                        hit_.kind = plane_.ceiling ? SurfaceKind::Ceiling : SurfaceKind::Floor;
+                        hit_.sector = plane_.sector;
+                        hit_.texelU = wrapIndex(worldX_, plane_.texWidth);
+                        hit_.texelV = wrapIndex(-worldY_, plane_.texHeight);
+                        hit_.light = plane_.light;
+                        writeHit(hits, width_, height_, sx_, y_, hit_);
+                    }
+                }
+            }
+        }
+    }
 }
 
 } // namespace Render

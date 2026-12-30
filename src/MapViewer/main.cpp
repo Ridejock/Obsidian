@@ -6,6 +6,7 @@
 #include <Obsidian/Platform.h>
 #include <RasterForge/Framebuffer.h>
 #include <RasterForge/ImageWriter.h>
+#include <Render/Types.h>
 
 #include <chrono>
 #include <cstdio>
@@ -91,6 +92,15 @@ int main(int argc, char** argv)
                 return 1;
             }
             std::printf("%s\n", session_.statusLine().c_str());
+            if (session_.mode() == Obsidian::ViewerMode::Textured) {
+                const Render::FrameStats& stats_ = session_.stats();
+                std::printf("ss %zu segs %zu cols %zu px %zu skip %zu wall %zu plane %zu sky %zu "
+                            "spans %zu over %zu\n",
+                            stats_.subsectorsVisited, stats_.segmentsConsidered,
+                            stats_.columnsRasterized, stats_.pixelsWritten,
+                            stats_.occludedColumnsSkipped, stats_.wallPixels, stats_.planePixels,
+                            stats_.skyPixels, stats_.spanCount, stats_.overdraw);
+            }
             std::printf("wrote %s\n", path_.c_str());
             return 0;
         }

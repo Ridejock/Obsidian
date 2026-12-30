@@ -37,6 +37,38 @@ constexpr RasterForge::Color kPartition{160, 90, 200, 255};
 constexpr RasterForge::Color kBox{70, 90, 130, 255};
 constexpr RasterForge::Color kInspect{240, 90, 90, 255};
 
+[[nodiscard]] std::string skyTextureForMap(std::string_view name)
+{
+    auto digit_ = [](char ch) { return ch >= '0' && ch <= '9'; };
+    if (name.size() >= 5 && (name[0] == 'M' || name[0] == 'm') &&
+        (name[1] == 'A' || name[1] == 'a') && (name[2] == 'P' || name[2] == 'p') && digit_(name[3]) &&
+        digit_(name[4])) {
+        const int map_ = (name[3] - '0') * 10 + (name[4] - '0');
+        if (map_ >= 21) {
+            return "SKY3";
+        }
+        if (map_ >= 12) {
+            return "SKY2";
+        }
+        return "SKY1";
+    }
+    if (name.size() >= 4 && (name[0] == 'E' || name[0] == 'e') && digit_(name[1]) &&
+        (name[2] == 'M' || name[2] == 'm') && digit_(name[3])) {
+        const int episode_ = name[1] - '0';
+        if (episode_ >= 4) {
+            return "SKY4";
+        }
+        if (episode_ == 3) {
+            return "SKY3";
+        }
+        if (episode_ == 2) {
+            return "SKY2";
+        }
+        return "SKY1";
+    }
+    return "SKY1";
+}
+
 void drawText(RasterForge::Framebuffer& framebuffer, int x, int y, std::string_view text,
               RasterForge::Color color)
 {
@@ -274,12 +306,18 @@ void MapViewerSession::prepareScene()
         m_sceneError = "BSP data is unusable; textured view needs a valid tree";
         return;
     }
-    if (!m_scene.prepare(level_, m_catalog, m_sceneError)) {
+    if (!m_scene.prepare(level_, m_catalog, m_sceneError, skyTextureForMap(level_.name()))) {
         return;
     }
     m_sceneReady = true;
     for (const std::string& name_ : m_scene.missingTextures()) {
         std::cerr << std::format("missing texture {}\n", name_);
+    }
+    for (const std::string& name_ : m_scene.missingFlats()) {
+        std::cerr << std::format("missing flat {}\n", name_);
+    }
+    if (!m_scene.skyNote().empty()) {
+        std::cerr << m_scene.skyNote() << '\n';
     }
 }
 
@@ -737,8 +775,13 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
                              m_stats.segmentsConsidered, m_stats.columnsRasterized,
                              m_stats.pixelsWritten, m_stats.occludedColumnsSkipped),
                  kText);
+        drawText(framebuffer, 8, statsY_ + 12,
+                 std::format("wall {} plane {} sky {} spans {} over {}", m_stats.wallPixels,
+                             m_stats.planePixels, m_stats.skyPixels, m_stats.spanCount,
+                             m_stats.overdraw),
+                 kText);
         if (overlayRuntime) {
-            drawText(framebuffer, 8, statsY_ + 12, std::format("cpu {:.2f} ms", m_lastRenderMs), kText);
+            drawText(framebuffer, 8, statsY_ + 24, std::format("cpu {:.2f} ms", m_lastRenderMs), kText);
         }
     }
 }

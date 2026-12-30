@@ -74,7 +74,15 @@ inline void appendGraphics(std::vector<WadBytes::LumpSpec>& lumps)
                         GfxBytes::TextureSpec{"UPPER1", 16, 16, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
                         GfxBytes::TextureSpec{"LOWER1", 16, 16, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
                         GfxBytes::TextureSpec{"NPOT", 12, 10, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
+                        GfxBytes::TextureSpec{"SKY1", 16, 16, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
+                        GfxBytes::TextureSpec{"SKY2", 16, 16, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
                     })));
+    lumps.push_back(GfxBytes::marker("F_START"));
+    lumps.push_back(GfxBytes::lump("FLOOR0_1", GfxBytes::flatLump(20)));
+    lumps.push_back(GfxBytes::lump("CEIL1_1", GfxBytes::flatLump(90)));
+    lumps.push_back(GfxBytes::lump("FLOOR1", GfxBytes::flatLump(40)));
+    lumps.push_back(GfxBytes::lump("CEIL2", GfxBytes::flatLump(140)));
+    lumps.push_back(GfxBytes::marker("F_END"));
 }
 
 // Clockwise square so each linedef's right/front side faces the interior.
