@@ -49,6 +49,32 @@ enum class Key {
     Minus,
     Equals,
     Plus,
+    W,
+    A,
+    S,
+    D,
+    R,
+    F,
+    Home,
+    PageUp,
+    PageDown,
+    LeftBracket,
+    RightBracket,
+};
+
+enum class PointerKind {
+    Motion,
+    ButtonDown,
+    ButtonUp,
+    Wheel,
+};
+
+struct PointerEvent {
+    PointerKind kind = PointerKind::Motion;
+    int x = 0;
+    int y = 0;
+    int button = 0;
+    float wheelY = 0.0f;
 };
 
 struct KeyEvent {
@@ -73,6 +99,13 @@ public:
     // Key-down and key-up events collected since the last call. Escape still
     // requests close and is not reported here.
     [[nodiscard]] std::vector<KeyEvent> takeKeyEvents();
+    [[nodiscard]] std::vector<PointerEvent> takePointerEvents();
+    // True when the window was resized, exposed, or restored since the last call.
+    [[nodiscard]] bool takeRedrawRequest();
+    // Convert window coordinates to the last presented framebuffer. Returns
+    // false when the point falls in the letterbox.
+    [[nodiscard]] bool mapToFramebuffer(int windowX, int windowY, int& framebufferX,
+                                        int& framebufferY) const;
     [[nodiscard]] bool shouldClose() const;
     [[nodiscard]] bool isMinimized() const;
     [[nodiscard]] int windowWidth() const;

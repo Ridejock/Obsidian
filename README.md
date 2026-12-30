@@ -2,18 +2,20 @@
 
 Obsidian is a modern C++20, software-rendered 2.5D game engine inspired by classic BSP-based rendering technology. The approach is hybrid: proven rendering algorithms combined with a modern architecture.
 
-M0 is project scaffolding: a window, a procedural test pattern in a CPU framebuffer, and presentation of that buffer. M1 adds an independent Resources library that reads little-endian IWAD and PWAD archives, a resource manager with last-match override, and the `obsidian-wadinfo` inspector. M2 adds indexed graphics decoding, RasterForge indexed-pixel operations, and the `obsidian-wadview` resource viewer. Map geometry, BSP traversal, gameplay, and later renderer work remain out of scope. The M0 application is not wired to WAD files.
+M0 is project scaffolding: a window, a procedural test pattern in a CPU framebuffer, and presentation of that buffer. M1 adds an independent Resources library that reads little-endian IWAD and PWAD archives, a resource manager with last-match override, and the `obsidian-wadinfo` inspector. M2 adds indexed graphics decoding, RasterForge indexed-pixel operations, and the `obsidian-wadview` resource viewer. M3 adds classic map decoding, RasterForge line drawing, and the `obsidian-mapview` top-down viewer. BSP traversal, gameplay, and later renderer work remain out of scope. The M0 application is not wired to WAD files.
 
 ## Architecture
 
 ```
 obsidian (application)
-    ├── RasterForge          CPU framebuffer, indexed blits, hashing, PPM output
+    ├── RasterForge          CPU framebuffer, indexed blits, lines, hashing, PPM output
     ├── Resources            BinaryReader, WAD archives, resource manager
     ├── Graphics             Palettes, colormaps, flats, patches, wall textures
+    ├── Map                  Classic VERTEXES, LINEDEFS, SIDEDEFS, SECTORS
     └── Obsidian platform    SDL3 window, streaming texture, present, resize
 
 obsidian-wadview             Graphical resource viewer
+obsidian-mapview             Top-down map viewer
 ```
 
 **RasterForge** is a standalone static library. It has no SDL dependency and can be configured, built, and tested on its own:
@@ -41,7 +43,15 @@ cmake --build build/graphics
 ctest --test-dir build/graphics --output-on-failure
 ```
 
-**SDL3 is isolated in the platform layer.** Public headers under `include/`, `RasterForge/include/`, `Resources/include/`, and `Graphics/include/` contain no SDL types. SDL headers appear only in `src/Platform/*.cpp`. `ctest` runs `CheckNoSdlLeak` to enforce that boundary.
+**Map** (`Obsidian::Map`) is a standalone static library. It depends on Resources and has no SDL, RasterForge, or Graphics dependency:
+
+```bash
+cmake -S Map -B build/map -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/map
+ctest --test-dir build/map --output-on-failure
+```
+
+**SDL3 is isolated in the platform layer.** Public headers under `include/`, `RasterForge/include/`, `Resources/include/`, `Graphics/include/`, and `Map/include/` contain no SDL types. SDL headers appear only in `src/Platform/*.cpp`. `ctest` runs `CheckNoSdlLeak` to enforce that boundary.
 
 **Headless mode** never constructs the platform layer and never calls `SDL_Init`. It renders one frame and writes a binary PPM.
 
@@ -69,6 +79,14 @@ ctest --test-dir build/graphics --output-on-failure
 
 **Malformed graphics.** Truncated lumps, invalid patch offsets, posts that run past the image, integer overflow, and allocation-limit breaches are rejected. One bad resource becomes a diagnostic; the viewer stays open.
 
+**Map groups.** A classic map is a marker lump followed by recognised map lumps in the same archive. Markers include `ExMy`, `MAPxx`, and other names identified by the lumps that follow them. `VERTEXES`, `LINEDEFS`, `SIDEDEFS`, and `SECTORS` are read only from that group, never by a global name lookup. When several archives contain the same map name, the last archive's whole group wins. Hexen maps (`BEHAVIOR` or 16-byte linedefs) and UDMF maps (`TEXTMAP`) are reported as unsupported.
+
+**Map records.** Classic layouts are little-endian: `VERTEXES` 4 bytes, `LINEDEFS` 14 bytes, `SIDEDEFS` 30 bytes, `SECTORS` 26 bytes. Sidedef index `0xFFFF` means no side. Flags, specials, tags, texture names, offsets, heights, and light are preserved.
+
+**Map diagnostics.** A missing or duplicate required lump, a size that is not a multiple of the record size, an unsupported format, or a configured limit makes that map unusable. Out-of-range references, a missing front side, a zero-length linedef, and a two-sided flag that disagrees with the sides present are warnings; the map can still be shown. Every diagnostic names the map, lump, and record index. One bad map does not stop the others from loading.
+
+**Line drawing.** `RasterForge::drawLine` rasterizes a line with Ervin Ashley's fixed-point DDA. Callers stay on that interface so another algorithm can be swapped in later. Both endpoints are drawn. Clipping advances the original accumulator to the first visible step instead of rebuilding the slope from clipped endpoints. Lines whose major axis is at most 65,535 pixels use 16.16 arithmetic; longer lines use 32.32. `drawLine` returns true when at least one pixel was written.
+
 **Lifetimes.** Lump byte views point into storage owned by the archive. Moving a `WadArchive` transfers that storage without relocating the bytes, so a view taken before the move remains valid and refers to the destination. A moved-from archive is empty and safe to query. `ResourceView` values stay valid until the manager is destroyed or assigned. Adding an archive or moving the manager does not invalidate existing views. A moved-from manager is empty. The graphics catalog copies decoded pixels, so it does not keep views into WAD storage.
 
 **Inspector.** `obsidian-wadinfo <file.wad>` prints the archive type, size, and directory. Malformed files write a diagnostic with the reason and offset to stderr and exit nonzero. Lump names are escaped before printing.
@@ -79,9 +97,9 @@ ctest --test-dir build/graphics --output-on-failure
 
 ## Licensing and upstream source
 
-Original Obsidian, RasterForge, Resources, and Graphics code is licensed under **GPL-2.0-or-later**. Source, build, and workflow files carry `SPDX-License-Identifier: GPL-2.0-or-later` and `Copyright (C) 2026 Ervin Ashley`. The repository `LICENSE` file is the unmodified GNU General Public License, version 2.
+Original Obsidian, RasterForge, Resources, Graphics, and Map code is licensed under **GPL-2.0-or-later**. Source, build, and workflow files carry `SPDX-License-Identifier: GPL-2.0-or-later` and `Copyright (C) 2026 Ervin Ashley`. The repository `LICENSE` file is the unmodified GNU General Public License, version 2.
 
-M0 through M2 incorporate **no Doom or other upstream game source**. Format layouts follow the publicly documented classic WAD structures. When later milestones do incorporate original Doom source, each derived file will keep the upstream copyright and permission notices, record the origin, and remain under the upstream license terms. Commercial game assets, including WAD files, are not part of this repository; `*.wad` is ignored in any capitalization. Tests build archive bytes in code.
+M0 through M3 incorporate **no Doom or other upstream game source**. Format layouts follow the publicly documented classic WAD structures. When later milestones do incorporate original Doom source, each derived file will keep the upstream copyright and permission notices, record the origin, and remain under the upstream license terms. Commercial game assets, including WAD files, are not part of this repository; `*.wad` is ignored in any capitalization. Tests build archive bytes in code.
 
 SDL 3.4.22 is fetched at configure time and keeps its own zlib license. It is not vendored. Audio, joystick, haptic, camera, HIDAPI, and D-Bus are disabled for this milestone.
 
@@ -104,7 +122,7 @@ ctest --preset debug
 
 Other presets: `release`, `debug-asan-ubsan`, `debug-tsan`.
 
-Warnings are strict on Obsidian, RasterForge, Resources, and Graphics targets. CI also passes `-DOBSIDIAN_WARNINGS_AS_ERRORS=ON`. SDL is not built with those flags.
+Warnings are strict on Obsidian, RasterForge, Resources, Graphics, and Map targets. CI also passes `-DOBSIDIAN_WARNINGS_AS_ERRORS=ON`. SDL is not built with those flags.
 
 ### Run
 
@@ -164,14 +182,55 @@ Controls:
 
 `--category` accepts `palette`, `flat`, `patch`, or `texture`. Left and Right in the palette category change both the label and the displayed swatches. P and Shift+P stay in sync with that selection. Every diagnostic is written to stderr. The window shows the last four and, when more exist, the total count. A malformed resource does not make the viewer exit.
 
+### Map viewer
+
+Open one or more locally supplied WADs. Later archives replace earlier maps of the same name:
+
+```bash
+./build/debug/bin/obsidian-mapview path/to/file.wad
+./build/debug/bin/obsidian-mapview --wad base.wad --wad extra.wad --map MAP01
+```
+
+Windows PowerShell:
+
+```powershell
+.\build\debug\bin\obsidian-mapview.exe C:\wads\file.wad
+.\build\debug\bin\obsidian-mapview.exe --wad C:\wads\base.wad --wad C:\wads\extra.wad --map MAP01
+```
+
+Headless map frame, no SDL video init:
+
+```bash
+./build/debug/bin/obsidian-mapview --headless --map MAP01 --output map.ppm path/to/file.wad
+```
+
+```powershell
+.\build\debug\bin\obsidian-mapview.exe --headless --map MAP01 --output map.ppm C:\wads\file.wad
+```
+
+Controls:
+
+| Key | Action |
+| --- | --- |
+| Left / Right, `[` / `]`, PageUp / PageDown | Previous / next map |
+| Mouse drag, WASD, Up / Down | Pan |
+| Wheel, + / - | Zoom toward the cursor, or the view centre for keys |
+| F | Fit the current map |
+| R / Home | Reset the view |
+| Escape | Quit |
+
+Map Y points up. One-sided lines are drawn light grey; two-sided lines are drawn cyan. The window shows the map name, counts, zoom, and diagnostic total. Every diagnostic is written to stderr. The viewer redraws on input, resize, or expose.
+
 ## Tests
 
 `ctest` runs:
 
-- RasterForge unit tests: invalid and overflowing dimensions, 1×1, odd sizes, pitch wider than width, fixed framebuffer hashes, PPM output, Framebuffer move construction and assignment, and indexed blit, transparency, clipping, colormap remap, and column-major sampling
+- RasterForge unit tests: invalid and overflowing dimensions, 1×1, odd sizes, pitch wider than width, fixed framebuffer hashes, PPM output, Framebuffer move construction and assignment, indexed blit, transparency, clipping, colormap remap, column-major sampling, and line octants, endpoints, clipping, pitch, and the 16.16 / 32.32 threshold
 - Resources unit tests: BinaryReader endianness, signs, seeking, and failed reads; WAD validation rows; resource-manager precedence, ownership, and lifetimes; inspector output and diagnostics; truncation and a seeded malformed-archive pass
 - Graphics unit tests: palettes, colormaps, flats, patches, texture composition, duplicate-texture lookup, marker ranges, archive overrides, malformed inputs, a valid texture after a bad definition, and an aggregate composed-texture budget
+- Map unit tests: exact decoded records, discovery across maps and archives, whole-group overrides, mixed-group prevention, Hexen and UDMF rejection, validation errors and warnings, truncation, and limits
 - Viewer tests: headless drawing, selection, palette and lighting cycling, palette Left/Right matching the drawn swatches, continued operation after a malformed resource, and a real `obsidian-wadview` run that prints every diagnostic
+- Map viewer tests: world-to-screen, zoom at the cursor, fit, headless drawing of a synthetic map with exact pixels, and a real `obsidian-mapview` run that prints every diagnostic
 - CLI parsing tests for empty, negative, trailing, and overflowing integers
 - Headless application smoke (`obsidian --headless`)
 - Present-path tests using SDL's dummy video driver and software renderer, checking exact colours, nearest-neighbour scaling, pitch padding, and letterboxing before `SDL_RenderPresent`

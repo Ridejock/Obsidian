@@ -26,6 +26,7 @@ add_library(RasterForge STATIC
     src/ImageWriter.cpp
     src/Hash.cpp
     src/Indexed.cpp
+    src/Line.cpp
 )
 add_library(RasterForge::RasterForge ALIAS RasterForge)
 

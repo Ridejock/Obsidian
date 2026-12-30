@@ -67,6 +67,12 @@ jobs:
           cmake --build build/graphics
           ctest --test-dir build/graphics --output-on-failure
 
+      - name: Map standalone
+        run: |
+          cmake -S Map -B build/map -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/map
+          ctest --test-dir build/map --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -123,6 +129,12 @@ jobs:
           cmake --build build/graphics
           ctest --test-dir build/graphics --output-on-failure
 
+      - name: Map standalone
+        run: |
+          cmake -S Map -B build/map -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/map
+          ctest --test-dir build/map --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -170,6 +182,12 @@ jobs:
           cmake --build build/graphics
           ctest --test-dir build/graphics --output-on-failure
 
+      - name: Map standalone
+        run: |
+          cmake -S Map -B build/map -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/map
+          ctest --test-dir build/map --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -214,6 +232,12 @@ jobs:
           cmake -S Graphics -B build/graphics -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
           cmake --build build/graphics
           ctest --test-dir build/graphics --output-on-failure
+
+      - name: Map standalone
+        run: |
+          cmake -S Map -B build/map -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/map
+          ctest --test-dir build/map --output-on-failure
 
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON

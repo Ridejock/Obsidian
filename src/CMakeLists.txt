@@ -47,3 +47,24 @@ add_executable(obsidian-wadview
 )
 target_link_libraries(obsidian-wadview PRIVATE ObsidianViewer Obsidian::Platform)
 obsidian_set_warnings(obsidian-wadview)
+
+add_library(ObsidianMapViewer STATIC
+    MapViewer/MapView.cpp
+    MapViewer/MapViewerSession.cpp
+    Viewer/Font.cpp
+)
+target_include_directories(ObsidianMapViewer
+    PUBLIC
+        ${PROJECT_SOURCE_DIR}/src/MapViewer
+)
+target_link_libraries(ObsidianMapViewer
+    PUBLIC Obsidian::Map RasterForge::RasterForge
+)
+target_compile_features(ObsidianMapViewer PUBLIC cxx_std_20)
+obsidian_set_warnings(ObsidianMapViewer)
+
+add_executable(obsidian-mapview
+    MapViewer/main.cpp
+)
+target_link_libraries(obsidian-mapview PRIVATE ObsidianMapViewer Obsidian::Platform)
+obsidian_set_warnings(obsidian-mapview)

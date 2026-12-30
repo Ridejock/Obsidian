@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
+
+#include "Test.h"
+
+#include "MapView.h"
+#include "MapViewerSession.h"
+
+#include "../Map/tests/MapBytes.h"
+
+#include <RasterForge/Framebuffer.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <system_error>
+#include <utility>
+
+#ifndef OBSIDIAN_MAPVIEW_PATH
+#error "OBSIDIAN_MAPVIEW_PATH must name the map viewer executable"
+#endif
+
+namespace {
+
+struct TempFile {
+    std::filesystem::path path;
+
+    explicit TempFile(std::filesystem::path filePath)
+        : path(std::move(filePath))
+    {
+    }
+
+    ~TempFile()
+    {
+        std::error_code ec_;
+        std::filesystem::remove(path, ec_);
+    }
+
+    TempFile(const TempFile&) = delete;
+    TempFile& operator=(const TempFile&) = delete;
+};
+
+std::string readAll(const std::filesystem::path& path)
+{
+    std::ifstream in_(path, std::ios::binary);
+    std::ostringstream buffer_;
+    buffer_ << in_.rdbuf();
+    return buffer_.str();
+}
+
+int decodeExit(int status)
+{
+#ifdef _WIN32
+    return status;
+#else
+    if (status < 0) {
+        return 1;
+    }
+    return (status >> 8) & 0xff;
+#endif
+}
+
+} // namespace
+
+TEST(WorldToScreenPutsMapYUp)
+{
+    Obsidian::MapView view_;
+    view_.setViewport(64, 64);
+    view_.fit(0.0, 0.0, 32.0, 32.0);
+    const Obsidian::ScreenPoint origin_ = view_.worldToScreen(0.0, 0.0);
+    const Obsidian::ScreenPoint top_ = view_.worldToScreen(0.0, 32.0);
+    CHECK(top_.y < origin_.y);
+    const Obsidian::WorldPoint back_ = view_.screenToWorld(origin_.x, origin_.y);
+    CHECK(std::abs(back_.x - 0.0) < 1e-9);
+    CHECK(std::abs(back_.y - 0.0) < 1e-9);
+}
+
+TEST(ZoomAtCursorKeepsWorldPointUnderCursor)
+{
+    Obsidian::MapView view_;
+    view_.setViewport(80, 60);
+    view_.fit(-10.0, -10.0, 10.0, 10.0);
+    const double sx_ = 20.0;
+    const double sy_ = 15.0;
+    const Obsidian::WorldPoint before_ = view_.screenToWorld(sx_, sy_);
+    view_.zoomAt(sx_, sy_, 2.0);
+    const Obsidian::WorldPoint after_ = view_.screenToWorld(sx_, sy_);
+    CHECK(std::abs(before_.x - after_.x) < 1e-9);
+    CHECK(std::abs(before_.y - after_.y) < 1e-9);
+}
+
+TEST(FitUsesViewportAndKeepsMapCentered)
+{
+    Obsidian::MapView view_;
+    view_.setViewport(100, 50);
+    view_.fit(0.0, 0.0, 40.0, 10.0);
+    const Obsidian::ScreenPoint mid_ = view_.worldToScreen(20.0, 5.0);
+    CHECK(std::abs(mid_.x - 50.0) < 1e-9);
+    CHECK(std::abs(mid_.y - 25.0) < 1e-9);
+    CHECK(view_.scale() > 0.0);
+}
+
+TEST(HeadlessSyntheticMapDrawsExactLinePixels)
+{
+    auto wad_ = WadBytes::build("PWAD", MapBytes::squareMap("MAP01", 0, 0, 32));
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-mapview-map"));
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
+
+    Obsidian::MapViewerConfig config_;
+    config_.wadPath = wadFile_.path;
+    config_.framebufferWidth = 64;
+    config_.framebufferHeight = 64;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 64);
+    CHECK(framebuffer_.has_value());
+    session_.draw(*framebuffer_);
+
+    const Obsidian::ScreenPoint a_ = session_.view().worldToScreen(0.0, 0.0);
+    const Obsidian::ScreenPoint b_ = session_.view().worldToScreen(32.0, 0.0);
+    const int x0_ = static_cast<int>(std::llround(a_.x));
+    const int y0_ = static_cast<int>(std::llround(a_.y));
+    const int x1_ = static_cast<int>(std::llround(b_.x));
+    CHECK(framebuffer_->pixel(x0_, y0_) == (RasterForge::Color{230, 230, 230, 255}));
+    CHECK(framebuffer_->pixel(x1_, y0_) == (RasterForge::Color{230, 230, 230, 255}));
+    CHECK(framebuffer_->pixel((x0_ + x1_) / 2, y0_) == (RasterForge::Color{230, 230, 230, 255}));
+    CHECK(session_.statusLine().find("MAP01") != std::string::npos);
+}
+
+TEST(MapviewPrintsEveryDiagnosticToTerminal)
+{
+    auto bad_ = MapBytes::squareMap("MAP01", 0, 0, 8);
+    bad_.erase(bad_.begin() + 4);
+    auto good_ = MapBytes::squareMap("MAP02", 0, 0, 8);
+    std::vector<WadBytes::LumpSpec> lumps_;
+    lumps_.insert(lumps_.end(), bad_.begin(), bad_.end());
+    lumps_.insert(lumps_.end(), good_.begin(), good_.end());
+    auto wad_ = WadBytes::build("PWAD", lumps_);
+
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-mapview-diags"));
+    const TempFile errFile_(WadBytes::uniqueTempPath("obsidian-mapview-diags-err"));
+    const TempFile outFile_(WadBytes::uniqueTempPath("obsidian-mapview-diags-out"));
+    const TempFile ppmFile_(WadBytes::uniqueTempPath("obsidian-mapview-diags-ppm"));
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
+
+    std::string command_ = "\"";
+    command_ += OBSIDIAN_MAPVIEW_PATH;
+    command_ += "\" --headless --output \"";
+    command_ += ppmFile_.path.string();
+    command_ += "\" \"";
+    command_ += wadFile_.path.string();
+    command_ += "\" > \"";
+    command_ += outFile_.path.string();
+    command_ += "\" 2> \"";
+    command_ += errFile_.path.string();
+    command_ += "\"";
+#ifdef _WIN32
+    command_ = "\"" + command_ + "\"";
+#endif
+    const int exitCode_ = decodeExit(std::system(command_.c_str()));
+    CHECK_EQ(exitCode_, 0);
+
+    const std::string err_ = readAll(errFile_.path);
+    CHECK(err_.find("MAP01") != std::string::npos);
+    CHECK(err_.find("VERTEXES") != std::string::npos);
+    CHECK(err_.find("required lump is missing") != std::string::npos);
+    CHECK(std::filesystem::exists(ppmFile_.path));
+}
+
+TEST(MapViewerCliRequiresWad)
+{
+    Obsidian::MapViewerConfig config_;
+    std::string error_;
+    char arg0_[] = "obsidian-mapview";
+    char* argv_[] = {arg0_};
+    CHECK(!Obsidian::parseMapViewerArgs(1, argv_, config_, error_));
+}

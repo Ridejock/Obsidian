@@ -49,6 +49,23 @@ add_test(NAME ObsidianWadviewHeadless
     COMMAND obsidian-wadview --help
 )
 
+add_executable(ObsidianMapViewerTests TestMain.cpp MapViewerTests.cpp)
+target_include_directories(ObsidianMapViewerTests PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests
+    ${PROJECT_SOURCE_DIR}/src/MapViewer
+)
+target_link_libraries(ObsidianMapViewerTests PRIVATE ObsidianMapViewer)
+target_compile_definitions(ObsidianMapViewerTests PRIVATE
+    "OBSIDIAN_MAPVIEW_PATH=\"$<TARGET_FILE:obsidian-mapview>\""
+)
+add_dependencies(ObsidianMapViewerTests obsidian-mapview)
+obsidian_set_warnings(ObsidianMapViewerTests)
+add_test(NAME ObsidianMapViewerTests COMMAND ObsidianMapViewerTests)
+
+add_test(NAME ObsidianMapviewHeadless
+    COMMAND obsidian-mapview --help
+)
+
 add_test(NAME CheckNoSdlLeak
     COMMAND ${CMAKE_COMMAND}
         -DOBSIDIAN_SOURCE_DIR=${PROJECT_SOURCE_DIR}
