@@ -34,6 +34,7 @@ void printUsage(std::FILE* out)
     std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
     std::fprintf(out, "                       [--present-bench] [--warmup N] [--version] [--help]\n");
     std::fprintf(out, "Controls: WASD move, Left/Right turn, PageUp/PageDown height, Tab view,\n");
+    std::fprintf(out, "          G player/spectator, Shift run, M mouse capture, mouse yaw,\n");
     std::fprintf(out, "          [/] maps, drag or Shift+arrows pan, wheel/+/- zoom, F fit,\n");
     std::fprintf(out, "          Home map reset, R camera reset, P partitions, B boxes,\n");
     std::fprintf(out, "          T traversal, comma/period step, I statistics, Escape quit.\n");
@@ -52,6 +53,7 @@ struct HeldKeys {
     bool panRight = false;
     bool panUp = false;
     bool panDown = false;
+    bool run = false;
 
     [[nodiscard]] bool moving() const
     {
@@ -210,9 +212,9 @@ int main(int argc, char** argv)
         while (!window_.shouldClose()) {
             if (window_.isMinimized()) {
                 window_.waitEvents(50);
-            } else if (!dirty_ && !held_.moving()) {
+            } else if (!dirty_ && !held_.moving() && !session_.playerMode()) {
                 window_.waitEvents(50);
-            } else if (held_.moving()) {
+            } else if (held_.moving() || session_.playerMode()) {
                 window_.waitEvents(16);
             } else {
                 window_.pollEvents();
@@ -224,6 +226,7 @@ int main(int argc, char** argv)
             if (window_.takeFocusLost()) {
                 held_.clear();
                 dragging_ = false;
+                window_.setRelativeMouseMode(false);
             }
 
             for (const Obsidian::KeyEvent& event_ : window_.takeKeyEvents()) {
@@ -282,6 +285,10 @@ int main(int argc, char** argv)
                 case Obsidian::Key::PageDown:
                     held_.down = down_;
                     break;
+                case Obsidian::Key::LeftShift:
+                case Obsidian::Key::RightShift:
+                    held_.run = down_;
+                    break;
                 default:
                     break;
                 }
@@ -333,6 +340,19 @@ int main(int argc, char** argv)
                 case Obsidian::Key::I:
                     session_.handle(Obsidian::MapViewerKey::ToggleStats);
                     break;
+                case Obsidian::Key::G:
+                    session_.handle(Obsidian::MapViewerKey::TogglePlayer);
+                    if (session_.playerMode()) {
+                        window_.setRelativeMouseMode(true);
+                    } else {
+                        window_.setRelativeMouseMode(false);
+                    }
+                    break;
+                case Obsidian::Key::M:
+                    if (session_.playerMode()) {
+                        window_.setRelativeMouseMode(!window_.relativeMouseMode());
+                    }
+                    break;
                 default:
                     break;
                 }
@@ -354,6 +374,9 @@ int main(int argc, char** argv)
                                        static_cast<double>(fbY_ - lastY_));
                     lastX_ = fbX_;
                     lastY_ = fbY_;
+                } else if (event_.kind == Obsidian::PointerKind::Motion && session_.playerMode() &&
+                           window_.relativeMouseMode()) {
+                    session_.addLookDelta(static_cast<double>(event_.xrel));
                 } else if (event_.kind == Obsidian::PointerKind::Wheel && event_.wheelY != 0.0f) {
                     const double factor_ = event_.wheelY > 0.0f ? 1.25 : 0.8;
                     session_.zoomAt(static_cast<double>(fbX_), static_cast<double>(fbY_), factor_);
@@ -366,7 +389,11 @@ int main(int argc, char** argv)
             if (session_.advanceAnimation(dt_)) {
                 dirty_ = true;
             }
-            if (held_.moving()) {
+            if (session_.playerMode()) {
+                session_.tickPlayer(dt_, held_.forward, held_.back, held_.strafeLeft,
+                                    held_.strafeRight, held_.turnLeft, held_.turnRight, held_.run);
+                dirty_ = true;
+            } else if (held_.moving()) {
                 session_.tick(dt_, held_.forward, held_.back, held_.strafeLeft, held_.strafeRight,
                               held_.turnLeft, held_.turnRight, held_.up, held_.down);
                 constexpr double kPan = 180.0;

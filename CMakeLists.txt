@@ -28,7 +28,7 @@ if(NOT DEFINED CMAKE_ARCHIVE_OUTPUT_DIRECTORY)
 endif()
 
 option(OBSIDIAN_BUILD_TESTS "Build unit tests (run with ctest)" ${PROJECT_IS_TOP_LEVEL})
-option(OBSIDIAN_WARNINGS_AS_ERRORS "Treat warnings as errors on Obsidian/RasterForge/Resources/Graphics/Map/View/Render targets" OFF)
+option(OBSIDIAN_WARNINGS_AS_ERRORS "Treat warnings as errors on Obsidian/RasterForge/Resources/Graphics/Map/View/Render/Simulation targets" OFF)
 option(OBSIDIAN_ASAN "Build with AddressSanitizer" OFF)
 option(OBSIDIAN_UBSAN "Build with UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
 option(OBSIDIAN_TSAN "Build with ThreadSanitizer (GCC/Clang)" OFF)
@@ -57,6 +57,9 @@ add_subdirectory(View)
 
 set(RENDER_BUILD_TESTS ${OBSIDIAN_BUILD_TESTS} CACHE BOOL "" FORCE)
 add_subdirectory(Render)
+
+set(SIMULATION_BUILD_TESTS ${OBSIDIAN_BUILD_TESTS} CACHE BOOL "" FORCE)
+add_subdirectory(Simulation)
 
 include(cmake/Dependencies.cmake)
 add_subdirectory(src)

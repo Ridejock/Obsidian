@@ -75,6 +75,8 @@ struct Window::Impl {
                 pointer_.kind = PointerKind::Motion;
                 pointer_.x = static_cast<int>(event.motion.x);
                 pointer_.y = static_cast<int>(event.motion.y);
+                pointer_.xrel = event.motion.xrel;
+                pointer_.yrel = event.motion.yrel;
             } else if (event.type == SDL_EVENT_MOUSE_WHEEL) {
                 pointer_.kind = PointerKind::Wheel;
                 pointer_.x = static_cast<int>(event.wheel.mouse_x);
@@ -173,6 +175,18 @@ struct Window::Impl {
                 break;
             case SDLK_I:
                 mapped_ = Key::I;
+                break;
+            case SDLK_G:
+                mapped_ = Key::G;
+                break;
+            case SDLK_M:
+                mapped_ = Key::M;
+                break;
+            case SDLK_LSHIFT:
+                mapped_ = Key::LeftShift;
+                break;
+            case SDLK_RSHIFT:
+                mapped_ = Key::RightShift;
                 break;
             default:
                 break;
@@ -346,6 +360,18 @@ int Window::pixelHeight() const
     checkSdl(SDL_GetWindowSizeInPixels(m_impl->window, &width_, &height_),
              "SDL_GetWindowSizeInPixels failed");
     return height_;
+}
+
+void Window::setRelativeMouseMode(bool enabled)
+{
+    // Dummy and some remote drivers cannot capture the mouse. Player mode
+    // still runs; yaw then comes from the keyboard.
+    (void)SDL_SetWindowRelativeMouseMode(m_impl->window, enabled);
+}
+
+bool Window::relativeMouseMode() const
+{
+    return SDL_GetWindowRelativeMouseMode(m_impl->window);
 }
 
 void Window::setSize(int width, int height)

@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
+
+#include "Test.h"
+#include "WorldGeom.h"
+
+#include <Simulation/Clock.h>
+#include <Simulation/Simulator.h>
+
+#include <cmath>
+#include <utility>
+
+namespace {
+
+Simulation::Simulator makeSim(Simulation::World world)
+{
+    Simulation::Simulator sim_;
+    sim_.setWorld(std::move(world));
+    return sim_;
+}
+
+void runTicks(Simulation::Simulator& sim, int count, Simulation::MoveCommand command)
+{
+    for (int i_ = 0; i_ < count; ++i_) {
+        sim.tick(command);
+    }
+}
+
+} // namespace
+
+TEST(StairsClimbValidSteps)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::stairs());
+    CHECK(sim_.spawn(64.0, 64.0, 0.0));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    runTicks(sim_, 400, command_);
+    CHECK(sim_.player().x > 200.0);
+    CHECK(std::abs(sim_.player().z - 48.0) < 0.05);
+    CHECK(sim_.player().grounded);
+}
+
+TEST(OversizedStepsBlockMovement)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::twoRooms(32.0, 160.0, false));
+    CHECK(sim_.spawn(128.0, 128.0, 0.0));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    runTicks(sim_, 300, command_);
+    CHECK(sim_.player().x <= 256.0 - sim_.config().player.radius + 0.05);
+    CHECK(std::abs(sim_.player().z - 0.0) < 0.05);
+}
+
+TEST(LowCeilingRejectsPassage)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::twoRooms(0.0, 40.0, false));
+    CHECK(sim_.spawn(128.0, 128.0, 0.0));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    runTicks(sim_, 300, command_);
+    CHECK(sim_.player().x <= 256.0 - sim_.config().player.radius + 0.05);
+}
+
+TEST(GravityLandsOnFloor)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    CHECK(sim_.spawn(128.0, 128.0, 0.0));
+    Simulation::PlayerState air_ = sim_.player();
+    air_.z = 48.0;
+    air_.grounded = false;
+    air_.velocityZ = 0.0;
+    sim_.setPlayer(air_);
+    Simulation::MoveCommand idle_;
+    runTicks(sim_, 240, idle_);
+    CHECK(sim_.player().grounded);
+    CHECK(std::abs(sim_.player().z - 0.0) < 1e-6);
+    CHECK(std::abs(sim_.player().velocityZ - 0.0) < 1e-9);
+}
+
+TEST(DiagonalMovementHasNoSpeedBonus)
+{
+    Simulation::Simulator axis_ = makeSim(Geom::closedRoom(1024.0));
+    Simulation::Simulator diag_ = makeSim(Geom::closedRoom(1024.0));
+    CHECK(axis_.spawn(512.0, 512.0, 0.0));
+    CHECK(diag_.spawn(512.0, 512.0, 0.0));
+    Simulation::MoveCommand forward_;
+    forward_.forward = 1.0;
+    Simulation::MoveCommand diagonal_;
+    diagonal_.forward = 1.0;
+    diagonal_.strafe = 1.0;
+    runTicks(axis_, 60, forward_);
+    runTicks(diag_, 60, diagonal_);
+    const double axisDist_ = std::hypot(axis_.player().x - 512.0, axis_.player().y - 512.0);
+    const double diagDist_ = std::hypot(diag_.player().x - 512.0, diag_.player().y - 512.0);
+    CHECK(std::abs(axisDist_ - diagDist_) < 1e-6);
+}
+
+TEST(IdenticalCommandsProduceIdenticalStates)
+{
+    Simulation::CommandLog log_;
+    Simulation::Simulator record_ = makeSim(Geom::closedRoom());
+    CHECK(record_.spawn(80.0, 90.0, 15.0));
+    for (int i_ = 0; i_ < 50; ++i_) {
+        Simulation::MoveCommand command_;
+        command_.forward = (i_ % 3 == 0) ? 1.0 : 0.25;
+        command_.strafe = (i_ % 2 == 0) ? -1.0 : 0.5;
+        command_.yawDelta = (i_ % 5 == 0) ? 3.0 : -1.5;
+        command_.run = (i_ % 7) == 0;
+        record_.tick(command_, log_);
+    }
+
+    Simulation::Simulator replay_ = makeSim(Geom::closedRoom());
+    CHECK(replay_.spawn(80.0, 90.0, 15.0));
+    replay_.replay(log_);
+    CHECK(Simulation::playerStatesEqual(record_.player(), replay_.player()));
+}
+
+TEST(FrameRateDoesNotChangeSimulationResult)
+{
+    auto simulate_ = [](double frameSeconds) {
+        Simulation::Simulator sim_ = makeSim(Geom::closedRoom(1024.0));
+        CHECK(sim_.spawn(512.0, 512.0, 0.0));
+        Simulation::MoveCommand command_;
+        command_.forward = 1.0;
+        command_.yawDelta = 0.5;
+        double elapsed_ = 0.0;
+        while (elapsed_ + 1.0e-12 < 1.0) {
+            const int ticks_ = sim_.clock().consume(frameSeconds);
+            for (int i_ = 0; i_ < ticks_; ++i_) {
+                sim_.tick(command_);
+            }
+            elapsed_ += frameSeconds;
+        }
+        return sim_.player();
+    };
+
+    const Simulation::PlayerState a_ = simulate_(1.0 / 30.0);
+    const Simulation::PlayerState b_ = simulate_(1.0 / 60.0);
+    const Simulation::PlayerState c_ = simulate_(1.0 / 120.0);
+    CHECK(Simulation::playerStatesEqual(a_, b_));
+    CHECK(Simulation::playerStatesEqual(b_, c_));
+}
+
+TEST(ClockClampsTicksAfterAStall)
+{
+    Simulation::FixedClock clock_;
+    const int ticks_ = clock_.consume(1.0);
+    CHECK(ticks_ <= clock_.config().maxTicksPerFrame);
+    CHECK_EQ(ticks_, clock_.config().maxTicksPerFrame);
+}
+
+TEST(DroppingOffALedgeFallsToTheLowerFloor)
+{
+    Simulation::World world_ = Geom::twoRooms(-32.0, 128.0, false);
+    Simulation::Simulator sim_ = makeSim(std::move(world_));
+    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    runTicks(sim_, 200, command_);
+    CHECK(sim_.player().x > 280.0);
+    runTicks(sim_, 120, Simulation::MoveCommand{});
+    CHECK(sim_.player().grounded);
+    CHECK(std::abs(sim_.player().z + 32.0) < 0.05);
+}

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "CollisionWorld.h"
 #include "MapView.h"
 #include "SpriteLoad.h"
 
@@ -13,6 +14,7 @@
 #include <Render/Renderer.h>
 #include <Render/Scene.h>
 #include <Resources/ResourceManager.h>
+#include <Simulation/Simulator.h>
 #include <View/Camera.h>
 
 #include <filesystem>
@@ -40,6 +42,7 @@ enum class MapViewerKey {
     StepTraversalPrev,
     StepTraversalNext,
     ToggleStats,
+    TogglePlayer,
 };
 
 enum class ViewerMode {
@@ -81,6 +84,10 @@ public:
     void zoomAt(double screenX, double screenY, double factor);
     void tick(double dtSeconds, bool forward, bool back, bool strafeLeft, bool strafeRight,
               bool turnLeft, bool turnRight, bool up, bool down);
+    void tickPlayer(double dtSeconds, bool forward, bool back, bool strafeLeft, bool strafeRight,
+                    bool turnLeft, bool turnRight, bool run);
+    void addLookDelta(double mouseDx);
+    void setPlayerMode(bool enabled);
     [[nodiscard]] bool advanceAnimation(double dtSeconds);
     void draw(RasterForge::Framebuffer& framebuffer, bool overlayRuntime = false);
 
@@ -89,6 +96,8 @@ public:
     [[nodiscard]] const MapView& view() const { return m_view; }
     [[nodiscard]] const View::Camera& camera() const { return m_camera; }
     [[nodiscard]] ViewerMode mode() const { return m_mode; }
+    [[nodiscard]] bool playerMode() const { return m_playerMode; }
+    [[nodiscard]] const Simulation::PlayerState& player() const { return m_simulator.player(); }
     [[nodiscard]] std::string statusLine() const;
     [[nodiscard]] const Render::FrameStats& stats() const { return m_stats; }
     void writeDiagnostics() const;
@@ -97,6 +106,9 @@ public:
 private:
     void selectMap(int index);
     void spawnCamera();
+    void rebuildCollisionWorld();
+    void spawnPlayer();
+    void syncCameraFromPlayer(double alpha);
     void boundsOfCurrent(double& minX, double& minY, double& maxX, double& maxY) const;
     void refreshWalk();
     void drawMap(RasterForge::Framebuffer& framebuffer);
@@ -116,6 +128,11 @@ private:
     MapView m_view;
     View::Camera m_camera;
     View::Camera m_spawn;
+    Simulation::Simulator m_simulator;
+    Simulation::World m_collisionWorld;
+    bool m_playerMode = false;
+    double m_pendingYaw = 0.0;
+    double m_mouseSensitivity = 0.15;
     Map::BspWalk m_walk;
     int m_index = 0;
     ViewerMode m_mode = ViewerMode::Map;

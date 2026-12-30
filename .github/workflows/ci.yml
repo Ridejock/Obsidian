@@ -93,6 +93,12 @@ jobs:
           cmake --build build/render
           ctest --test-dir build/render --output-on-failure
 
+      - name: Simulation standalone
+        run: |
+          cmake -S Simulation -B build/simulation -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/simulation
+          ctest --test-dir build/simulation --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -179,6 +185,12 @@ jobs:
           cmake --build build/render
           ctest --test-dir build/render --output-on-failure
 
+      - name: Simulation standalone
+        run: |
+          cmake -S Simulation -B build/simulation -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/simulation
+          ctest --test-dir build/simulation --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -256,6 +268,12 @@ jobs:
           cmake --build build/render
           ctest --test-dir build/render --output-on-failure
 
+      - name: Simulation standalone
+        run: |
+          cmake -S Simulation -B build/simulation -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/simulation
+          ctest --test-dir build/simulation --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -323,6 +341,12 @@ jobs:
           cmake -S Render -B build/render -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
           cmake --build build/render
           ctest --test-dir build/render --output-on-failure
+
+      - name: Simulation standalone
+        run: |
+          cmake -S Simulation -B build/simulation -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/simulation
+          ctest --test-dir build/simulation --output-on-failure
 
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON

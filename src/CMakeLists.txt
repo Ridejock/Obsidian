@@ -54,6 +54,7 @@ add_library(ObsidianMapViewer STATIC
     MapViewer/MapView.cpp
     MapViewer/MapViewerSession.cpp
     MapViewer/SpriteLoad.cpp
+    MapViewer/CollisionWorld.cpp
     Viewer/Font.cpp
 )
 target_include_directories(ObsidianMapViewer
@@ -61,7 +62,8 @@ target_include_directories(ObsidianMapViewer
         ${PROJECT_SOURCE_DIR}/src/MapViewer
 )
 target_link_libraries(ObsidianMapViewer
-    PUBLIC Obsidian::Map Obsidian::View Obsidian::Render Obsidian::Graphics RasterForge::RasterForge
+    PUBLIC Obsidian::Map Obsidian::View Obsidian::Render Obsidian::Graphics Obsidian::Simulation
+           RasterForge::RasterForge
 )
 target_compile_features(ObsidianMapViewer PUBLIC cxx_std_20)
 obsidian_set_warnings(ObsidianMapViewer)

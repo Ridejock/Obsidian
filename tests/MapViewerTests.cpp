@@ -3,6 +3,7 @@
 
 #include "Test.h"
 
+#include "CollisionWorld.h"
 #include "MapView.h"
 #include "MapViewerSession.h"
 #include "SpriteLoad.h"
@@ -478,6 +479,44 @@ TEST(OverlappingAnimationSequencesAreReportedOnce)
     CHECK(data_.notes[1].find("wall FIRELAV2..FIRELAVA") != std::string::npos);
     CHECK(data_.notes[2].find("wall FIRELAV2..FIRELAV3") != std::string::npos);
     CHECK(data_.notes[2].find("wall FIRELAV2..FIRELAVA") != std::string::npos);
+}
+
+TEST(CollisionAdapterTranslatesBlockingAndSpawnsPlayer)
+{
+    auto lumps_ = MapBytes::bspSquareMap("MAP01", 0, 0, 256);
+    auto wad_ = WadBytes::build("PWAD", lumps_);
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-mapview-player"));
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
+
+    Obsidian::MapViewerConfig config_;
+    config_.wadPath = wadFile_.path;
+    config_.framebufferWidth = 64;
+    config_.framebufferHeight = 64;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    CHECK(!session_.playerMode());
+
+    const Simulation::World world_ = Obsidian::collisionWorldFromLevel(session_.maps().maps()[0]);
+    CHECK(Simulation::worldValid(world_));
+    CHECK(!world_.segments.empty());
+    for (const Simulation::Segment& segment_ : world_.segments) {
+        CHECK(segment_.blocking);
+        CHECK(segment_.backSector < 0);
+    }
+
+    session_.setPlayerMode(true);
+    CHECK(session_.playerMode());
+    CHECK(session_.statusLine().find("player") != std::string::npos);
+    const double startX_ = session_.player().x;
+    for (int i_ = 0; i_ < 30; ++i_) {
+        session_.tickPlayer(1.0 / 60.0, true, false, false, false, false, false, false);
+    }
+    CHECK(session_.player().x > startX_);
+    CHECK(session_.player().x < 256.0 - 16.0 + 0.5);
+    session_.handle(Obsidian::MapViewerKey::ToggleStats);
+    session_.setPlayerMode(false);
+    CHECK(!session_.playerMode());
 }
 
 TEST(MapViewerCliRequiresWad)
