@@ -18,4 +18,17 @@ inline constexpr std::uint16_t kLinedefBlocking = 0x0001u;
 // Simulation actions. Unsupported specials are ignored. Keyed doors stay inert.
 void attachMapActions(const Map::Level& level, Simulation::World& world);
 
+struct LinedefSpecialMap {
+    bool matched = false;
+    Simulation::TriggerKind kind = Simulation::TriggerKind::Use;
+    Simulation::RepeatMode repeat = Simulation::RepeatMode::Repeatable;
+    Simulation::ActionKind action = Simulation::ActionKind::None;
+    bool stayOpen = false;
+    bool manual = false;
+    double speed = 0.0;
+};
+
+// Returns matched=false for unsupported specials, including GR 46 and keyed doors.
+[[nodiscard]] LinedefSpecialMap mapLinedefSpecial(std::uint16_t special);
+
 } // namespace Obsidian

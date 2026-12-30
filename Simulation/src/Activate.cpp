@@ -137,11 +137,24 @@ void collectTaggedSectors(const World& world, int tag, int fallback, std::vector
            (segment.b.y - segment.a.y) * (point.x - segment.a.x);
 }
 
+[[nodiscard]] bool onLine(double side)
+{
+    return std::abs(side) <= 1.0e-9;
+}
+
+// Half-open crossing: a step that begins off the line fires when the centre
+// lands on the line or passes through it. A step that begins on the line does
+// not fire again, so landing and then backing off records the crossing once.
 [[nodiscard]] bool crossedSegment(Vec2 previous, Vec2 current, const Segment& segment)
 {
     const double s0_ = sideOf(previous, segment);
     const double s1_ = sideOf(current, segment);
-    if (s0_ == 0.0 || s1_ == 0.0 || (s0_ > 0.0) == (s1_ > 0.0)) {
+    if (onLine(s0_)) {
+        return false;
+    }
+    const bool landed_ = onLine(s1_);
+    const bool passed_ = (s0_ > 0.0) != (s1_ > 0.0);
+    if (!landed_ && !passed_) {
         return false;
     }
     const Vec2 d_{current.x - previous.x, current.y - previous.y};
@@ -157,12 +170,68 @@ void collectTaggedSectors(const World& world, int tag, int fallback, std::vector
 
 } // namespace
 
+[[nodiscard]] bool aimRayHits(Vec2 origin, Vec2 forward, double reach, const Segment& segment,
+                              double& distance, Vec2& hit)
+{
+    double tHit_ = 0.0;
+    if (!rayHitsSegment(origin, forward, reach, segment, tHit_)) {
+        return false;
+    }
+    distance = tHit_;
+    hit = {origin.x + forward.x * tHit_, origin.y + forward.y * tHit_};
+    return true;
+}
+
+void considerUseCandidate(int triggerIndex, int segmentIndex, double distance, int& bestTrigger,
+                          double& bestDist, int& bestSegment)
+{
+    if (bestTrigger < 0 || distance < bestDist - 1.0e-9 ||
+        (std::abs(distance - bestDist) <= 1.0e-9 && segmentIndex < bestSegment)) {
+        bestTrigger = triggerIndex;
+        bestDist = distance;
+        bestSegment = segmentIndex;
+    }
+}
+
 int findUseTarget(const World& world, const PlayerState& player, const SimulationConfig& config)
 {
     int bestTrigger_ = -1;
     double bestDist_ = config.useReach + 1.0;
     int bestSegment_ = 0;
     const Vec2 origin_{player.x, player.y};
+    const double rad_ = yawRadians(player.yaw);
+    const Vec2 forward_{std::cos(rad_), std::sin(rad_)};
+
+    // Prefer the aim ray. A wide door can be hit even when the closest point
+    // lies outside the facing cone.
+    for (std::size_t i_ = 0; i_ < world.triggers.size(); ++i_) {
+        const Trigger& trigger_ = world.triggers[i_];
+        if (trigger_.kind != TriggerKind::Use) {
+            continue;
+        }
+        if (trigger_.repeat == RepeatMode::OneShot && trigger_.spent) {
+            continue;
+        }
+        if (trigger_.segment < 0 ||
+            static_cast<std::size_t>(trigger_.segment) >= world.segments.size()) {
+            continue;
+        }
+        const Segment& segment_ = world.segments[static_cast<std::size_t>(trigger_.segment)];
+        double distance_ = 0.0;
+        Vec2 hit_{};
+        if (!aimRayHits(origin_, forward_, config.useReach, segment_, distance_, hit_)) {
+            continue;
+        }
+        if (!lineOfSightClear(world, origin_, hit_, trigger_.segment, config.player)) {
+            continue;
+        }
+        considerUseCandidate(static_cast<int>(i_), trigger_.segment, distance_, bestTrigger_,
+                             bestDist_, bestSegment_);
+    }
+    if (bestTrigger_ >= 0) {
+        return bestTrigger_;
+    }
+
     for (std::size_t i_ = 0; i_ < world.triggers.size(); ++i_) {
         const Trigger& trigger_ = world.triggers[i_];
         if (trigger_.kind != TriggerKind::Use) {
@@ -187,12 +256,8 @@ int findUseTarget(const World& world, const PlayerState& player, const Simulatio
         if (!lineOfSightClear(world, origin_, closest_, trigger_.segment, config.player)) {
             continue;
         }
-        if (bestTrigger_ < 0 || dist_ < bestDist_ - 1.0e-9 ||
-            (std::abs(dist_ - bestDist_) <= 1.0e-9 && trigger_.segment < bestSegment_)) {
-            bestTrigger_ = static_cast<int>(i_);
-            bestDist_ = dist_;
-            bestSegment_ = trigger_.segment;
-        }
+        considerUseCandidate(static_cast<int>(i_), trigger_.segment, dist_, bestTrigger_, bestDist_,
+                             bestSegment_);
     }
     return bestTrigger_;
 }

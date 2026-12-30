@@ -235,7 +235,7 @@ std::vector<std::byte> buildInteractiveWad()
     };
     std::vector<std::byte> lines_;
     addLine_(lines_, 1, 0, 1, 0, 0, 0, 0xffffu);
-    addLine_(lines_, 2, 1, 4, 1, 0, 4, 1); // DR door, tag 0 uses back sector
+    addLine_(lines_, 2, 1, 4, 1, 0, 1, 4); // DR door, tag 0 uses back sector
     addLine_(lines_, 3, 2, 1, 0, 0, 2, 0xffffu);
     addLine_(lines_, 0, 3, 1, 63, 1, 3, 0xffffu); // SR tagged door
     addLine_(lines_, 4, 1, 1, 0, 0, 5, 0xffffu);
@@ -290,13 +290,13 @@ std::vector<std::byte> buildInteractiveWad()
     };
     std::vector<std::byte> segs_;
     addSeg_(segs_, 1, 0, static_cast<std::int16_t>(-32768), 0, 0);
-    addSeg_(segs_, 1, 2, 16384, 1, 1);
+    addSeg_(segs_, 2, 1, static_cast<std::int16_t>(-16384), 1, 0);
     addSeg_(segs_, 3, 2, 0, 2, 0);
     addSeg_(segs_, 0, 3, 16384, 3, 0);
     addSeg_(segs_, 4, 1, static_cast<std::int16_t>(-32768), 4, 0);
     addSeg_(segs_, 5, 4, static_cast<std::int16_t>(-16384), 5, 1);
     addSeg_(segs_, 2, 5, 0, 6, 0);
-    addSeg_(segs_, 2, 1, static_cast<std::int16_t>(-16384), 1, 0);
+    addSeg_(segs_, 1, 2, 16384, 1, 1);
     addSeg_(segs_, 6, 4, static_cast<std::int16_t>(-32768), 7, 0);
     addSeg_(segs_, 7, 6, static_cast<std::int16_t>(-16384), 8, 0);
     addSeg_(segs_, 5, 7, 0, 9, 0);
@@ -352,7 +352,7 @@ std::vector<std::byte> buildInteractiveWad()
     };
     addSector_(0, 128, 0);
     addSector_(0, 0, 1);
-    addSector_(64, 192, 2);
+    addSector_(24, 192, 2);
     lumps_.push_back(lump("SECTORS", std::move(sectors_)));
     lumps_.push_back(lump("REJECT", {}));
     lumps_.push_back(lump("BLOCKMAP", {}));

@@ -1004,11 +1004,9 @@ void MapViewerSession::drawTextured(RasterForge::Framebuffer& framebuffer)
         return;
     }
     const auto start_ = std::chrono::steady_clock::now();
-    if (m_playerMode) {
-        applyDynamicHeights();
-    } else {
-        m_scene.clearSectorHeights();
-    }
+    // Spectator sees the current simulated heights. Headless spectator never
+    // ticks the world, so the snapshot stays at the original map heights.
+    applyDynamicHeights();
     m_renderer.render(framebuffer, m_scene, m_camera, &m_stats);
     const auto end_ = std::chrono::steady_clock::now();
     m_lastRenderMs = std::chrono::duration<double, std::milli>(end_ - start_).count();

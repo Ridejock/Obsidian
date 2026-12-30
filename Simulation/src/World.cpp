@@ -287,9 +287,12 @@ Support querySupport(const World& world, double x, double y, double radius)
         considerSector(world, *sector_, support_);
     }
     const Vec2 centre_{x, y};
-    const double touch_ = radius + 1.0e-6;
+    // A neighbouring sector counts only when the cylinder strictly enters it.
+    // Tangent contact, distance == radius, is not overlap. That matches the M9
+    // rule that a gap of exactly 2 * radius is passable.
+    const double enter_ = radius - 1.0e-6;
     for (const Segment& segment_ : world.segments) {
-        if (distancePointSegment(centre_, segment_) > touch_) {
+        if (distancePointSegment(centre_, segment_) >= enter_) {
             continue;
         }
         considerSector(world, segment_.frontSector, support_);
@@ -307,12 +310,12 @@ bool playerOverlapsSector(const World& world, double x, double y, double radius,
         return true;
     }
     const Vec2 centre_{x, y};
-    const double touch_ = radius + 1.0e-6;
+    const double enter_ = radius - 1.0e-6;
     for (const Segment& segment_ : world.segments) {
         if (segment_.frontSector != sector && segment_.backSector != sector) {
             continue;
         }
-        if (distancePointSegment(centre_, segment_) <= touch_) {
+        if (distancePointSegment(centre_, segment_) < enter_) {
             return true;
         }
     }

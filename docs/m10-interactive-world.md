@@ -41,8 +41,10 @@ matching classic Doom.
 ## Support, carry, and the three edge cases
 
 Support still uses the M9 footprint rule: the highest floor under the
-cylinder. When two floors have the same height, the stationary floor wins so
-a lowering lift does not drag a player who is also standing on unmoving
+cylinder. A neighbouring sector counts only when the cylinder strictly enters
+it. Tangent contact, where the distance to the linedef equals the radius, is
+not overlap. When two floors have the same height, the stationary floor wins
+so a lowering lift does not drag a player who is also standing on unmoving
 ground.
 
 - Lift rising above a neighbouring stationary floor: the lift becomes the
@@ -72,18 +74,24 @@ never crosses above its ceiling.
 
 ## Activation
 
-Use defaults to `E` and reach defaults to 64 units. The viewer traces from
-the player toward nearby usable lines. A solid wall, a one-sided line, or a
-closed portal blocks the trace. Ties break by distance, then line index.
-`--use-reach` changes the reach.
+Use defaults to `E` and reach defaults to 64 units. The aim ray is tested
+first. If it hits a usable line within reach, that hit wins. Otherwise the
+viewer falls back to the nearest usable line inside the facing cone. A solid
+wall, a one-sided line, or a closed portal blocks the trace. Ties break by
+distance, then line index. `--use-reach` changes the reach.
 
-Walk-over crossings are detected from the sign change of the player centre
-against the line. Spectator mode does not run the simulation, so it neither
-opens doors nor fires walk-over lines.
+Walk-over uses a half-open rule. A step that begins off the line fires when
+the centre lands on the line or passes through it. A step that begins on the
+line does not fire again, so landing and then backing off records the
+crossing once. Spectator mode does not run the simulation, so it neither
+opens doors nor fires walk-over lines. Spectator rendering shows the current
+simulated heights, including a lift that player mode already moved. Headless
+spectator never ticks the world, so those heights stay at the map defaults.
 
 The map adapter translates a documented subset of classic linedef specials.
 Simulation never sees WAD identifiers. Keyed doors 26–28 and 32–34 stay
-inert. Other unsupported specials are ignored with a one-time log.
+inert. GR 46 is a gunfire trigger and stays inert until shooting exists.
+Other unsupported specials are ignored with a one-time log.
 
 Supported specials:
 
@@ -93,8 +101,8 @@ Supported specials:
 | 31 D1, 118 D1 blaze | Use, one-shot, manual | Door open, stay open |
 | 63 SR, 29 S1 | Use | Door open, wait, close |
 | 61 SR, 103 S1 | Use | Door open, stay open |
-| 86 WR, 4 W1 | Walk-over | Door open, wait, close |
-| 90 WR, 2 W1, 46 GR | Walk-over | Door open, stay open |
+| 90 WR, 4 W1 | Walk-over | Door open, wait, close |
+| 86 WR, 2 W1 | Walk-over | Door open, stay open |
 | 42 SR, 50 S1 | Use | Door close |
 | 75 WR, 3 W1 | Walk-over | Door close |
 | 62 SR, 21 S1, 123/122 fast | Use | Lift lower, wait, raise |
@@ -120,8 +128,8 @@ Windows:
 ```
 
 The map is named `INTERACT`. Press `G` for player mode. Face the door and
-press `E` to open it. Walk through, then cross the far portal to lower the
-lift. `I` shows door and lift counts.
+press `E` to open it. Walk through, step onto the raised lift room, then
+cross back over the lift portal to lower it. `I` shows door and lift counts.
 
 Local DOOM2 playtest, using a WAD that is never committed:
 

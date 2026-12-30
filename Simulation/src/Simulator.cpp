@@ -3,6 +3,7 @@
 
 #include <Simulation/Simulator.h>
 
+#include <cassert>
 #include <cmath>
 #include <numbers>
 #include <utility>
@@ -27,6 +28,11 @@ void clampEye(PlayerState& player, const PlayerConfig& config)
     if (std::isfinite(maxEye_) && eye_ > maxEye_) {
         eye_ = maxEye_;
     }
+    // A ceiling limit below the feet must never push the eye under the floor.
+    if (eye_ < minEye_) {
+        eye_ = minEye_;
+    }
+    assert(eye_ + 1.0e-12 >= minEye_);
     player.eyeOffset = eye_ - player.z - config.eyeHeight;
     if (std::abs(player.eyeOffset) <= 1.0e-12) {
         player.eyeOffset = 0.0;

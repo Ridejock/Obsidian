@@ -158,11 +158,11 @@ struct SpecialMap {
         return true;
     case 86:
         out = {Simulation::TriggerKind::WalkOver, Simulation::RepeatMode::Repeatable,
-               Simulation::ActionKind::DoorOpenWaitClose, kDoorSpeed, kDoorWait, false, false};
+               Simulation::ActionKind::DoorOpenStay, kDoorSpeed, kDoorWait, true, false};
         return true;
     case 90:
         out = {Simulation::TriggerKind::WalkOver, Simulation::RepeatMode::Repeatable,
-               Simulation::ActionKind::DoorOpenStay, kDoorSpeed, kDoorWait, true, false};
+               Simulation::ActionKind::DoorOpenWaitClose, kDoorSpeed, kDoorWait, false, false};
         return true;
     case 4:
         out = {Simulation::TriggerKind::WalkOver, Simulation::RepeatMode::OneShot,
@@ -170,10 +170,6 @@ struct SpecialMap {
         return true;
     case 2:
         out = {Simulation::TriggerKind::WalkOver, Simulation::RepeatMode::OneShot,
-               Simulation::ActionKind::DoorOpenStay, kDoorSpeed, kDoorWait, true, false};
-        return true;
-    case 46:
-        out = {Simulation::TriggerKind::WalkOver, Simulation::RepeatMode::Repeatable,
                Simulation::ActionKind::DoorOpenStay, kDoorSpeed, kDoorWait, true, false};
         return true;
     case 3:
@@ -284,6 +280,23 @@ void attachMapActions(const Map::Level& level, Simulation::World& world)
         }
         ++segment_;
     }
+}
+
+LinedefSpecialMap mapLinedefSpecial(std::uint16_t special)
+{
+    LinedefSpecialMap mapped_;
+    SpecialMap raw_;
+    if (!translateSpecial(special, raw_)) {
+        return mapped_;
+    }
+    mapped_.matched = true;
+    mapped_.kind = raw_.kind;
+    mapped_.repeat = raw_.repeat;
+    mapped_.action = raw_.action;
+    mapped_.stayOpen = raw_.stayOpen;
+    mapped_.manual = raw_.manual;
+    mapped_.speed = raw_.speed;
+    return mapped_;
 }
 
 } // namespace Obsidian

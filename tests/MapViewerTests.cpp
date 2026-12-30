@@ -563,6 +563,76 @@ TEST(MouseSensitivityCliAndDefault)
     CHECK(std::abs(defaults_.mouseSensitivity - 0.15) < 1e-12);
 }
 
+TEST(LinedefSpecialTableMatchesDoomTypes)
+{
+    struct Row {
+        std::uint16_t special;
+        bool matched;
+        Simulation::TriggerKind kind;
+        Simulation::ActionKind action;
+        bool stayOpen;
+    };
+    const Row rows_[] = {
+        {1, true, Simulation::TriggerKind::Use, Simulation::ActionKind::DoorOpenWaitClose, false},
+        {31, true, Simulation::TriggerKind::Use, Simulation::ActionKind::DoorOpenStay, true},
+        {86, true, Simulation::TriggerKind::WalkOver, Simulation::ActionKind::DoorOpenStay, true},
+        {90, true, Simulation::TriggerKind::WalkOver, Simulation::ActionKind::DoorOpenWaitClose,
+         false},
+        {4, true, Simulation::TriggerKind::WalkOver, Simulation::ActionKind::DoorOpenWaitClose,
+         false},
+        {2, true, Simulation::TriggerKind::WalkOver, Simulation::ActionKind::DoorOpenStay, true},
+        {46, false, Simulation::TriggerKind::Use, Simulation::ActionKind::None, false},
+        {26, false, Simulation::TriggerKind::Use, Simulation::ActionKind::None, false},
+        {62, true, Simulation::TriggerKind::Use, Simulation::ActionKind::LiftLowerWaitRaise, false},
+        {88, true, Simulation::TriggerKind::WalkOver, Simulation::ActionKind::LiftLowerWaitRaise,
+         false},
+        {10, true, Simulation::TriggerKind::WalkOver, Simulation::ActionKind::LiftLowerWaitRaise,
+         false},
+        {120, true, Simulation::TriggerKind::WalkOver, Simulation::ActionKind::LiftLowerWaitRaise,
+         false},
+    };
+    for (const Row& row_ : rows_) {
+        const Obsidian::LinedefSpecialMap mapped_ = Obsidian::mapLinedefSpecial(row_.special);
+        CHECK_EQ(mapped_.matched, row_.matched);
+        if (!row_.matched) {
+            continue;
+        }
+        CHECK(mapped_.kind == row_.kind);
+        CHECK(mapped_.action == row_.action);
+        CHECK_EQ(mapped_.stayOpen, row_.stayOpen);
+    }
+}
+
+TEST(SpectatorKeepsSimulatedSectorHeights)
+{
+    Obsidian::MapViewerConfig config_;
+    config_.synthetic = true;
+    config_.framebufferWidth = 64;
+    config_.framebufferHeight = 64;
+    config_.mode = Obsidian::ViewerMode::Textured;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    session_.setPlayerMode(true);
+    CHECK(session_.playerMode());
+    const double rest_ = session_.sceneFloorHeight(2);
+    for (int i_ = 0; i_ < 90; ++i_) {
+        session_.tickPlayer(1.0 / 60.0, true, false, false, false, false, false, true, false);
+    }
+    session_.tickPlayer(1.0 / 60.0, false, false, false, false, false, false, false, true);
+    for (int i_ = 0; i_ < 220; ++i_) {
+        session_.tickPlayer(1.0 / 60.0, true, false, false, false, false, false, true, false);
+    }
+    session_.setPlayerMode(false);
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 64);
+    CHECK(framebuffer_.has_value());
+    session_.draw(*framebuffer_);
+    CHECK(session_.sceneFloorHeight(2) < rest_ - 1.0);
+    const double kept_ = session_.sceneFloorHeight(2);
+    session_.draw(*framebuffer_);
+    CHECK(std::abs(session_.sceneFloorHeight(2) - kept_) < 1.0e-9);
+}
+
 TEST(MapViewerCliRequiresWad)
 {
     Obsidian::MapViewerConfig config_;

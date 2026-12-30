@@ -106,6 +106,10 @@ public:
     [[nodiscard]] ViewerMode mode() const { return m_mode; }
     [[nodiscard]] bool playerMode() const { return m_playerMode; }
     [[nodiscard]] const Simulation::PlayerState& player() const { return m_simulator.player(); }
+    [[nodiscard]] double sceneFloorHeight(int sector) const
+    {
+        return m_scene.floorHeight(static_cast<std::size_t>(sector));
+    }
     [[nodiscard]] std::string statusLine() const;
     [[nodiscard]] const std::string& playerModeNote() const { return m_playerModeNote; }
     [[nodiscard]] const Render::FrameStats& stats() const { return m_stats; }

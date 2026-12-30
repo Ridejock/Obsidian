@@ -163,7 +163,10 @@ TEST(StepUpEyeSmoothingIsIndependentOfFrameRate)
 TEST(InterpolatedEyeStaysUnderALowerCeiling)
 {
     Simulation::Simulator sim_ = makeSim(Geom::twoRooms(0.0, 45.0, false));
-    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    // The low ceiling belongs to the back room. Spawn inside it so the
+    // footprint strictly occupies that sector. Tangent contact from the front
+    // room is not overlap.
+    CHECK(sim_.spawn(300.0, 128.0, 180.0));
     Simulation::MoveCommand command_;
     command_.forward = 1.0;
     const double headRoom_ = sim_.config().player.height - sim_.config().player.eyeHeight;
@@ -182,7 +185,7 @@ TEST(InterpolatedEyeStaysUnderALowerCeiling)
         CHECK(sim_.cameraPose().z <= limit_ + 1.0e-9);
     }
     CHECK(sawClamp_);
-    CHECK(sim_.player().x <= 256.0 - sim_.config().player.radius + 0.05);
+    CHECK(sim_.player().x >= 256.0 + sim_.config().player.radius - 0.05);
 }
 
 TEST(ContactToleranceRejectsAWideBand)

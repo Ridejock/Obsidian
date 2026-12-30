@@ -621,6 +621,144 @@ TEST(RepeatedUseBurstsStayDeterministic)
     }
 }
 
+TEST(FlushClosedDoorKeepsNormalEyeHeight)
+{
+    Simulation::Simulator sim_ = makeSim(doorWorld());
+    CHECK(sim_.spawn(240.0, 128.0, 0.0));
+    CHECK(std::abs(sim_.player().x - 240.0) < 1.0e-6);
+    sim_.tick({});
+    CHECK(std::abs(sim_.cameraPose().z - (sim_.player().z + 41.0)) < 1.0e-6);
+    CHECK(sim_.cameraPose().z > sim_.player().z);
+    const Simulation::Support support_ =
+        Simulation::querySupport(sim_.world(), 240.0, 128.0, 16.0);
+    CHECK(std::abs(support_.ceilingHeight - 128.0) < 1.0e-6);
+}
+
+TEST(FlushOutsideClosingDoorLetsItClose)
+{
+    Simulation::World world_ = doorWorld();
+    world_.triggers[0].action.stayOpen = true;
+    world_.triggers[0].action.kind = Simulation::ActionKind::DoorOpenStay;
+    Simulation::Simulator sim_ = makeSim(world_);
+    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    Simulation::MoveCommand use_;
+    use_.use = true;
+    sim_.tick(use_);
+    sim_.tick({});
+    ticks(sim_, 300);
+    CHECK(sim_.world().sectors[1].ceilingHeight > 56.0);
+    Simulation::PlayerState pose_ = sim_.player();
+    pose_.x = 240.0;
+    sim_.setPlayer(pose_);
+    sim_.tick(use_);
+    sim_.tick({});
+    ticks(sim_, 400);
+    CHECK(sim_.world().doors[0].phase == Simulation::DoorPhase::Closed);
+    CHECK(std::abs(sim_.world().sectors[1].ceilingHeight - sim_.world().sectors[1].floorHeight) <
+          1.0e-6);
+}
+
+TEST(SlightlyInsideClosingDoorReverses)
+{
+    Simulation::World world_ = doorWorld();
+    world_.triggers[0].action.stayOpen = true;
+    world_.triggers[0].action.kind = Simulation::ActionKind::DoorOpenStay;
+    Simulation::Simulator sim_ = makeSim(world_);
+    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    Simulation::MoveCommand use_;
+    use_.use = true;
+    sim_.tick(use_);
+    sim_.tick({});
+    ticks(sim_, 300);
+    Simulation::PlayerState pose_ = sim_.player();
+    pose_.x = 240.001;
+    sim_.setPlayer(pose_);
+    sim_.tick(use_);
+    sim_.tick({});
+    ticks(sim_, 200);
+    CHECK(sim_.world().doors[0].phase == Simulation::DoorPhase::Opening ||
+          sim_.world().doors[0].phase == Simulation::DoorPhase::Open);
+    CHECK(sim_.player().z + 56.0 <= sim_.player().ceilingHeight + 1.0e-4);
+}
+
+Simulation::World walkLineWorld(Simulation::RepeatMode repeat)
+{
+    Simulation::World world_ = Geom::closedRoom(256.0);
+    world_.segments.push_back(Geom::wall(100.0, 16.0, 100.0, 240.0, 0, 0, false));
+    Simulation::Trigger trigger_;
+    trigger_.segment = static_cast<int>(world_.segments.size() - 1);
+    trigger_.kind = Simulation::TriggerKind::WalkOver;
+    trigger_.repeat = repeat;
+    trigger_.action.kind = Simulation::ActionKind::DoorOpenStay;
+    trigger_.action.tag = 0;
+    trigger_.action.stayOpen = true;
+    world_.triggers.push_back(trigger_);
+    return world_;
+}
+
+TEST(WalkOverFiresOnceWhenTickLandsOnLine)
+{
+    Simulation::Simulator sim_ = makeSim(walkLineWorld(Simulation::RepeatMode::Repeatable));
+    CHECK(sim_.spawn(98.0, 128.0, 0.0));
+    Simulation::PlayerState pose_ = sim_.player();
+    pose_.x = 98.0;
+    sim_.setPlayer(pose_);
+    Simulation::MoveCommand run_;
+    run_.forward = 1.0;
+    run_.run = true;
+    sim_.tick(run_);
+    CHECK(std::abs(sim_.player().x - 100.0) < 1.0e-9);
+    sim_.tick(run_);
+    CHECK(std::abs(sim_.player().x - 102.0) < 1.0e-9);
+    sim_.tick({});
+    CHECK(!sim_.world().doors.empty());
+    const double opened_ = sim_.world().sectors[0].ceilingHeight;
+    ticks(sim_, 20);
+    CHECK(sim_.world().sectors[0].ceilingHeight == opened_ ||
+          sim_.world().doors[0].phase == Simulation::DoorPhase::Open ||
+          sim_.world().doors[0].phase == Simulation::DoorPhase::Opening);
+    CHECK_EQ(sim_.world().pendingCrossings.size(), static_cast<std::size_t>(0));
+}
+
+TEST(WalkOverLandAndBackFiresOnce)
+{
+    Simulation::Simulator sim_ = makeSim(walkLineWorld(Simulation::RepeatMode::OneShot));
+    CHECK(sim_.spawn(98.0, 128.0, 0.0));
+    Simulation::PlayerState pose_ = sim_.player();
+    pose_.x = 98.0;
+    sim_.setPlayer(pose_);
+    Simulation::MoveCommand run_;
+    run_.forward = 1.0;
+    run_.run = true;
+    sim_.tick(run_);
+    CHECK(std::abs(sim_.player().x - 100.0) < 1.0e-9);
+    Simulation::MoveCommand back_;
+    back_.forward = -1.0;
+    back_.run = true;
+    sim_.tick(back_);
+    CHECK(std::abs(sim_.player().x - 98.0) < 1.0e-9);
+    sim_.tick({});
+    CHECK(sim_.world().triggers[0].spent);
+    CHECK(!sim_.world().doors.empty());
+}
+
+TEST(UseAimRayHitsWideDoorOutsideClosestPointCone)
+{
+    Simulation::World world_ = doorWorld();
+    Simulation::Simulator sim_ = makeSim(world_);
+    CHECK(sim_.spawn(216.0, 40.0, 40.0));
+    Simulation::PlayerState pose_ = sim_.player();
+    pose_.x = 216.0;
+    pose_.y = 40.0;
+    pose_.yaw = 40.0;
+    sim_.setPlayer(pose_);
+    CHECK(Simulation::findUseTarget(sim_.world(), sim_.player(), sim_.config()) >= 0);
+    Simulation::MoveCommand use_;
+    use_.use = true;
+    sim_.tick(use_);
+    CHECK(!sim_.world().doors.empty());
+}
+
 TEST(InteractiveDeterminismMatchesCommandStream)
 {
     Simulation::Simulator a_ = makeSim(doorWorld());
