@@ -6,9 +6,25 @@
 #include <cstdlib>
 #include <new>
 
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define OBSIDIAN_TSAN_ALLOC 1
+#endif
+#endif
+#if defined(__SANITIZE_THREAD__)
+#define OBSIDIAN_TSAN_ALLOC 1
+#endif
+
+#if defined(OBSIDIAN_TSAN_ALLOC)
+#include <malloc.h>
+#endif
+
 namespace {
 std::size_t g_allocations = 0;
 bool g_count = false;
+#if defined(OBSIDIAN_TSAN_ALLOC)
+std::size_t g_heapStart = 0;
+#endif
 } // namespace
 
 namespace RenderTest {
@@ -17,16 +33,25 @@ void beginAllocCount()
 {
     g_allocations = 0;
     g_count = true;
+#if defined(OBSIDIAN_TSAN_ALLOC)
+    g_heapStart = static_cast<std::size_t>(mallinfo2().uordblks);
+#endif
 }
 
 std::size_t endAllocCount()
 {
     g_count = false;
+#if defined(OBSIDIAN_TSAN_ALLOC)
+    const std::size_t heapEnd_ = static_cast<std::size_t>(mallinfo2().uordblks);
+    return heapEnd_ > g_heapStart ? heapEnd_ - g_heapStart : 0;
+#else
     return g_allocations;
+#endif
 }
 
 } // namespace RenderTest
 
+#if !defined(OBSIDIAN_TSAN_ALLOC)
 void* operator new(std::size_t size)
 {
     if (g_count) {
@@ -62,3 +87,4 @@ void operator delete[](void* ptr, std::size_t) noexcept
 {
     std::free(ptr);
 }
+#endif
