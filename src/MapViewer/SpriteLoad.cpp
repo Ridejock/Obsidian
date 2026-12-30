@@ -132,9 +132,36 @@ bool loadViewerSpriteData(const std::filesystem::path& thingsPath,
             while (row_ >> frame_) {
                 sequence_.frames.push_back(upperCopy(frame_));
             }
-            if (sequence_.frames.size() >= 2) {
-                data.animations.push_back(std::move(sequence_));
+            if (sequence_.frames.size() < 2) {
+                continue;
             }
+            bool overlap_ = false;
+            for (const Render::AnimSequence& existing_ : data.animations) {
+                if (existing_.kind != sequence_.kind) {
+                    continue;
+                }
+                for (const std::string& candidate_ : sequence_.frames) {
+                    for (const std::string& seen_ : existing_.frames) {
+                        if (candidate_ == seen_) {
+                            overlap_ = true;
+                        }
+                    }
+                }
+            }
+            if (overlap_) {
+                const std::string note_ = "overlapping animation " + sequence_.frames.front();
+                bool known_ = false;
+                for (const std::string& existingNote_ : data.notes) {
+                    if (existingNote_ == note_) {
+                        known_ = true;
+                    }
+                }
+                if (!known_) {
+                    data.notes.push_back(note_);
+                }
+                continue;
+            }
+            data.animations.push_back(std::move(sequence_));
         }
     }
     return true;

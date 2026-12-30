@@ -87,6 +87,12 @@ TEST(LightTablesStayWithinSafeRange)
     CHECK_EQ(bright_.r, 7);
     const RasterForge::Color dark_ = scene_.litColors(31)[7];
     CHECK_EQ(dark_.r, static_cast<std::uint8_t>((7 + 31) & 255));
+    CHECK_EQ(scene_.lightTableForDistance(128, 1.0e15), 31);
+    CHECK_EQ(Render::lightTableForDistance(0, 32, 1.0e15), 31);
+    CHECK_EQ(Render::lightTableForDistance(0, 32, 1.0e300), 31);
+    CHECK(scene_.lightTableForDistance(128, 1.0e15) >= 0);
+    CHECK_EQ(scene_.litColors(scene_.lightTableForDistance(128, 1.0e15))[7].r,
+             scene_.litColors(31)[7].r);
 }
 
 TEST(MissingTextureIsReportedOnce)

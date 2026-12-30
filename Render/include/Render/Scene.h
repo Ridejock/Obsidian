@@ -122,6 +122,7 @@ public:
                                                                double spriteAngle) const;
 
 private:
+    void resolveAnimations();
     void applyAnimationTick();
     void resolveSprites(const Graphics::Catalog& catalog);
 
@@ -141,6 +142,16 @@ private:
     std::vector<std::string> m_unknownAnimations;
     std::vector<RasterForge::ColorTable> m_litColors;
     std::vector<AnimSequence> m_animations;
+    struct ResolvedAnim {
+        AnimKind kind = AnimKind::Wall;
+        int ticksPerFrame = 8;
+        std::vector<std::string> names;
+        std::vector<ResolvedTexture> walls;
+        std::vector<ResolvedFlat> flats;
+    };
+    std::vector<ResolvedAnim> m_resolvedAnims;
+    std::vector<ResolvedSide> m_baseSides;
+    std::vector<ResolvedSector> m_baseSectors;
     std::vector<SpriteDef> m_spriteDefSource;
     std::vector<ResolvedSpriteDef> m_spriteDefs;
     std::vector<ResolvedSpriteImage> m_spriteImages;

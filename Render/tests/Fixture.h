@@ -59,6 +59,22 @@ inline std::vector<std::vector<GfxBytes::PostSpec>> gratePatchColumns(int width,
     return columns_;
 }
 
+inline std::vector<std::vector<GfxBytes::PostSpec>> asymmetricSpriteColumns(int width, int height)
+{
+    std::vector<std::vector<GfxBytes::PostSpec>> columns_(static_cast<std::size_t>(width));
+    for (int x_ = 0; x_ < width; ++x_) {
+        GfxBytes::PostSpec post_;
+        post_.top = 0;
+        post_.pixels.resize(static_cast<std::size_t>(height));
+        for (int y_ = 0; y_ < height; ++y_) {
+            post_.pixels[static_cast<std::size_t>(y_)] =
+                static_cast<std::uint8_t>(20 + x_ * 20 + (y_ & 3));
+        }
+        columns_[static_cast<std::size_t>(x_)].push_back(std::move(post_));
+    }
+    return columns_;
+}
+
 inline std::vector<std::vector<GfxBytes::PostSpec>> spritePatchColumns(int width, int height)
 {
     std::vector<std::vector<GfxBytes::PostSpec>> columns_(static_cast<std::size_t>(width));
@@ -128,6 +144,20 @@ inline void appendGraphics(std::vector<WadBytes::LumpSpec>& lumps)
         GfxBytes::lump("TESTA2A8", GfxBytes::patchLump(8, 16, 3, 16, spritePatchColumns(8, 16))));
     lumps.push_back(
         GfxBytes::lump("TESTB1", GfxBytes::patchLump(8, 16, 4, 16, spritePatchColumns(8, 16))));
+    lumps.push_back(
+        GfxBytes::lump("MIRR1", GfxBytes::patchLump(8, 16, 1, 16, asymmetricSpriteColumns(8, 16))));
+    for (int rot_ = 1; rot_ <= 8; ++rot_) {
+        const std::string name_ = std::string("DIR") + "A" + static_cast<char>('0' + rot_);
+        auto columns_ = spritePatchColumns(8, 16);
+        for (auto& column_ : columns_) {
+            for (GfxBytes::PostSpec& post_ : column_) {
+                for (std::uint8_t& pixel_ : post_.pixels) {
+                    pixel_ = static_cast<std::uint8_t>(10 * rot_);
+                }
+            }
+        }
+        lumps.push_back(GfxBytes::lump(name_, GfxBytes::patchLump(8, 16, 4, 16, columns_)));
+    }
     lumps.push_back(GfxBytes::marker("S_END"));
     lumps.push_back(GfxBytes::lump(
         "TEXTURE1",
@@ -664,6 +694,21 @@ inline std::vector<WadBytes::LumpSpec> gratedSplit()
     portalBack_.sector = 1;
     map_[3] = MapBytes::lump("SIDEDEFS", MapBytes::sidedefs({wall_, wall_, portal_, wall_,
                                                              portalBack_, east_, east_, east_}));
+    return withGraphics(std::move(map_));
+}
+
+inline std::vector<WadBytes::LumpSpec> skySplit()
+{
+    auto map_ = clockwiseSplitMap();
+    MapBytes::SectorSpec west_;
+    west_.floor = 0;
+    west_.ceiling = 64;
+    west_.ceilTex = "F_SKY1";
+    west_.light = 160;
+    MapBytes::SectorSpec east_ = west_;
+    east_.ceiling = 128;
+    east_.light = 128;
+    map_[8] = MapBytes::lump("SECTORS", MapBytes::sectors({west_, east_}));
     return withGraphics(std::move(map_));
 }
 

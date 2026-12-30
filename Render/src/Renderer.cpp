@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 
 namespace Render {
@@ -202,17 +203,23 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
     if (m_occluders.size() != static_cast<std::size_t>(width_)) {
         m_occluders.assign(static_cast<std::size_t>(width_), {});
         m_planeOccluders.assign(static_cast<std::size_t>(width_), {});
+        m_columnFragments.assign(static_cast<std::size_t>(width_), {});
     }
     for (int x_ = 0; x_ < width_; ++x_) {
         std::vector<Occluder>& occ_ = m_occluders[static_cast<std::size_t>(x_)];
         std::vector<PlaneOccluder>& planes_ = m_planeOccluders[static_cast<std::size_t>(x_)];
+        std::vector<int>& column_ = m_columnFragments[static_cast<std::size_t>(x_)];
         occ_.clear();
         planes_.clear();
+        column_.clear();
         if (occ_.capacity() < 32) {
             occ_.reserve(32);
         }
         if (planes_.capacity() < 16) {
             planes_.reserve(16);
+        }
+        if (column_.capacity() < 16) {
+            column_.reserve(16);
         }
     }
     if (m_fragments.capacity() < 256) {
@@ -271,7 +278,7 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
 
     auto recordInterval_ = [&](int x, int y0, int y1, int planeHeight, int light, int sector,
                                const std::uint8_t* texels, int texWidth, int texHeight, bool sky,
-                               bool ceiling) {
+                               bool ceiling, bool occlude = true) {
         if (x < 0 || x >= width_ || y0 >= y1) {
             return;
         }
@@ -286,13 +293,15 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
         plane_.bottom[static_cast<std::size_t>(x)] = bot_;
         plane_.minX = std::min(plane_.minX, x);
         plane_.maxX = std::max(plane_.maxX, x);
-        PlaneOccluder occ_;
-        occ_.height = planeHeight;
-        occ_.y0 = top_;
-        occ_.y1 = bot_;
-        occ_.sky = sky;
-        occ_.used = true;
-        m_planeOccluders[static_cast<std::size_t>(x)].push_back(occ_);
+        if (occlude) {
+            PlaneOccluder occ_;
+            occ_.height = planeHeight;
+            occ_.y0 = top_;
+            occ_.y1 = bot_;
+            occ_.sky = sky;
+            occ_.used = true;
+            m_planeOccluders[static_cast<std::size_t>(x)].push_back(occ_);
+        }
     };
 
     int closed_ = 0;
@@ -577,7 +586,14 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                     if (draw0_ < draw1_) {
                         recordInterval_(x_, draw0_, draw1_, sector_.ceilingHeight, light_,
                                         sectorId_, scene.skyTexels(), scene.skyWidth(),
-                                        scene.skyHeight(), true, true);
+                                        scene.skyHeight(), true, true, false);
+                        Occluder skyOcc_;
+                        skyOcc_.depth = depth_;
+                        skyOcc_.y0 = std::max(draw0_, 0);
+                        skyOcc_.y1 = std::min(draw1_, height_);
+                        if (skyOcc_.y0 < skyOcc_.y1) {
+                            m_occluders[static_cast<std::size_t>(x_)].push_back(skyOcc_);
+                        }
                     }
                 };
 
@@ -674,6 +690,8 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                             frag_.wall = &texture_;
                             frag_.kind = resolved_.middle.missing ? SurfaceKind::Fallback
                                                                   : SurfaceKind::Masked;
+                            m_columnFragments[static_cast<std::size_t>(x_)].push_back(
+                                static_cast<int>(m_fragments.size()));
                             m_fragments.push_back(frag_);
                         }
                     }
@@ -772,6 +790,12 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                             hit_.texelV = texelV_;
                             hit_.light = plane_.light;
                             hit_.lightTable = 0;
+                            const double skyDy_ = static_cast<double>(height_) * 0.5 -
+                                                  (static_cast<double>(y_) + 0.5);
+                            if (std::abs(skyDy_) > kHorizonEps) {
+                                hit_.depth = (static_cast<double>(plane_.height) - camera.z) *
+                                             focal_ / skyDy_;
+                            }
                             writeHit(hits, width_, height_, sx_, y_, hit_);
                         }
                         if (sx_ + 1 < endX_) {
@@ -866,7 +890,11 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
             def_.worldHeight > 0.0 ? def_.worldHeight : static_cast<double>(image_->height);
         const double scaleX_ = worldW_ / static_cast<double>(image_->width);
         const double scaleZ_ = worldH_ / static_cast<double>(image_->height);
-        const double originX_ = static_cast<double>(image_->leftOffset) * scaleX_;
+        const double originX_ =
+            frame_->mirror
+                ? (static_cast<double>(image_->width) - static_cast<double>(image_->leftOffset)) *
+                      scaleX_
+                : static_cast<double>(image_->leftOffset) * scaleX_;
         const double originZ_ = static_cast<double>(image_->topOffset) * scaleZ_;
         const double leftCam_ = cam_.x - originX_;
         const double rightCam_ = leftCam_ + worldW_;
@@ -940,146 +968,202 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                 worldZOf(static_cast<double>(firstY_) + 0.5, camera.z, cam_.depth, height_, focal_);
             frag_.v0 = ((topZ_ - zTop_) / scaleZ_);
             frag_.vStep = (cam_.depth / focal_) / scaleZ_;
+            m_columnFragments[static_cast<std::size_t>(x_)].push_back(
+                static_cast<int>(m_fragments.size()));
             m_fragments.push_back(frag_);
         }
     }
     stats_.spriteMs = millisSince(spriteStart_);
 
-    auto occluded_ = [&](int x, int y, double depth) {
-        if (x < 0 || x >= width_) {
-            return true;
+    const auto maskedStart_ = std::chrono::steady_clock::now();
+    if (m_fragments.empty()) {
+        stats_.maskedMs = millisSince(maskedStart_);
+        stats_.cpuMs = millisSince(cpuStart_);
+        return;
+    }
+    if (static_cast<int>(m_nearDepth.size()) != height_) {
+        m_nearDepth.assign(static_cast<std::size_t>(height_),
+                           std::numeric_limits<double>::infinity());
+    }
+
+    auto spriteTexelV_ = [](const MaskedFragment& frag, int y, int& texelV) {
+        if (frag.image == nullptr || !std::isfinite(frag.v0) || !std::isfinite(frag.vStep)) {
+            return false;
         }
-        for (const Occluder& occ_ : m_occluders[static_cast<std::size_t>(x)]) {
-            if (y >= occ_.y0 && y < occ_.y1 && occ_.depth + kOccludeEps < depth) {
-                return true;
-            }
+        const double v_ = frag.v0 + static_cast<double>(y - frag.y0) * frag.vStep;
+        if (!std::isfinite(v_) || v_ < 0.0 || v_ >= static_cast<double>(frag.image->height)) {
+            return false;
         }
-        for (const PlaneOccluder& plane_ : m_planeOccluders[static_cast<std::size_t>(x)]) {
-            if (!plane_.used || plane_.sky || y < plane_.y0 || y >= plane_.y1) {
-                continue;
-            }
-            const double screenY_ = static_cast<double>(y) + 0.5;
-            const double dy_ = static_cast<double>(height_) * 0.5 - screenY_;
-            if (std::abs(dy_) <= kHorizonEps) {
-                continue;
-            }
-            const double planeDepth_ =
-                (static_cast<double>(plane_.height) - camera.z) * focal_ / dy_;
-            if (planeDepth_ > 0.0 && std::isfinite(planeDepth_) &&
-                planeDepth_ + kOccludeEps < depth) {
-                return true;
-            }
-        }
-        return false;
+        texelV = static_cast<int>(v_);
+        return texelV >= 0 && texelV < frag.image->height;
     };
 
-    if (m_columnOrder.size() < m_fragments.size()) {
-        m_columnOrder.resize(m_fragments.size());
-    }
     for (int x_ = 0; x_ < width_; ++x_) {
-        int count_ = 0;
-        for (std::size_t i_ = 0; i_ < m_fragments.size(); ++i_) {
-            if (m_fragments[i_].x == x_) {
-                m_columnOrder[static_cast<std::size_t>(count_++)] = static_cast<int>(i_);
+        std::vector<int>& column_ = m_columnFragments[static_cast<std::size_t>(x_)];
+        if (column_.empty()) {
+            continue;
+        }
+        std::fill(m_nearDepth.begin(), m_nearDepth.end(), std::numeric_limits<double>::infinity());
+        for (const Occluder& occ_ : m_occluders[static_cast<std::size_t>(x_)]) {
+            const int y0_ = std::max(occ_.y0, 0);
+            const int y1_ = std::min(occ_.y1, height_);
+            for (int y_ = y0_; y_ < y1_; ++y_) {
+                m_nearDepth[static_cast<std::size_t>(y_)] =
+                    std::min(m_nearDepth[static_cast<std::size_t>(y_)], occ_.depth);
             }
         }
-        std::sort(m_columnOrder.begin(), m_columnOrder.begin() + count_, [&](int a, int b) {
+        for (const PlaneOccluder& plane_ : m_planeOccluders[static_cast<std::size_t>(x_)]) {
+            if (!plane_.used) {
+                continue;
+            }
+            const int y0_ = std::max(plane_.y0, 0);
+            const int y1_ = std::min(plane_.y1, height_);
+            for (int y_ = y0_; y_ < y1_; ++y_) {
+                const double screenY_ = static_cast<double>(y_) + 0.5;
+                const double dy_ = static_cast<double>(height_) * 0.5 - screenY_;
+                if (std::abs(dy_) <= kHorizonEps) {
+                    continue;
+                }
+                const double planeDepth_ =
+                    (static_cast<double>(plane_.height) - camera.z) * focal_ / dy_;
+                if (planeDepth_ > 0.0 && std::isfinite(planeDepth_)) {
+                    m_nearDepth[static_cast<std::size_t>(y_)] =
+                        std::min(m_nearDepth[static_cast<std::size_t>(y_)], planeDepth_);
+                }
+            }
+        }
+        std::sort(column_.begin(), column_.end(), [&](int a, int b) {
             const MaskedFragment& fa_ = m_fragments[static_cast<std::size_t>(a)];
             const MaskedFragment& fb_ = m_fragments[static_cast<std::size_t>(b)];
             if (fa_.depth != fb_.depth) {
                 return fa_.depth > fb_.depth;
             }
-            return a > b;
+            if (fa_.spriteFrag != fb_.spriteFrag) {
+                return !fa_.spriteFrag && fb_.spriteFrag;
+            }
+            return a < b;
         });
-        for (int n_ = 0; n_ < count_; ++n_) {
-            const auto fragStart_ = std::chrono::steady_clock::now();
-            const MaskedFragment& frag_ =
-                m_fragments[static_cast<std::size_t>(m_columnOrder[static_cast<std::size_t>(n_)])];
+        for (int index_ : column_) {
+            const MaskedFragment& frag_ = m_fragments[static_cast<std::size_t>(index_)];
             const int table_ =
                 frag_.fullBright ? 0 : scene.lightTableForDistance(frag_.light, frag_.depth);
             const RasterForge::ColorTable& colors_ = scene.litColors(table_);
             int y0_ = std::max(frag_.y0, 0);
             int y1_ = std::min(frag_.y1, height_);
-            for (int y_ = y0_; y_ < y1_; ++y_) {
-                if (occluded_(x_, y_, frag_.depth)) {
+            int y_ = y0_;
+            while (y_ < y1_) {
+                if (m_nearDepth[static_cast<std::size_t>(y_)] + kOccludeEps < frag_.depth) {
+                    ++y_;
                     continue;
                 }
-                int texelV_ = 0;
-                std::uint8_t index_ = 0;
-                bool covered_ = false;
+                const int run0_ = y_;
+                ++y_;
+                while (y_ < y1_ &&
+                       !(m_nearDepth[static_cast<std::size_t>(y_)] + kOccludeEps < frag_.depth)) {
+                    ++y_;
+                }
+                const int run1_ = y_;
+                RasterForge::TextureColumnView columnView_;
+                double v_ = 0.0;
+                double vStep_ = 0.0;
+                int draw0_ = run0_;
+                int draw1_ = run1_;
                 if (frag_.spriteFrag && frag_.image != nullptr) {
-                    const double v_ = frag_.v0 + static_cast<double>(y_ - frag_.y0) * frag_.vStep;
-                    texelV_ = static_cast<int>(std::floor(v_));
-                    if (texelV_ < 0 || texelV_ >= frag_.image->height) {
+                    while (draw0_ < draw1_) {
+                        int texelV_ = 0;
+                        if (spriteTexelV_(frag_, draw0_, texelV_)) {
+                            break;
+                        }
+                        ++draw0_;
+                    }
+                    while (draw1_ > draw0_) {
+                        int texelV_ = 0;
+                        if (spriteTexelV_(frag_, draw1_ - 1, texelV_)) {
+                            break;
+                        }
+                        --draw1_;
+                    }
+                    if (draw0_ >= draw1_) {
                         continue;
                     }
-                    const std::size_t offset_ = static_cast<std::size_t>(frag_.uIndex) *
-                                                    static_cast<std::size_t>(frag_.image->height) +
-                                                static_cast<std::size_t>(texelV_);
-                    if (offset_ < frag_.image->coverage.size() &&
-                        frag_.image->coverage[offset_] != 0) {
-                        covered_ = true;
-                        index_ = frag_.image->pixels[offset_];
-                    }
-                } else if (frag_.wall != nullptr) {
+                    columnView_.height = frag_.image->height;
+                    columnView_.indices = frag_.image->pixels.data() +
+                                          static_cast<std::size_t>(frag_.uIndex) *
+                                              static_cast<std::size_t>(frag_.image->height);
+                    columnView_.coverage = frag_.image->coverage.data() +
+                                           static_cast<std::size_t>(frag_.uIndex) *
+                                               static_cast<std::size_t>(frag_.image->height);
+                    v_ = frag_.v0 + static_cast<double>(draw0_ - frag_.y0) * frag_.vStep;
+                    vStep_ = frag_.vStep;
+                } else if (frag_.wall != nullptr && frag_.wall->height() > 0) {
                     const int texH_ = frag_.wall->height();
-                    const double z_ = worldZOf(static_cast<double>(y_) + 0.5, camera.z, frag_.depth,
-                                               height_, focal_);
-                    const double v_ =
-                        textureV(z_, frag_.pegZ, frag_.yOffset, frag_.fromBottom, texH_);
-                    texelV_ = wrapIndex(v_, texH_);
-                    const std::size_t offset_ =
-                        static_cast<std::size_t>(frag_.uIndex) * static_cast<std::size_t>(texH_) +
-                        static_cast<std::size_t>(texelV_);
-                    if (offset_ < frag_.wall->coverage().size() &&
-                        frag_.wall->coverage()[offset_] != 0) {
-                        covered_ = true;
-                        index_ = frag_.wall->pixels()[offset_];
-                    }
-                }
-                if (!covered_) {
+                    columnView_.height = texH_;
+                    columnView_.indices =
+                        frag_.wall->pixels().data() +
+                        static_cast<std::size_t>(frag_.uIndex) * static_cast<std::size_t>(texH_);
+                    columnView_.coverage =
+                        frag_.wall->coverage().data() +
+                        static_cast<std::size_t>(frag_.uIndex) * static_cast<std::size_t>(texH_);
+                    const double zTop_ = worldZOf(static_cast<double>(draw0_) + 0.5, camera.z,
+                                                  frag_.depth, height_, focal_);
+                    v_ = textureV(zTop_, frag_.pegZ, frag_.yOffset, frag_.fromBottom, texH_);
+                    vStep_ = frag_.depth / focal_;
+                } else {
                     continue;
                 }
-                const RasterForge::Color color_ = colors_[index_];
-                std::uint8_t* dest_ = framebuffer.pixels() +
-                                      (static_cast<std::size_t>(y_) *
-                                           static_cast<std::size_t>(framebuffer.pitchPixels()) +
-                                       static_cast<std::size_t>(x_)) *
-                                          4u;
-                dest_[0] = color_.r;
-                dest_[1] = color_.g;
-                dest_[2] = color_.b;
-                dest_[3] = color_.a;
-                noteMaskedPixel(m_coverage, width_, height_, x_, y_, stats_, frag_.spriteFrag);
-                ++stats_.pixelsWritten;
+                const int wrote_ = RasterForge::drawMaskedTextureColumn(
+                    framebuffer, x_, draw0_, draw1_, columnView_, v_, vStep_, colors_);
+                stats_.pixelsWritten += static_cast<std::size_t>(wrote_);
                 if (frag_.spriteFrag) {
-                    ++stats_.spritePixels;
+                    stats_.spritePixels += static_cast<std::size_t>(wrote_);
                 } else {
-                    ++stats_.maskedPixels;
+                    stats_.maskedPixels += static_cast<std::size_t>(wrote_);
                 }
-                if (hits != nullptr) {
-                    SurfaceHit hit_;
-                    hit_.kind = frag_.kind;
-                    hit_.linedef = frag_.linedef;
-                    hit_.side = frag_.side;
-                    hit_.sector = frag_.sector;
-                    hit_.texelU = frag_.uIndex;
-                    hit_.texelV = texelV_;
-                    hit_.light = frag_.light;
-                    hit_.lightTable = table_;
-                    hit_.sprite = frag_.sprite;
-                    hit_.depth = frag_.depth;
-                    writeHit(hits, width_, height_, x_, y_, hit_);
+                for (int py_ = draw0_; py_ < draw1_; ++py_) {
+                    int texelV_ = 0;
+                    bool covered_ = false;
+                    if (frag_.spriteFrag) {
+                        if (!spriteTexelV_(frag_, py_, texelV_)) {
+                            continue;
+                        }
+                        const std::size_t offset_ =
+                            static_cast<std::size_t>(frag_.uIndex) *
+                                static_cast<std::size_t>(frag_.image->height) +
+                            static_cast<std::size_t>(texelV_);
+                        covered_ = offset_ < frag_.image->coverage.size() &&
+                                   frag_.image->coverage[offset_] != 0;
+                    } else if (frag_.wall != nullptr) {
+                        const int texH_ = frag_.wall->height();
+                        texelV_ = wrapIndex(v_ + static_cast<double>(py_ - draw0_) * vStep_, texH_);
+                        const std::size_t offset_ = static_cast<std::size_t>(frag_.uIndex) *
+                                                        static_cast<std::size_t>(texH_) +
+                                                    static_cast<std::size_t>(texelV_);
+                        covered_ = offset_ < frag_.wall->coverage().size() &&
+                                   frag_.wall->coverage()[offset_] != 0;
+                    }
+                    if (!covered_) {
+                        continue;
+                    }
+                    noteMaskedPixel(m_coverage, width_, height_, x_, py_, stats_, frag_.spriteFrag);
+                    if (hits != nullptr) {
+                        SurfaceHit hit_;
+                        hit_.kind = frag_.kind;
+                        hit_.linedef = frag_.linedef;
+                        hit_.side = frag_.side;
+                        hit_.sector = frag_.sector;
+                        hit_.texelU = frag_.uIndex;
+                        hit_.texelV = texelV_;
+                        hit_.light = frag_.light;
+                        hit_.lightTable = table_;
+                        hit_.sprite = frag_.sprite;
+                        hit_.depth = frag_.depth;
+                        writeHit(hits, width_, height_, x_, py_, hit_);
+                    }
                 }
-            }
-            const double fragMs_ = millisSince(fragStart_);
-            if (frag_.spriteFrag) {
-                stats_.spriteMs += fragMs_;
-            } else {
-                stats_.maskedMs += fragMs_;
             }
         }
     }
+    stats_.maskedMs = millisSince(maskedStart_);
     stats_.cpuMs = millisSince(cpuStart_);
 }
 

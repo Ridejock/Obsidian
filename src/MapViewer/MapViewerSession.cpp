@@ -359,6 +359,9 @@ void MapViewerSession::prepareScene()
     for (const std::string& name_ : m_scene.unknownAnimations()) {
         std::cerr << std::format("unknown animation {}\n", name_);
     }
+    for (const std::string& note_ : m_spriteData.notes) {
+        std::cerr << note_ << '\n';
+    }
     for (const std::string& note_ : notes_) {
         std::cerr << note_ << '\n';
     }

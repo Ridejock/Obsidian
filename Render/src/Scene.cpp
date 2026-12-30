@@ -408,7 +408,10 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
 
     m_level = &level;
     m_catalog = &catalog;
+    m_baseSides = m_sides;
+    m_baseSectors = m_sectors;
     resolveSprites(catalog);
+    resolveAnimations();
     applyAnimationTick();
     m_ready = true;
     return true;
@@ -419,6 +422,7 @@ void Scene::setAnimations(std::span<const AnimSequence> sequences)
     m_animations.assign(sequences.begin(), sequences.end());
     m_unknownAnimations.clear();
     if (m_ready) {
+        resolveAnimations();
         applyAnimationTick();
     }
 }
@@ -444,36 +448,13 @@ void Scene::setTick(int tick)
     }
 }
 
-void Scene::applyAnimationTick()
+void Scene::resolveAnimations()
 {
-    if (m_catalog == nullptr || m_level == nullptr) {
+    m_resolvedAnims.clear();
+    m_unknownAnimations.clear();
+    if (m_catalog == nullptr) {
         return;
     }
-    auto currentName_ = [&](std::string_view original, AnimKind kind) -> std::string {
-        std::string name_(original);
-        for (const AnimSequence& sequence_ : m_animations) {
-            if (sequence_.kind != kind || sequence_.frames.empty() ||
-                sequence_.ticksPerFrame <= 0) {
-                continue;
-            }
-            bool match_ = false;
-            for (const std::string& frame_ : sequence_.frames) {
-                if (namesEqualIgnoreCase(frame_, original)) {
-                    match_ = true;
-                    break;
-                }
-            }
-            if (!match_) {
-                continue;
-            }
-            const int count_ = static_cast<int>(sequence_.frames.size());
-            const int index_ = (m_tick / sequence_.ticksPerFrame) % count_;
-            name_ = sequence_.frames[static_cast<std::size_t>(index_)];
-            break;
-        }
-        return name_;
-    };
-
     auto resolveWall_ = [&](const std::string& name) {
         ResolvedTexture resolved_;
         if (isAbsentName(name)) {
@@ -486,6 +467,7 @@ void Scene::applyAnimationTick()
         if (resolved_.texture == nullptr) {
             resolved_.missing = true;
             resolved_.texture = &m_fallback;
+            rememberMissing(m_unknownAnimations, name);
         }
         return resolved_;
     };
@@ -495,40 +477,92 @@ void Scene::applyAnimationTick()
             resolved_.sky = true;
             return resolved_;
         }
-        if (isAbsentName(name)) {
-            resolved_.missing = true;
-            resolved_.texels = m_fallbackFlat.data();
-            return resolved_;
-        }
         const Graphics::Flat* flat_ = m_catalog->findFlat(name);
         if (flat_ == nullptr) {
             resolved_.missing = true;
             resolved_.texels = m_fallbackFlat.data();
+            rememberMissing(m_unknownAnimations, name);
             return resolved_;
         }
         resolved_.texels = flat_->pixels().data();
         return resolved_;
     };
-
-    for (std::size_t i_ = 0; i_ < m_sides.size(); ++i_) {
-        m_sides[i_].upper = resolveWall_(currentName_(m_sideUpper[i_], AnimKind::Wall));
-        m_sides[i_].lower = resolveWall_(currentName_(m_sideLower[i_], AnimKind::Wall));
-        m_sides[i_].middle = resolveWall_(currentName_(m_sideMiddle[i_], AnimKind::Wall));
-    }
-    for (std::size_t i_ = 0; i_ < m_sectors.size(); ++i_) {
-        m_sectors[i_].floor = resolveFlat_(currentName_(m_sectorFloor[i_], AnimKind::Flat));
-        m_sectors[i_].ceiling = resolveFlat_(currentName_(m_sectorCeiling[i_], AnimKind::Flat));
-    }
-
     for (const AnimSequence& sequence_ : m_animations) {
+        ResolvedAnim resolved_;
+        resolved_.kind = sequence_.kind;
+        resolved_.ticksPerFrame = sequence_.ticksPerFrame;
+        resolved_.names = sequence_.frames;
         for (const std::string& frame_ : sequence_.frames) {
-            const bool found_ = sequence_.kind == AnimKind::Flat
-                                    ? m_catalog->findFlat(frame_) != nullptr
-                                    : m_catalog->findTexture(frame_) != nullptr;
-            if (!found_) {
-                rememberMissing(m_unknownAnimations, frame_);
+            if (sequence_.kind == AnimKind::Flat) {
+                resolved_.flats.push_back(resolveFlat_(frame_));
+            } else {
+                resolved_.walls.push_back(resolveWall_(frame_));
             }
         }
+        m_resolvedAnims.push_back(std::move(resolved_));
+    }
+}
+
+void Scene::applyAnimationTick()
+{
+    if (m_baseSides.size() != m_sides.size() || m_baseSectors.size() != m_sectors.size()) {
+        return;
+    }
+    m_sides = m_baseSides;
+    m_sectors = m_baseSectors;
+    auto frameIndex_ = [&](const ResolvedAnim& sequence) {
+        if (sequence.names.empty() || sequence.ticksPerFrame <= 0) {
+            return 0;
+        }
+        const int count_ = static_cast<int>(sequence.names.size());
+        return (m_tick / sequence.ticksPerFrame) % count_;
+    };
+    auto animatedWall_ = [&](std::string_view original, const ResolvedTexture& fallback) {
+        for (const ResolvedAnim& sequence_ : m_resolvedAnims) {
+            if (sequence_.kind != AnimKind::Wall || sequence_.walls.empty()) {
+                continue;
+            }
+            bool match_ = false;
+            for (const std::string& name_ : sequence_.names) {
+                if (namesEqualIgnoreCase(name_, original)) {
+                    match_ = true;
+                    break;
+                }
+            }
+            if (!match_) {
+                continue;
+            }
+            return sequence_.walls[static_cast<std::size_t>(frameIndex_(sequence_))];
+        }
+        return fallback;
+    };
+    auto animatedFlat_ = [&](std::string_view original, const ResolvedFlat& fallback) {
+        for (const ResolvedAnim& sequence_ : m_resolvedAnims) {
+            if (sequence_.kind != AnimKind::Flat || sequence_.flats.empty()) {
+                continue;
+            }
+            bool match_ = false;
+            for (const std::string& name_ : sequence_.names) {
+                if (namesEqualIgnoreCase(name_, original)) {
+                    match_ = true;
+                    break;
+                }
+            }
+            if (!match_) {
+                continue;
+            }
+            return sequence_.flats[static_cast<std::size_t>(frameIndex_(sequence_))];
+        }
+        return fallback;
+    };
+    for (std::size_t i_ = 0; i_ < m_sides.size(); ++i_) {
+        m_sides[i_].upper = animatedWall_(m_sideUpper[i_], m_baseSides[i_].upper);
+        m_sides[i_].lower = animatedWall_(m_sideLower[i_], m_baseSides[i_].lower);
+        m_sides[i_].middle = animatedWall_(m_sideMiddle[i_], m_baseSides[i_].middle);
+    }
+    for (std::size_t i_ = 0; i_ < m_sectors.size(); ++i_) {
+        m_sectors[i_].floor = animatedFlat_(m_sectorFloor[i_], m_baseSectors[i_].floor);
+        m_sectors[i_].ceiling = animatedFlat_(m_sectorCeiling[i_], m_baseSectors[i_].ceiling);
     }
 }
 
@@ -640,7 +674,17 @@ const ResolvedSpriteFrame* Scene::selectSpriteFrame(int def, int frame, double v
     if (!std::isfinite(relative_)) {
         relative_ = 0.0;
     }
-    relative_ = std::fmod(relative_ + 360.0 + 22.5, 360.0);
+    relative_ += 22.5;
+    relative_ = std::fmod(relative_, 360.0);
+    if (!std::isfinite(relative_)) {
+        relative_ = 0.0;
+    }
+    if (relative_ < 0.0) {
+        relative_ += 360.0;
+    }
+    if (relative_ >= 360.0) {
+        relative_ = 0.0;
+    }
     int rotation_ = 1 + static_cast<int>(relative_ / 45.0);
     if (rotation_ < 1) {
         rotation_ = 1;

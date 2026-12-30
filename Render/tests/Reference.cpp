@@ -208,9 +208,20 @@ void skySize(const Graphics::Catalog& catalog, int& width, int& height)
     if (!std::isfinite(depth) || depth <= 0.0) {
         return table_;
     }
-    table_ += static_cast<int>(depth / Render::kLightDepthStep);
+    const double steps_ = depth / Render::kLightDepthStep;
+    if (!std::isfinite(steps_) || steps_ <= 0.0) {
+        return table_;
+    }
+    const int room_ = (tables - 1) - table_;
+    if (room_ <= 0 || steps_ >= static_cast<double>(room_)) {
+        return tables - 1;
+    }
+    table_ += static_cast<int>(steps_);
+    if (table_ < 0) {
+        return 0;
+    }
     if (table_ >= tables) {
-        table_ = tables - 1;
+        return tables - 1;
     }
     return table_;
 }
@@ -545,13 +556,27 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                 double relative_ = std::atan2(camera.y - sprite_.y, camera.x - sprite_.x) *
                                        (180.0 / std::numbers::pi) -
                                    sprite_.angle;
-                relative_ = std::fmod(relative_ + 360.0 + 22.5, 360.0);
-                int rotation_ = 1 + static_cast<int>(relative_ / 45.0);
-                if (rotation_ < 1) {
-                    rotation_ = 1;
+                if (!std::isfinite(relative_)) {
+                    relative_ = 0.0;
                 }
-                if (rotation_ > 8) {
-                    rotation_ = 8;
+                while (relative_ < -180.0) {
+                    relative_ += 360.0;
+                }
+                while (relative_ >= 180.0) {
+                    relative_ -= 360.0;
+                }
+                double shifted_ = relative_ + 22.5;
+                while (shifted_ < 0.0) {
+                    shifted_ += 360.0;
+                }
+                while (shifted_ >= 360.0) {
+                    shifted_ -= 360.0;
+                }
+                int rotation_ = 1;
+                for (int step_ = 1; step_ < 8; ++step_) {
+                    if (shifted_ >= 45.0 * static_cast<double>(step_)) {
+                        rotation_ = step_ + 1;
+                    }
                 }
                 const Render::SpriteFrameDef* frame_ = nullptr;
                 const Render::SpriteFrameDef* any_ = nullptr;
@@ -593,7 +618,11 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                 const double scaleX_ = worldW_ / static_cast<double>(imageW_);
                 const double scaleZ_ = worldH_ / static_cast<double>(imageH_);
                 const double camRight_ = dx_ * sy_ - dy_ * cy_;
-                const double left_ = camRight_ - static_cast<double>(leftOff_) * scaleX_;
+                const double originX_ =
+                    frame_->mirror
+                        ? (static_cast<double>(imageW_) - static_cast<double>(leftOff_)) * scaleX_
+                        : static_cast<double>(leftOff_) * scaleX_;
+                const double left_ = camRight_ - originX_;
                 const double right_ = left_ + worldW_;
                 const double topZ_ = sprite_.z + static_cast<double>(topOff_) * scaleZ_;
                 const double botZ_ = topZ_ - worldH_;

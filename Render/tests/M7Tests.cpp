@@ -461,3 +461,291 @@ TEST(ClosedSquareOverdrawStaysZeroWithM7Pass)
     CHECK(stats_.wallMs >= 0.0);
     CHECK(stats_.planeMs >= 0.0);
 }
+
+namespace {
+
+int expectedRotation(double viewAngle, double spriteAngle)
+{
+    double relative_ = viewAngle - spriteAngle;
+    if (!std::isfinite(relative_)) {
+        relative_ = 0.0;
+    }
+    while (relative_ < -180.0) {
+        relative_ += 360.0;
+    }
+    while (relative_ >= 180.0) {
+        relative_ -= 360.0;
+    }
+    double shifted_ = relative_ + 22.5;
+    while (shifted_ < 0.0) {
+        shifted_ += 360.0;
+    }
+    while (shifted_ >= 360.0) {
+        shifted_ -= 360.0;
+    }
+    int rotation_ = 1;
+    for (int step_ = 1; step_ < 8; ++step_) {
+        if (shifted_ >= 45.0 * static_cast<double>(step_)) {
+            rotation_ = step_ + 1;
+        }
+    }
+    return rotation_;
+}
+
+Render::SpriteDef directionalSprite()
+{
+    Render::SpriteDef def_;
+    def_.name = "DIR";
+    def_.worldWidth = 16.0;
+    def_.worldHeight = 32.0;
+    for (int rot_ = 1; rot_ <= 8; ++rot_) {
+        Render::SpriteFrameDef frame_;
+        frame_.patch = std::string("DIRA") + static_cast<char>('0' + rot_);
+        frame_.frame = 0;
+        frame_.rotation = rot_;
+        def_.frames.push_back(frame_);
+    }
+    return def_;
+}
+
+} // namespace
+
+TEST(SpriteRotationWrapsAllOctantsAndBoundaries)
+{
+    Loaded loaded_ = loadWad(RenderFixture::texturedSquare());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    const Render::SpriteDef def_ = directionalSprite();
+    scene_.setSpriteDefs(std::span<const Render::SpriteDef>(&def_, 1));
+    const double spriteX_ = 64.0;
+    const double spriteY_ = 64.0;
+    int checked_ = 0;
+    const double thingAngles_[] = {0.0, 45.0, 225.0, 270.0, 315.0, -45.0, -270.0, 720.0, -765.0};
+    const double extras_[] = {-0.01, 0.0, 0.01};
+    for (double thing_ : thingAngles_) {
+        for (int oct_ = 0; oct_ < 8; ++oct_) {
+            for (double extra_ : extras_) {
+                const double boundary_ = -22.5 + 45.0 * static_cast<double>(oct_) + extra_;
+                const double view_ = thing_ + boundary_;
+                const double rad_ = view_ * 0.017453292519943295;
+                const double camX_ = spriteX_ + 24.0 * std::cos(rad_);
+                const double camY_ = spriteY_ + 24.0 * std::sin(rad_);
+                const double yaw_ = view_ + 180.0;
+                Render::SpriteInstance sprite_;
+                sprite_.x = spriteX_;
+                sprite_.y = spriteY_;
+                sprite_.z = -8.0;
+                sprite_.angle = thing_;
+                sprite_.def = 0;
+                scene_.setSprites(std::span<const Render::SpriteInstance>(&sprite_, 1));
+                const double viewAngle_ =
+                    std::atan2(camY_ - spriteY_, camX_ - spriteX_) * (180.0 / 3.141592653589793);
+                const int want_ = expectedRotation(viewAngle_, thing_);
+                const Render::ResolvedSpriteFrame* frame_ =
+                    scene_.selectSpriteFrame(0, 0, viewAngle_, thing_);
+                CHECK(frame_ != nullptr);
+                CHECK_EQ(frame_->rotation, want_);
+                auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 40);
+                CHECK(framebuffer_.has_value());
+                Render::Renderer renderer_;
+                std::vector<Render::SurfaceHit> hits_;
+                renderer_.render(*framebuffer_, scene_, lookCamera(camX_, camY_, 20.0, yaw_),
+                                 nullptr, &hits_);
+                int sprites_ = 0;
+                for (const Render::SurfaceHit& hit_ : hits_) {
+                    if (hit_.kind == Render::SurfaceKind::Sprite) {
+                        ++sprites_;
+                    }
+                }
+                CHECK(sprites_ > 0);
+                std::vector<Render::SurfaceHit> reference_;
+                RenderTest::renderReference(
+                    loaded_.maps.maps()[0], loaded_.catalog, lookCamera(camX_, camY_, 20.0, yaw_),
+                    64, 40, reference_, std::span<const Render::SpriteInstance>(&sprite_, 1),
+                    std::span<const Render::SpriteDef>(&def_, 1));
+                const RenderTest::ReferenceStats stats_ =
+                    RenderTest::compareHits(hits_, reference_, 64, 40);
+                if (stats_.mismatches != 0) {
+                    std::printf("    rotation thing %.2f view %.2f want %d mismatches %d\n", thing_,
+                                viewAngle_, want_, stats_.mismatches);
+                }
+                CHECK_EQ(stats_.mismatches, 0);
+                ++checked_;
+            }
+        }
+    }
+    CHECK(checked_ >= 8 * 9);
+}
+
+TEST(SkyCeilingOccludesFartherSprite)
+{
+    Loaded loaded_ = loadWad(RenderFixture::skySplit());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    const Render::SpriteDef def_ = testSprite("TEST", "TESTA1");
+    scene_.setSpriteDefs(std::span<const Render::SpriteDef>(&def_, 1));
+    Render::SpriteInstance sprite_;
+    sprite_.x = 88.0;
+    sprite_.y = 64.0;
+    sprite_.z = 56.0;
+    sprite_.def = 0;
+    scene_.setSprites(std::span<const Render::SpriteInstance>(&sprite_, 1));
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 40);
+    CHECK(framebuffer_.has_value());
+    Render::Renderer renderer_;
+    const View::Camera camera_ = lookCamera(24.4, 63.6, 41.2, 8.0);
+    std::vector<Render::SurfaceHit> rendered_;
+    renderer_.render(*framebuffer_, scene_, camera_, nullptr, &rendered_);
+    std::vector<Render::SurfaceHit> reference_;
+    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 64, 40,
+                                reference_, std::span<const Render::SpriteInstance>(&sprite_, 1),
+                                std::span<const Render::SpriteDef>(&def_, 1));
+    const RenderTest::ReferenceStats stats_ =
+        RenderTest::compareHits(rendered_, reference_, 64, 40);
+    if (stats_.mismatches != 0) {
+        std::printf("    sky occlusion compared %d excluded %d mismatches %d\n", stats_.compared,
+                    stats_.excluded, stats_.mismatches);
+    }
+    CHECK_EQ(stats_.mismatches, 0);
+    int skyOverSprite_ = 0;
+    for (std::size_t i_ = 0; i_ < rendered_.size(); ++i_) {
+        if (reference_[i_].kind == Render::SurfaceKind::Sky) {
+            CHECK(rendered_[i_].kind != Render::SurfaceKind::Sprite);
+            ++skyOverSprite_;
+        }
+    }
+    CHECK(skyOverSprite_ > 0);
+}
+
+TEST(EqualDepthTieLetsSpriteWin)
+{
+    Loaded loaded_ = loadWad(RenderFixture::gratedSplit());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    const Render::SpriteDef def_ = testSprite("TEST", "TESTA1");
+    scene_.setSpriteDefs(std::span<const Render::SpriteDef>(&def_, 1));
+    Render::SpriteInstance sprite_;
+    sprite_.x = 64.0;
+    sprite_.y = 64.0;
+    sprite_.z = 0.0;
+    sprite_.def = 0;
+    scene_.setSprites(std::span<const Render::SpriteInstance>(&sprite_, 1));
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(80, 60);
+    CHECK(framebuffer_.has_value());
+    Render::Renderer renderer_;
+    std::vector<Render::SurfaceHit> hits_;
+    renderer_.render(*framebuffer_, scene_, lookCamera(32.0, 64.0, 41.0, 0.0), nullptr, &hits_);
+    int overlap_ = 0;
+    int spriteWins_ = 0;
+    for (int y_ = 0; y_ < 60; ++y_) {
+        for (int x_ = 0; x_ < 80; ++x_) {
+            const Render::SurfaceHit& hit_ =
+                hits_[static_cast<std::size_t>(y_) * 80u + static_cast<std::size_t>(x_)];
+            if (hit_.kind != Render::SurfaceKind::Sprite) {
+                continue;
+            }
+            ++overlap_;
+            if (hit_.sprite == 0 && std::abs(hit_.depth - 32.0) < 1.0e-6) {
+                ++spriteWins_;
+            }
+        }
+    }
+    CHECK(overlap_ > 0);
+    CHECK_EQ(spriteWins_, overlap_);
+    std::vector<Render::SurfaceHit> reference_;
+    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog,
+                                lookCamera(32.0, 64.0, 41.0, 0.0), 80, 60, reference_,
+                                std::span<const Render::SpriteInstance>(&sprite_, 1),
+                                std::span<const Render::SpriteDef>(&def_, 1));
+    const RenderTest::ReferenceStats stats_ = RenderTest::compareHits(hits_, reference_, 80, 60);
+    CHECK_EQ(stats_.mismatches, 0);
+}
+
+TEST(MirroredSpriteUsesMirroredOrigin)
+{
+    Loaded loaded_ = loadWad(RenderFixture::texturedSquare());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    Render::SpriteDef def_;
+    def_.name = "MIRR";
+    def_.worldWidth = 16.0;
+    def_.worldHeight = 32.0;
+    Render::SpriteFrameDef plain_;
+    plain_.patch = "MIRR1";
+    plain_.rotation = 0;
+    Render::SpriteFrameDef mirrored_ = plain_;
+    mirrored_.mirror = true;
+    def_.frames.push_back(plain_);
+    scene_.setSpriteDefs(std::span<const Render::SpriteDef>(&def_, 1));
+    Render::SpriteInstance sprite_;
+    sprite_.x = 64.0;
+    sprite_.y = 64.0;
+    sprite_.z = -8.0;
+    sprite_.def = 0;
+    scene_.setSprites(std::span<const Render::SpriteInstance>(&sprite_, 1));
+    auto plainFb_ = RasterForge::Framebuffer::tryCreate(80, 50);
+    auto mirrorFb_ = RasterForge::Framebuffer::tryCreate(80, 50);
+    CHECK(plainFb_.has_value());
+    CHECK(mirrorFb_.has_value());
+    Render::Renderer renderer_;
+    std::vector<Render::SurfaceHit> plainHits_;
+    renderer_.render(*plainFb_, scene_, lookCamera(24.0, 64.0, 20.0, 0.0), nullptr, &plainHits_);
+    def_.frames[0] = mirrored_;
+    scene_.setSpriteDefs(std::span<const Render::SpriteDef>(&def_, 1));
+    std::vector<Render::SurfaceHit> mirrorHits_;
+    renderer_.render(*mirrorFb_, scene_, lookCamera(24.0, 64.0, 20.0, 0.0), nullptr, &mirrorHits_);
+    int plainMin_ = 80;
+    int plainMax_ = -1;
+    int mirrorMin_ = 80;
+    int mirrorMax_ = -1;
+    for (int x_ = 0; x_ < 80; ++x_) {
+        for (int y_ = 0; y_ < 50; ++y_) {
+            const std::size_t i_ =
+                static_cast<std::size_t>(y_) * 80u + static_cast<std::size_t>(x_);
+            if (plainHits_[i_].kind == Render::SurfaceKind::Sprite) {
+                plainMin_ = std::min(plainMin_, x_);
+                plainMax_ = std::max(plainMax_, x_);
+            }
+            if (mirrorHits_[i_].kind == Render::SurfaceKind::Sprite) {
+                mirrorMin_ = std::min(mirrorMin_, x_);
+                mirrorMax_ = std::max(mirrorMax_, x_);
+            }
+        }
+    }
+    CHECK(plainMax_ > plainMin_);
+    CHECK(mirrorMax_ > mirrorMin_);
+    CHECK(plainMin_ != mirrorMin_ || plainMax_ != mirrorMax_);
+    std::vector<Render::SurfaceHit> reference_;
+    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog,
+                                lookCamera(24.0, 64.0, 20.0, 0.0), 80, 50, reference_,
+                                std::span<const Render::SpriteInstance>(&sprite_, 1),
+                                std::span<const Render::SpriteDef>(&def_, 1));
+    const RenderTest::ReferenceStats stats_ =
+        RenderTest::compareHits(mirrorHits_, reference_, 80, 50);
+    CHECK_EQ(stats_.mismatches, 0);
+}
+
+TEST(CloseSpriteSamplingStaysFinite)
+{
+    Loaded loaded_ = loadWad(RenderFixture::texturedSquare());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    const Render::SpriteDef def_ = testSprite("TEST", "TESTA1");
+    scene_.setSpriteDefs(std::span<const Render::SpriteDef>(&def_, 1));
+    Render::SpriteInstance sprite_;
+    sprite_.x = 24.5;
+    sprite_.y = 64.0;
+    sprite_.z = -8.0;
+    sprite_.def = 0;
+    scene_.setSprites(std::span<const Render::SpriteInstance>(&sprite_, 1));
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 40);
+    CHECK(framebuffer_.has_value());
+    Render::Renderer renderer_;
+    renderer_.render(*framebuffer_, scene_, lookCamera(24.4, 64.0, 20.0, 0.0));
+    CHECK(framebuffer_->width() == 64);
+}

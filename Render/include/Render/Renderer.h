@@ -96,7 +96,8 @@ private:
     std::vector<std::vector<Occluder>> m_occluders;
     std::vector<std::vector<PlaneOccluder>> m_planeOccluders;
     std::vector<MaskedFragment> m_fragments;
-    std::vector<int> m_columnOrder;
+    std::vector<std::vector<int>> m_columnFragments;
+    std::vector<double> m_nearDepth;
     std::size_t m_planeCount = 0;
 };
 
