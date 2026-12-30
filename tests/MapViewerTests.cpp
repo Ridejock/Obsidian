@@ -125,10 +125,14 @@ TEST(HeadlessSyntheticMapDrawsExactLinePixels)
     session_.draw(*framebuffer_);
 
     const Obsidian::ScreenPoint a_ = session_.view().worldToScreen(0.0, 0.0);
+    const Obsidian::ScreenPoint b_ = session_.view().worldToScreen(32.0, 0.0);
     const Obsidian::ScreenPoint west_ = session_.view().worldToScreen(0.0, 16.0);
     const int x0_ = static_cast<int>(std::llround(a_.x));
     const int y0_ = static_cast<int>(std::llround(a_.y));
+    const int x1_ = static_cast<int>(std::llround(b_.x));
     CHECK(framebuffer_->pixel(x0_, y0_) == (RasterForge::Color{230, 230, 230, 255}));
+    CHECK(framebuffer_->pixel(x1_, y0_) == (RasterForge::Color{230, 230, 230, 255}));
+    CHECK(framebuffer_->pixel((x0_ + x1_) / 2, y0_) == (RasterForge::Color{230, 230, 230, 255}));
     CHECK(framebuffer_->pixel(static_cast<int>(std::llround(west_.x)),
                               static_cast<int>(std::llround(west_.y))) ==
           (RasterForge::Color{230, 230, 230, 255}));
