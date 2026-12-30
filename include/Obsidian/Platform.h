@@ -64,6 +64,7 @@ enum class Key {
     B,
     Comma,
     Period,
+    I,
 };
 
 enum class PointerKind {

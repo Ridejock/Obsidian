@@ -6,7 +6,6 @@
 #include <View/Camera.h>
 
 #include <cmath>
-#include <limits>
 
 TEST(CameraMovesForwardAndStrafes)
 {

@@ -58,7 +58,7 @@ target_include_directories(ObsidianMapViewer
         ${PROJECT_SOURCE_DIR}/src/MapViewer
 )
 target_link_libraries(ObsidianMapViewer
-    PUBLIC Obsidian::Map Obsidian::View RasterForge::RasterForge
+    PUBLIC Obsidian::Map Obsidian::View Obsidian::Render Obsidian::Graphics RasterForge::RasterForge
 )
 target_compile_features(ObsidianMapViewer PUBLIC cxx_std_20)
 obsidian_set_warnings(ObsidianMapViewer)

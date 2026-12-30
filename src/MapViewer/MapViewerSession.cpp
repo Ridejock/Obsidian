@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -214,6 +215,7 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
         }
     }
     m_maps = Map::MapSet::load(m_resources);
+    m_catalog = Graphics::Catalog::load(m_resources);
     m_view.setViewport(config.framebufferWidth, config.framebufferHeight);
     m_index = 0;
     m_mode = config.mode;
@@ -250,7 +252,34 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
         m_camera.yaw = View::normalizeYaw(config.yaw);
     }
     refreshWalk();
+    prepareScene();
     return true;
+}
+
+void MapViewerSession::prepareScene()
+{
+    m_sceneReady = false;
+    m_sceneError.clear();
+    if (m_maps.maps().empty()) {
+        m_sceneError = "no maps";
+        return;
+    }
+    const Map::Level& level_ = m_maps.maps()[static_cast<std::size_t>(m_index)];
+    if (!level_.usable()) {
+        m_sceneError = "map geometry is unusable";
+        return;
+    }
+    if (!level_.bspUsable()) {
+        m_sceneError = "BSP data is unusable; textured view needs a valid tree";
+        return;
+    }
+    if (!m_scene.prepare(level_, m_catalog, m_sceneError)) {
+        return;
+    }
+    m_sceneReady = true;
+    for (const std::string& name_ : m_scene.missingTextures()) {
+        std::cerr << std::format("missing texture {}\n", name_);
+    }
 }
 
 void MapViewerSession::boundsOfCurrent(double& minX, double& minY, double& maxX, double& maxY) const
@@ -329,6 +358,7 @@ void MapViewerSession::selectMap(int index)
     spawnCamera();
     m_inspectIndex = 0;
     refreshWalk();
+    prepareScene();
 }
 
 void MapViewerSession::handle(MapViewerKey key)
@@ -368,7 +398,16 @@ void MapViewerSession::handle(MapViewerKey key)
         refreshWalk();
         break;
     case MapViewerKey::ToggleView:
-        m_mode = m_mode == ViewerMode::Map ? ViewerMode::Perspective : ViewerMode::Map;
+        if (m_mode == ViewerMode::Map) {
+            m_mode = ViewerMode::Perspective;
+        } else if (m_mode == ViewerMode::Perspective) {
+            m_mode = ViewerMode::Textured;
+        } else {
+            m_mode = ViewerMode::Map;
+        }
+        break;
+    case MapViewerKey::ToggleStats:
+        m_showStats = !m_showStats;
         break;
     case MapViewerKey::TogglePartitions:
         m_showPartitions = !m_showPartitions;
@@ -649,12 +688,31 @@ void MapViewerSession::drawPerspective(RasterForge::Framebuffer& framebuffer)
     }
 }
 
-void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer)
+void MapViewerSession::drawTextured(RasterForge::Framebuffer& framebuffer)
+{
+    if (!m_sceneReady) {
+        drawText(framebuffer, 8, 40, m_sceneError.empty() ? "textured view is unavailable" : m_sceneError,
+                 kWarn);
+        return;
+    }
+    if (!View::cameraParamsValid(m_camera)) {
+        drawText(framebuffer, 8, 40, "camera parameters are invalid", kWarn);
+        return;
+    }
+    const auto start_ = std::chrono::steady_clock::now();
+    m_renderer.render(framebuffer, m_scene, m_camera, &m_stats);
+    const auto end_ = std::chrono::steady_clock::now();
+    m_lastRenderMs = std::chrono::duration<double, std::milli>(end_ - start_).count();
+}
+
+void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayRuntime)
 {
     m_view.setViewport(framebuffer.width(), framebuffer.height());
     framebuffer.clear(kBackground);
     if (m_mode == ViewerMode::Perspective) {
         drawPerspective(framebuffer);
+    } else if (m_mode == ViewerMode::Textured) {
+        drawTextured(framebuffer);
     } else {
         drawMap(framebuffer);
     }
@@ -666,6 +724,16 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer)
                  std::format("traversal {}/{}", m_walk.subsectors().empty() ? 0 : m_inspectIndex + 1,
                              m_walk.subsectors().size()),
                  kInspect);
+    }
+    if (m_showStats && m_mode == ViewerMode::Textured) {
+        drawText(framebuffer, 8, 32,
+                 std::format("ss {} segs {} cols {} px {} skip {}", m_stats.subsectorsVisited,
+                             m_stats.segmentsConsidered, m_stats.columnsRasterized,
+                             m_stats.pixelsWritten, m_stats.occludedColumnsSkipped),
+                 kText);
+        if (overlayRuntime) {
+            drawText(framebuffer, 8, 44, std::format("cpu {:.2f} ms", m_lastRenderMs), kText);
+        }
     }
 }
 
@@ -680,7 +748,9 @@ std::string MapViewerSession::statusLine() const
     return std::format(
         "{} {}/{}  {}  cam {:.1f},{:.1f},{:.1f} yaw {:.1f}  ss {} sec {}  zoom {:.3f}{}{}",
         level_.name(), m_index + 1, m_maps.maps().size(),
-        m_mode == ViewerMode::Perspective ? "view" : "map", m_camera.x, m_camera.y, m_camera.z,
+        m_mode == ViewerMode::Perspective ? "view"
+                                          : (m_mode == ViewerMode::Textured ? "tex" : "map"),
+        m_camera.x, m_camera.y, m_camera.z,
         m_camera.yaw, sub_ ? static_cast<int>(*sub_) : -1, sector_ ? static_cast<int>(*sector_) : -1,
         m_view.scale(), level_.usable() ? "" : "  unusable",
         level_.bspUsable() ? "" : "  no-bsp");
@@ -765,6 +835,8 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
                 config.mode = ViewerMode::Map;
             } else if (view_ == "perspective") {
                 config.mode = ViewerMode::Perspective;
+            } else if (view_ == "textured") {
+                config.mode = ViewerMode::Textured;
             } else {
                 error = "invalid --view";
                 return false;

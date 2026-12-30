@@ -27,6 +27,7 @@ add_library(RasterForge STATIC
     src/Hash.cpp
     src/Indexed.cpp
     src/Line.cpp
+    src/Column.cpp
 )
 add_library(RasterForge::RasterForge ALIAS RasterForge)
 

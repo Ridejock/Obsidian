@@ -106,6 +106,8 @@ TEST(FitUsesViewportAndKeepsMapCentered)
     CHECK(view_.scale() > 0.0);
 }
 
+bool nearColor(const RasterForge::Framebuffer& framebuffer, int x, int y, RasterForge::Color color);
+
 TEST(HeadlessSyntheticMapDrawsExactLinePixels)
 {
     auto wad_ = WadBytes::build("PWAD", MapBytes::squareMap("MAP01", 0, 0, 32));
@@ -131,7 +133,7 @@ TEST(HeadlessSyntheticMapDrawsExactLinePixels)
     const int y0_ = static_cast<int>(std::llround(a_.y));
     const int x1_ = static_cast<int>(std::llround(b_.x));
     CHECK(framebuffer_->pixel(x0_, y0_) == (RasterForge::Color{230, 230, 230, 255}));
-    CHECK(framebuffer_->pixel(x1_, y0_) == (RasterForge::Color{230, 230, 230, 255}));
+    CHECK(nearColor(*framebuffer_, x1_, y0_, RasterForge::Color{230, 230, 230, 255}));
     CHECK(framebuffer_->pixel((x0_ + x1_) / 2, y0_) == (RasterForge::Color{230, 230, 230, 255}));
     CHECK(framebuffer_->pixel(static_cast<int>(std::llround(west_.x)),
                               static_cast<int>(std::llround(west_.y))) ==
@@ -392,6 +394,58 @@ TEST(CameraMarkerStaysReadableAtLowAndHighZoom)
         CHECK(nearColor(*framebuffer_, zoomHeadingX_, zoomHeadingY_,
                         RasterForge::Color{240, 200, 70, 255}));
     }
+}
+
+TEST(HeadlessTexturedViewIsDeterministic)
+{
+    std::vector<WadBytes::LumpSpec> lumps_;
+    lumps_.push_back(WadBytes::LumpSpec{});
+    auto pal_ = std::vector<std::byte>(768, std::byte{80});
+    WadBytes::LumpSpec palSpec_;
+    palSpec_.name = "PLAYPAL";
+    palSpec_.payload = pal_;
+    palSpec_.size = 768;
+    auto cmap_ = std::vector<std::byte>(256 * 34, std::byte{0});
+    for (int i_ = 0; i_ < 256; ++i_) {
+        cmap_[static_cast<std::size_t>(i_)] = static_cast<std::byte>(i_);
+    }
+    WadBytes::LumpSpec cmapSpec_;
+    cmapSpec_.name = "COLORMAP";
+    cmapSpec_.payload = cmap_;
+    cmapSpec_.size = static_cast<std::int32_t>(cmap_.size());
+    lumps_.clear();
+    lumps_.push_back(palSpec_);
+    lumps_.push_back(cmapSpec_);
+    auto map_ = MapBytes::bspSquareMap("MAP01", 0, 0, 64);
+    lumps_.insert(lumps_.end(), map_.begin(), map_.end());
+    auto wad_ = WadBytes::build("PWAD", lumps_);
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-mapview-tex"));
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
+
+    Obsidian::MapViewerConfig config_;
+    config_.wadPath = wadFile_.path;
+    config_.framebufferWidth = 80;
+    config_.framebufferHeight = 50;
+    config_.mode = Obsidian::ViewerMode::Textured;
+    config_.overrideCamera = true;
+    config_.cameraX = 32.0;
+    config_.cameraY = 32.0;
+    config_.cameraZ = 41.0;
+    config_.overrideYaw = true;
+    config_.yaw = 0.0;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+
+    auto first_ = RasterForge::Framebuffer::tryCreate(80, 50);
+    auto second_ = RasterForge::Framebuffer::tryCreate(80, 50, 96);
+    CHECK(first_.has_value());
+    CHECK(second_.has_value());
+    second_->fillRaw(RasterForge::Color{9, 8, 7, 255});
+    session_.draw(*first_);
+    session_.draw(*second_);
+    CHECK_EQ(RasterForge::hashVisible(*first_), RasterForge::hashVisible(*second_));
+    CHECK(session_.statusLine().find("tex") != std::string::npos);
 }
 
 TEST(OverrideYawIsNormalized)

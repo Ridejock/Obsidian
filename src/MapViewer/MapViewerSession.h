@@ -5,9 +5,12 @@
 
 #include "MapView.h"
 
+#include <Graphics/Catalog.h>
 #include <Map/Bsp.h>
 #include <Map/MapSet.h>
 #include <RasterForge/Framebuffer.h>
+#include <Render/Renderer.h>
+#include <Render/Scene.h>
 #include <Resources/ResourceManager.h>
 #include <View/Camera.h>
 
@@ -35,11 +38,13 @@ enum class MapViewerKey {
     ToggleTraversal,
     StepTraversalPrev,
     StepTraversalNext,
+    ToggleStats,
 };
 
 enum class ViewerMode {
     Map,
     Perspective,
+    Textured,
 };
 
 struct MapViewerConfig {
@@ -70,7 +75,7 @@ public:
     void zoomAt(double screenX, double screenY, double factor);
     void tick(double dtSeconds, bool forward, bool back, bool strafeLeft, bool strafeRight,
               bool turnLeft, bool turnRight, bool up, bool down);
-    void draw(RasterForge::Framebuffer& framebuffer);
+    void draw(RasterForge::Framebuffer& framebuffer, bool overlayRuntime = false);
 
     [[nodiscard]] int mapIndex() const { return m_index; }
     [[nodiscard]] const Map::MapSet& maps() const { return m_maps; }
@@ -88,9 +93,15 @@ private:
     void refreshWalk();
     void drawMap(RasterForge::Framebuffer& framebuffer);
     void drawPerspective(RasterForge::Framebuffer& framebuffer);
+    void drawTextured(RasterForge::Framebuffer& framebuffer);
+    void prepareScene();
 
     Resources::ResourceManager m_resources;
+    Graphics::Catalog m_catalog;
     Map::MapSet m_maps;
+    Render::Scene m_scene;
+    Render::Renderer m_renderer;
+    Render::FrameStats m_stats;
     MapView m_view;
     View::Camera m_camera;
     View::Camera m_spawn;
@@ -101,6 +112,10 @@ private:
     bool m_showBoxes = false;
     bool m_inspectTraversal = false;
     int m_inspectIndex = 0;
+    bool m_showStats = false;
+    bool m_sceneReady = false;
+    std::string m_sceneError;
+    double m_lastRenderMs = 0.0;
 };
 
 [[nodiscard]] bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config,
