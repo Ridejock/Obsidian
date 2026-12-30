@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CollisionWorld.h"
+#include "InteractiveMap.h"
 #include "MapView.h"
 #include "SpriteLoad.h"
 
@@ -43,6 +44,7 @@ enum class MapViewerKey {
     StepTraversalNext,
     ToggleStats,
     TogglePlayer,
+    Use,
 };
 
 enum class ViewerMode {
@@ -75,6 +77,8 @@ struct MapViewerConfig {
     int warmup = 8;
     // Degrees of yaw per mouse pixel. Default 0.15.
     double mouseSensitivity = 0.15;
+    bool synthetic = false;
+    double useReach = 64.0;
 };
 
 class MapViewerSession {
@@ -87,7 +91,7 @@ public:
     void tick(double dtSeconds, bool forward, bool back, bool strafeLeft, bool strafeRight,
               bool turnLeft, bool turnRight, bool up, bool down);
     void tickPlayer(double dtSeconds, bool forward, bool back, bool strafeLeft, bool strafeRight,
-                    bool turnLeft, bool turnRight, bool run);
+                    bool turnLeft, bool turnRight, bool run, bool use);
     void addLookDelta(double mouseDx);
     void setPlayerMode(bool enabled);
     void setMouseSensitivity(double sensitivity);
@@ -102,6 +106,10 @@ public:
     [[nodiscard]] ViewerMode mode() const { return m_mode; }
     [[nodiscard]] bool playerMode() const { return m_playerMode; }
     [[nodiscard]] const Simulation::PlayerState& player() const { return m_simulator.player(); }
+    [[nodiscard]] double sceneFloorHeight(int sector) const
+    {
+        return m_scene.floorHeight(static_cast<std::size_t>(sector));
+    }
     [[nodiscard]] std::string statusLine() const;
     [[nodiscard]] const std::string& playerModeNote() const { return m_playerModeNote; }
     [[nodiscard]] const Render::FrameStats& stats() const { return m_stats; }
@@ -120,6 +128,8 @@ private:
     void drawPerspective(RasterForge::Framebuffer& framebuffer);
     void drawTextured(RasterForge::Framebuffer& framebuffer);
     void prepareScene();
+    void applyDynamicHeights();
+    void reanchorSprites();
     void loadViewerData();
     [[nodiscard]] std::filesystem::path resolveDataFile(const std::filesystem::path& requested,
                                                         std::string_view fallback) const;
@@ -155,6 +165,8 @@ private:
     bool m_tickLocked = false;
     ViewerSpriteData m_spriteData;
     std::vector<Render::SpriteDef> m_spriteDefs;
+    std::vector<Render::SpriteInstance> m_sprites;
+    std::uint64_t m_appliedHeightVersion = 0;
     std::filesystem::path m_spritesPath;
     std::filesystem::path m_animsPath;
 };

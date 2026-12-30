@@ -67,6 +67,7 @@ enum class Key {
     I,
     G,
     M,
+    E,
     LeftShift,
     RightShift,
 };

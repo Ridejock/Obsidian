@@ -18,6 +18,7 @@ struct MoveCommand {
     double strafe = 0.0;
     double yawDelta = 0.0;
     bool run = false;
+    bool use = false;
 };
 
 struct PlayerState {

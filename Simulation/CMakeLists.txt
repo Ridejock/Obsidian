@@ -29,6 +29,8 @@ add_library(ObsidianSimulation STATIC
     src/Clock.cpp
     src/World.cpp
     src/Collision.cpp
+    src/Mover.cpp
+    src/Activate.cpp
     src/Simulator.cpp
 )
 add_library(Obsidian::Simulation ALIAS ObsidianSimulation)

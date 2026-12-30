@@ -38,6 +38,16 @@ TEST(SupportUsesHighestFloorAndLowestCeilingAtBoundary)
     CHECK(std::abs(far_.ceilingHeight - 96.0) < 1e-9);
 }
 
+TEST(TangentContactDoesNotPullNeighbourCeiling)
+{
+    Simulation::World world_ = Geom::twoRooms(0.0, 0.0, false);
+    const Simulation::Support flush_ = Simulation::querySupport(world_, 240.0, 128.0, 16.0);
+    CHECK(flush_.valid);
+    CHECK(std::abs(flush_.ceilingHeight - 128.0) < 1e-9);
+    CHECK(!Simulation::playerOverlapsSector(world_, 240.0, 128.0, 16.0, 1));
+    CHECK(Simulation::playerOverlapsSector(world_, 240.001, 128.0, 16.0, 1));
+}
+
 TEST(OneSidedAndBlockingSegmentsAreSolid)
 {
     Simulation::Segment oneSided_ = Geom::wall(0.0, 0.0, 10.0, 0.0, 0);

@@ -3,6 +3,7 @@
 
 #include <Simulation/Simulator.h>
 
+#include <cassert>
 #include <cmath>
 #include <numbers>
 #include <utility>
@@ -27,6 +28,11 @@ void clampEye(PlayerState& player, const PlayerConfig& config)
     if (std::isfinite(maxEye_) && eye_ > maxEye_) {
         eye_ = maxEye_;
     }
+    // A ceiling limit below the feet must never push the eye under the floor.
+    if (eye_ < minEye_) {
+        eye_ = minEye_;
+    }
+    assert(eye_ + 1.0e-12 >= minEye_);
     player.eyeOffset = eye_ - player.z - config.eyeHeight;
     if (std::abs(player.eyeOffset) <= 1.0e-12) {
         player.eyeOffset = 0.0;
@@ -114,6 +120,11 @@ void Simulator::setConfig(const SimulationConfig& config)
 void Simulator::setWorld(World world)
 {
     m_world = std::move(world);
+    if (m_world.restSectors.size() != m_world.sectors.size()) {
+        captureRestHeights(m_world);
+    }
+    m_world.pendingCrossings.clear();
+    publishHeightSnapshot(m_world);
 }
 
 bool Simulator::spawn(double x, double y, double yaw)
@@ -137,6 +148,7 @@ bool Simulator::spawn(double x, double y, double yaw)
     m_player.eyeOffsetRate = 0.0;
     refreshSupport();
     m_previous = m_player;
+    m_useHeld = false;
     m_clock.reset();
     if (m_player.sector < 0 || !pointInsideWorld(m_world, m_player.x, m_player.y)) {
         return false;
@@ -158,6 +170,7 @@ void Simulator::setPlayer(const PlayerState& player)
     m_player = player;
     m_player.yaw = normalizeYaw(m_player.yaw);
     m_previous = m_player;
+    m_useHeld = false;
 }
 
 void Simulator::refreshSupport()
@@ -207,6 +220,30 @@ void Simulator::applyVertical(double dt)
     }
 }
 
+void Simulator::applyHorizontal(const MoveCommand& command, double dt)
+{
+    double forward_ = command.forward;
+    double strafe_ = command.strafe;
+    const double mag_ = std::sqrt(forward_ * forward_ + strafe_ * strafe_);
+    if (mag_ > 1.0) {
+        forward_ /= mag_;
+        strafe_ /= mag_;
+    }
+
+    const double speed_ = command.run ? m_config.player.runSpeed : m_config.player.walkSpeed;
+    const double rad_ = yawRadians(m_player.yaw);
+    const double cos_ = std::cos(rad_);
+    const double sin_ = std::sin(rad_);
+    const Vec2 delta_{(cos_ * forward_ + sin_ * strafe_) * speed_ * dt,
+                      (sin_ * forward_ - cos_ * strafe_) * speed_ * dt};
+
+    depenetrate(m_world, m_player, m_config);
+    const SlideResult slide_ = slideMove(m_world, m_player, delta_, m_config);
+    m_player.x = slide_.position.x;
+    m_player.y = slide_.position.y;
+    depenetrate(m_world, m_player, m_config);
+}
+
 void Simulator::tick(const MoveCommand& command)
 {
     m_previous = m_player;
@@ -214,31 +251,47 @@ void Simulator::tick(const MoveCommand& command)
         return;
     }
 
+    // 1. Consume player commands.
     const MoveCommand clamped_ = clampCommand(command);
     m_player.yaw = normalizeYaw(m_player.yaw + clamped_.yawDelta);
+    const double dt_ = tickDuration(m_config);
 
-    double forward_ = clamped_.forward;
-    double strafe_ = clamped_.strafe;
-    const double mag_ = std::sqrt(forward_ * forward_ + strafe_ * strafe_);
-    if (mag_ > 1.0) {
-        forward_ /= mag_;
-        strafe_ /= mag_;
+    // 2. Resolve interaction requests. Walk-over events recorded last tick
+    // run here, ordered by segment index.
+    clearDoorActivations(m_world);
+    tickDoorCooldowns(m_world, dt_);
+    resolvePendingCrossings(m_world, m_player, m_config);
+    const bool usePress_ = clamped_.use && !m_useHeld;
+    m_useHeld = clamped_.use;
+    if (usePress_) {
+        resolveUse(m_world, m_player, m_config);
     }
 
-    const double speed_ = clamped_.run ? m_config.player.runSpeed : m_config.player.walkSpeed;
-    const double dt_ = tickDuration(m_config);
-    const double rad_ = yawRadians(m_player.yaw);
-    const double cos_ = std::cos(rad_);
-    const double sin_ = std::sin(rad_);
-    const Vec2 delta_{(cos_ * forward_ + sin_ * strafe_) * speed_ * dt_,
-                      (sin_ * forward_ - cos_ * strafe_) * speed_ * dt_};
+    // 3. Update active sector movers. Each proposal is validated before the
+    // authoritative heights change.
+    m_previousFloors.resize(m_world.sectors.size());
+    m_previousCeilings.resize(m_world.sectors.size());
+    for (std::size_t i_ = 0; i_ < m_world.sectors.size(); ++i_) {
+        m_previousFloors[i_] = m_world.sectors[i_].floorHeight;
+        m_previousCeilings[i_] = m_world.sectors[i_].ceilingHeight;
+    }
+    updateMovers(m_world, m_player, m_config, dt_);
 
-    depenetrate(m_world, m_player, m_config);
-    const SlideResult slide_ = slideMove(m_world, m_player, delta_, m_config);
-    m_player.x = slide_.position.x;
-    m_player.y = slide_.position.y;
-    depenetrate(m_world, m_player, m_config);
+    // 4. Resolve player support and obstruction after the movers have moved.
+    carryPlayer(m_world, m_player, m_config, m_previousFloors);
+
+    // 5. Process player movement and gravity.
+    applyHorizontal(clamped_, dt_);
     applyVertical(dt_);
+    // Walking into a closing door can overlap after the mover step. Reverse
+    // before the snapshot so the ceiling never commits below the player.
+    resolveClosingObstruction(m_world, m_player, m_config, m_previousCeilings);
+
+    // 6. Record crossing-trigger events for the next tick.
+    recordCrossings(m_world, {m_previous.x, m_previous.y}, {m_player.x, m_player.y});
+
+    // 7. Publish the completed render snapshot. One writer, one copy.
+    publishHeightSnapshot(m_world);
 }
 
 void Simulator::tick(const MoveCommand& command, CommandLog& log)

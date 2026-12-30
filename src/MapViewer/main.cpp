@@ -32,10 +32,11 @@ void printUsage(std::FILE* out)
         "                       [--view map|perspective|textured] [--camera X Y Z] [--yaw DEG]\n");
     std::fprintf(out, "                       [--tick N] [--sprites path] [--anims path]\n");
     std::fprintf(out, "                       [--mouse-sensitivity DEG_PER_PIXEL]\n");
+    std::fprintf(out, "                       [--synthetic interactive] [--use-reach N]\n");
     std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
     std::fprintf(out, "                       [--present-bench] [--warmup N] [--version] [--help]\n");
     std::fprintf(out, "Controls: WASD move, Left/Right turn, PageUp/PageDown height, Tab view,\n");
-    std::fprintf(out, "          G player/spectator, Shift run, M mouse capture, mouse yaw,\n");
+    std::fprintf(out, "          G player/spectator, Shift run, E use, M mouse capture, mouse yaw,\n");
     std::fprintf(out, "          [/] maps, drag or Shift+arrows pan, wheel/+/- zoom, F fit,\n");
     std::fprintf(out, "          Home map reset, R camera reset, P partitions, B boxes,\n");
     std::fprintf(out, "          T traversal, comma/period step, I statistics, Escape quit.\n");
@@ -55,11 +56,12 @@ struct HeldKeys {
     bool panUp = false;
     bool panDown = false;
     bool run = false;
+    bool use = false;
 
     [[nodiscard]] bool moving() const
     {
         return forward || back || strafeLeft || strafeRight || turnLeft || turnRight || up ||
-               down || panLeft || panRight || panUp || panDown;
+               down || panLeft || panRight || panUp || panDown || use;
     }
 
     void clear() { *this = HeldKeys{}; }
@@ -349,6 +351,9 @@ int main(int argc, char** argv)
                         window_.setRelativeMouseMode(false);
                     }
                     break;
+                case Obsidian::Key::E:
+                    held_.use = down_;
+                    break;
                 case Obsidian::Key::M:
                     if (session_.playerMode()) {
                         window_.setRelativeMouseMode(!window_.relativeMouseMode());
@@ -392,7 +397,8 @@ int main(int argc, char** argv)
             }
             if (session_.playerMode()) {
                 session_.tickPlayer(dt_, held_.forward, held_.back, held_.strafeLeft,
-                                    held_.strafeRight, held_.turnLeft, held_.turnRight, held_.run);
+                                    held_.strafeRight, held_.turnLeft, held_.turnRight, held_.run,
+                                    held_.use);
                 dirty_ = true;
             } else if (held_.moving()) {
                 session_.tick(dt_, held_.forward, held_.back, held_.strafeLeft, held_.strafeRight,

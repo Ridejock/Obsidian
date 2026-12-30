@@ -122,6 +122,16 @@ constexpr double kEps = 1.0e-12;
     return std::nullopt;
 }
 
+[[nodiscard]] bool sectorFloorMoves(const World& world, int sector)
+{
+    for (const SectorMover& mover_ : world.movers) {
+        if (mover_.active && mover_.sector == sector && mover_.plane == MovePlane::Floor) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void considerSector(const World& world, int sector, Support& support)
 {
     if (sector < 0 || static_cast<std::size_t>(sector) >= world.sectors.size()) {
@@ -135,8 +145,16 @@ void considerSector(const World& world, int sector, Support& support)
         support.ceilingHeight = data_.ceilingHeight;
         return;
     }
-    if (data_.floorHeight > support.floorHeight) {
+    if (data_.floorHeight > support.floorHeight + 1.0e-12) {
         support.floorHeight = data_.floorHeight;
+        support.sector = sector;
+    } else if (std::abs(data_.floorHeight - support.floorHeight) <= 1.0e-12) {
+        // Equal heights prefer a stationary floor so a lowering lift does not
+        // drag a player who is also standing on unmoving ground.
+        if (sectorFloorMoves(world, support.sector) && !sectorFloorMoves(world, sector)) {
+            support.sector = sector;
+            support.floorHeight = data_.floorHeight;
+        }
     }
     if (data_.ceilingHeight < support.ceilingHeight) {
         support.ceilingHeight = data_.ceilingHeight;
@@ -267,12 +285,14 @@ Support querySupport(const World& world, double x, double y, double radius)
     }
     if (const auto sector_ = findSector(world, x, y)) {
         considerSector(world, *sector_, support_);
-        support_.sector = *sector_;
     }
     const Vec2 centre_{x, y};
-    const double touch_ = radius + 1.0e-6;
+    // A neighbouring sector counts only when the cylinder strictly enters it.
+    // Tangent contact, distance == radius, is not overlap. That matches the M9
+    // rule that a gap of exactly 2 * radius is passable.
+    const double enter_ = radius - 1.0e-6;
     for (const Segment& segment_ : world.segments) {
-        if (distancePointSegment(centre_, segment_) > touch_) {
+        if (distancePointSegment(centre_, segment_) >= enter_) {
             continue;
         }
         considerSector(world, segment_.frontSector, support_);
@@ -281,4 +301,75 @@ Support querySupport(const World& world, double x, double y, double radius)
     return support_;
 }
 
+bool playerOverlapsSector(const World& world, double x, double y, double radius, int sector)
+{
+    if (sector < 0 || static_cast<std::size_t>(sector) >= world.sectors.size()) {
+        return false;
+    }
+    if (const auto found_ = findSector(world, x, y); found_ && *found_ == sector) {
+        return true;
+    }
+    const Vec2 centre_{x, y};
+    const double enter_ = radius - 1.0e-6;
+    for (const Segment& segment_ : world.segments) {
+        if (segment_.frontSector != sector && segment_.backSector != sector) {
+            continue;
+        }
+        if (distancePointSegment(centre_, segment_) < enter_) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void captureRestHeights(World& world)
+{
+    world.restSectors = world.sectors;
+}
+
+void publishHeightSnapshot(World& world)
+{
+    world.snapshot.floor.resize(world.sectors.size());
+    world.snapshot.ceiling.resize(world.sectors.size());
+    for (std::size_t i_ = 0; i_ < world.sectors.size(); ++i_) {
+        world.snapshot.floor[i_] = world.sectors[i_].floorHeight;
+        world.snapshot.ceiling[i_] = world.sectors[i_].ceilingHeight;
+    }
+    world.snapshot.version = world.heightVersion;
+}
+
+bool planeHasActiveMover(const World& world, int sector, MovePlane plane)
+{
+    for (const SectorMover& mover_ : world.movers) {
+        if (mover_.active && mover_.sector == sector && mover_.plane == plane) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int startMover(World& world, SectorMover mover)
+{
+    if (mover.sector < 0 || static_cast<std::size_t>(mover.sector) >= world.sectors.size()) {
+        return -1;
+    }
+    if (!(mover.speed > 0.0) || !std::isfinite(mover.speed) || !std::isfinite(mover.targetHeight)) {
+        return -1;
+    }
+    if (planeHasActiveMover(world, mover.sector, mover.plane)) {
+        return -1;
+    }
+    mover.active = true;
+    mover.state = MoverState::Moving;
+    for (std::size_t i_ = 0; i_ < world.movers.size(); ++i_) {
+        if (!world.movers[i_].active) {
+            world.movers[i_] = mover;
+            return static_cast<int>(i_);
+        }
+    }
+    world.movers.push_back(mover);
+    return static_cast<int>(world.movers.size() - 1);
+}
+
 } // namespace Simulation
+

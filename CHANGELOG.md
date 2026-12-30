@@ -6,6 +6,13 @@ All notable changes to Obsidian are recorded here. The format follows [Keep a Ch
 
 ### Added
 
+- **M10 interactive world**: `Simulation::World` owns dynamic floor and ceiling heights. Generic sector movers drive doors and lifts. Use and walk-over triggers are data-driven. The renderer consumes a per-tick height snapshot without rebuilding the BSP.
+- Interactive doors with configurable speed, opening target, wait, stay-open, manual Use retrigger, and obstruction reverse. Closing doors do not crush; they reverse when they would meet the player.
+- Lifts that raise and lower floors, carry a grounded player, and stop when a rising floor would trap the player. Split-floor support prefers a stationary floor when heights are equal.
+- `E` Use in `obsidian-mapview`, `--use-reach`, `--synthetic interactive`, and door/lift counts on the `I` stats line.
+- Headless Simulation tests for door cycles, obstruction, lifts, activation, the split-floor and closing-door edge cases, and repeated Use bursts.
+- Review fixes: tangent contact is not sector overlap, walk-over fires when a tick lands on the line, Doom specials 86 and 90 match the linedef type list, GR 46 stays inert, Use prefers the aim ray, and spectator rendering keeps the current simulated heights.
+- Missing animation pictures are skipped quietly, matching Doom. The synthetic map still reports a missing sky once.
 - **Simulation** (`Obsidian::Simulation`): a headless library for fixed 120 Hz ticks, player state, movement commands, and collision. It has no SDL, RasterForge, Resources, Graphics, Map, View, or Render dependency.
 - Cylindrical player controller with configurable radius, height, eye height, step height, walk and run speeds, and gravity. The configured radius is the physical size: a gap of exactly twice the radius is passable, including an off-centre approach.
 - Swept circle-versus-segment collision with wall sliding, opposing-gap passage, concave-corner stops, step-up, gravity, and multi-sector floor and ceiling resolution.

@@ -414,6 +414,7 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
     resolveAnimations();
     applyAnimationTick();
     m_ready = true;
+    clearSectorHeights();
     return true;
 }
 
@@ -438,6 +439,66 @@ void Scene::setSpriteDefs(std::span<const SpriteDef> defs)
 void Scene::setSprites(std::span<const SpriteInstance> sprites)
 {
     m_sprites.assign(sprites.begin(), sprites.end());
+}
+
+void Scene::clearSectorHeights()
+{
+    m_heights.clear();
+    m_dirtySectors.clear();
+    if (m_level != nullptr) {
+        m_heights.resize(m_level->sectors().size());
+        for (std::size_t i_ = 0; i_ < m_level->sectors().size(); ++i_) {
+            m_heights[i_].floor = static_cast<double>(m_level->sectors()[i_].floorHeight);
+            m_heights[i_].ceiling = static_cast<double>(m_level->sectors()[i_].ceilingHeight);
+        }
+    }
+    ++m_heightVersion;
+}
+
+void Scene::setSectorHeights(std::span<const SectorHeight> heights)
+{
+    if (m_level == nullptr) {
+        return;
+    }
+    if (m_heights.size() != m_level->sectors().size()) {
+        clearSectorHeights();
+    }
+    m_dirtySectors.clear();
+    const std::size_t count_ = std::min(heights.size(), m_heights.size());
+    bool changed_ = false;
+    for (std::size_t i_ = 0; i_ < count_; ++i_) {
+        if (m_heights[i_].floor != heights[i_].floor ||
+            m_heights[i_].ceiling != heights[i_].ceiling) {
+            m_heights[i_] = heights[i_];
+            m_dirtySectors.push_back(static_cast<int>(i_));
+            changed_ = true;
+        }
+    }
+    if (changed_) {
+        ++m_heightVersion;
+    }
+}
+
+double Scene::floorHeight(std::size_t sector) const
+{
+    if (sector < m_heights.size()) {
+        return m_heights[sector].floor;
+    }
+    if (m_level != nullptr && sector < m_level->sectors().size()) {
+        return static_cast<double>(m_level->sectors()[sector].floorHeight);
+    }
+    return 0.0;
+}
+
+double Scene::ceilingHeight(std::size_t sector) const
+{
+    if (sector < m_heights.size()) {
+        return m_heights[sector].ceiling;
+    }
+    if (m_level != nullptr && sector < m_level->sectors().size()) {
+        return static_cast<double>(m_level->sectors()[sector].ceilingHeight);
+    }
+    return 0.0;
 }
 
 void Scene::setTick(int tick)
@@ -492,12 +553,20 @@ void Scene::resolveAnimations()
         resolved_.kind = sequence_.kind;
         resolved_.ticksPerFrame = sequence_.ticksPerFrame;
         resolved_.names = sequence_.frames;
+        bool missing_ = false;
         for (const std::string& frame_ : sequence_.frames) {
             if (sequence_.kind == AnimKind::Flat) {
                 resolved_.flats.push_back(resolveFlat_(frame_));
+                missing_ = missing_ || resolved_.flats.back().missing;
             } else {
                 resolved_.walls.push_back(resolveWall_(frame_));
+                missing_ = missing_ || resolved_.walls.back().missing;
             }
+        }
+        // Doom leaves an animation inactive when its pictures are absent.
+        // The names stay in unknownAnimations for callers that want a count.
+        if (missing_) {
+            continue;
         }
         m_resolvedAnims.push_back(std::move(resolved_));
     }

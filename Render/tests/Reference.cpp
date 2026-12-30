@@ -3,6 +3,8 @@
 
 #include "Reference.h"
 
+#include <Render/Scene.h>
+
 #include <Graphics/Patch.h>
 #include <Graphics/Texture.h>
 #include <Map/Types.h>
@@ -249,8 +251,21 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                      const View::Camera& camera, int width, int height,
                      std::vector<Render::SurfaceHit>& hits,
                      std::span<const Render::SpriteInstance> sprites,
-                     std::span<const Render::SpriteDef> defs)
+                     std::span<const Render::SpriteDef> defs,
+                     std::span<const Render::SectorHeight> heights)
 {
+    auto floorOf_ = [&](std::size_t sector) {
+        if (sector < heights.size()) {
+            return heights[sector].floor;
+        }
+        return static_cast<double>(level.sectors()[sector].floorHeight);
+    };
+    auto ceilOf_ = [&](std::size_t sector) {
+        if (sector < heights.size()) {
+            return heights[sector].ceiling;
+        }
+        return static_cast<double>(level.sectors()[sector].ceilingHeight);
+    };
     hits.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height),
                 Render::SurfaceHit{});
     if (width <= 0 || height <= 0) {
@@ -297,10 +312,8 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                 if (std::abs(dirZ_) < kEps) {
                     return false;
                 }
-                const double tFloor_ =
-                    (static_cast<double>(planeSector_.floorHeight) - camera.z) / dirZ_;
-                const double tCeil_ =
-                    (static_cast<double>(planeSector_.ceilingHeight) - camera.z) / dirZ_;
+                const double tFloor_ = (floorOf_(static_cast<std::size_t>(sectorIndex)) - camera.z) / dirZ_;
+                const double tCeil_ = (ceilOf_(static_cast<std::size_t>(sectorIndex)) - camera.z) / dirZ_;
                 double best_ = tLimit;
                 Render::SurfaceKind kind_ = Render::SurfaceKind::None;
                 if (tFloor_ > prevT_ + 1.0e-6 && tFloor_ < best_) {
@@ -419,11 +432,11 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                 };
 
                 if (!twoSided_ || otherIndex_ >= level.sidedefs().size()) {
-                    if (z_ >= static_cast<double>(front_.floorHeight) - 1.0e-6 &&
-                        z_ <= static_cast<double>(front_.ceilingHeight) + 1.0e-6) {
+                    if (z_ >= floorOf_(side_.sector) - 1.0e-6 &&
+                        z_ <= ceilOf_(side_.sector) + 1.0e-6) {
                         const bool lowerUnpeg_ = (line_.flags & kLowerUnpegged) != 0;
                         wallHit_(Render::SurfaceKind::Middle, side_.middleTexture,
-                                 lowerUnpeg_ ? front_.floorHeight : front_.ceilingHeight,
+                                 lowerUnpeg_ ? floorOf_(side_.sector) : ceilOf_(side_.sector),
                                  lowerUnpeg_);
                         break;
                     }
@@ -437,14 +450,13 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                     continue;
                 }
                 const Map::Sector& back_ = level.sectors()[other_.sector];
-                const double openingBottom_ = std::max(static_cast<double>(front_.floorHeight),
-                                                       static_cast<double>(back_.floorHeight));
-                const double openingTop_ = std::min(static_cast<double>(front_.ceilingHeight),
-                                                    static_cast<double>(back_.ceilingHeight));
+                const double openingBottom_ =
+                    std::max(floorOf_(side_.sector), floorOf_(other_.sector));
+                const double openingTop_ = std::min(ceilOf_(side_.sector), ceilOf_(other_.sector));
                 const bool sky_ = namesEqual(front_.ceilingTexture, "F_SKY1") &&
                                   namesEqual(back_.ceilingTexture, "F_SKY1");
 
-                if (z_ > openingTop_ && z_ <= static_cast<double>(front_.ceilingHeight) + 1.0e-6) {
+                if (z_ > openingTop_ && z_ <= ceilOf_(side_.sector) + 1.0e-6) {
                     if (sky_) {
                         result_.kind = Render::SurfaceKind::Sky;
                         result_.linedef = -1;
@@ -459,15 +471,15 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                     } else {
                         const bool upperUnpeg_ = (line_.flags & kUpperUnpegged) != 0;
                         wallHit_(Render::SurfaceKind::Upper, side_.upperTexture,
-                                 upperUnpeg_ ? front_.ceilingHeight : back_.ceilingHeight,
+                                 upperUnpeg_ ? ceilOf_(side_.sector) : ceilOf_(other_.sector),
                                  !upperUnpeg_);
                     }
                     break;
                 }
-                if (z_ < openingBottom_ && z_ >= static_cast<double>(front_.floorHeight) - 1.0e-6) {
+                if (z_ < openingBottom_ && z_ >= floorOf_(side_.sector) - 1.0e-6) {
                     const bool lowerUnpeg_ = (line_.flags & kLowerUnpegged) != 0;
                     wallHit_(Render::SurfaceKind::Lower, side_.lowerTexture,
-                             lowerUnpeg_ ? front_.ceilingHeight : back_.floorHeight, false);
+                             lowerUnpeg_ ? ceilOf_(side_.sector) : floorOf_(other_.sector), false);
                     break;
                 }
                 if (z_ >= openingBottom_ - 1.0e-6 && z_ <= openingTop_ + 1.0e-6 &&
@@ -513,17 +525,18 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                 }
 
                 if (!(openingTop_ > openingBottom_) &&
-                    z_ >= static_cast<double>(front_.floorHeight) - 1.0e-6 &&
-                    z_ <= static_cast<double>(front_.ceilingHeight) + 1.0e-6) {
-                    if (z_ > static_cast<double>(back_.ceilingHeight)) {
+                    z_ >= floorOf_(side_.sector) - 1.0e-6 &&
+                    z_ <= ceilOf_(side_.sector) + 1.0e-6) {
+                    if (z_ > ceilOf_(other_.sector)) {
                         const bool upperUnpeg_ = (line_.flags & kUpperUnpegged) != 0;
                         wallHit_(Render::SurfaceKind::Upper, side_.upperTexture,
-                                 upperUnpeg_ ? front_.ceilingHeight : back_.ceilingHeight,
+                                 upperUnpeg_ ? ceilOf_(side_.sector) : ceilOf_(other_.sector),
                                  !upperUnpeg_);
                     } else {
                         const bool lowerUnpeg_ = (line_.flags & kLowerUnpegged) != 0;
                         wallHit_(Render::SurfaceKind::Lower, side_.lowerTexture,
-                                 lowerUnpeg_ ? front_.ceilingHeight : back_.floorHeight, false);
+                                 lowerUnpeg_ ? ceilOf_(side_.sector) : floorOf_(other_.sector),
+                                 false);
                     }
                     break;
                 }
