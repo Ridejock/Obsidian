@@ -25,7 +25,7 @@ They are playtesting starting points.
 | Gravity | 1225 units/s² |
 | Slide iterations | 4 |
 | Depenetration iterations | 4 |
-| Contact tolerance | 0.0001 |
+| Contact tolerance | 0.0001, valid range 0 to 0.01 |
 | Maximum contact planes | 8 |
 | Maximum ticks per frame | 8 |
 
@@ -60,7 +60,9 @@ and fit tests use that radius. A gap, doorway, or pillar opening of exactly
 `2 * radius` is passable. A gap of `2 * radius - 0.01` is blocked. An
 off-centre approach to an exact `2 * radius` doorway, pillar gap, or corridor
 mouth is also passable. Contact tolerance only decides when a near-touch
-counts as a contact. It does not change what fits. The same rule applies
+counts as a contact. It does not change what fits. The valid range is 0 to
+0.01 map units. Larger values are rejected so they cannot widen the contact
+band. The same rule applies
 vertically: headroom of exactly the player height passes, and a step of
 exactly `maxStepHeight` climbs.
 
@@ -102,7 +104,10 @@ real-time recovery. The step tick keeps the full offset; later ticks recover
 it. Rendering interpolates the eye offset with the same alpha as position
 and never advances the recovery once per frame. The eye stays at least
 `minEyeHeight` above the feet and below the ceiling by the same headroom
-the body already keeps.
+the body already keeps. If the footprint moves under a lower ceiling, the
+tick clamps the eye immediately. Interpolated frames then use the minimum of
+the blended eye and that current ceiling limit, so an in-between frame
+cannot sit above the clamp.
 
 A lower support floor starts a fall, including a drop no taller than
 `maxStepHeight`. Doom falls in that case too. Snapping a small grounded drop

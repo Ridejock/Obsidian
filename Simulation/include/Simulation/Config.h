@@ -38,7 +38,7 @@ struct SimulationConfig {
     int maxContactPlanes = 8;
     // Contact tolerance in map units. Fit still uses player.radius. A gap of
     // exactly 2 * radius remains passable. This value only decides when a
-    // near-touch counts as a contact.
+    // near-touch counts as a contact. Valid range is 0 to 0.01 inclusive.
     double contactTolerance = 1.0e-4;
     PlayerConfig player;
 };

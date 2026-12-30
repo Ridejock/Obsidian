@@ -25,7 +25,8 @@ bool simulationConfigValid(const SimulationConfig& config)
     return std::isfinite(config.tickHz) && config.tickHz > 0.0 && config.maxTicksPerFrame > 0 &&
            config.maxSlideIterations > 0 && config.maxDepenetrateIterations > 0 &&
            config.maxContactPlanes > 0 && std::isfinite(config.contactTolerance) &&
-           config.contactTolerance >= 0.0 && playerConfigValid(config.player);
+           config.contactTolerance >= 0.0 && config.contactTolerance <= 0.01 &&
+           playerConfigValid(config.player);
 }
 
 double tickDuration(const SimulationConfig& config)

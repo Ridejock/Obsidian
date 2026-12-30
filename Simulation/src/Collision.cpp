@@ -210,7 +210,11 @@ void considerLineHit(Vec2 origin, Vec2 delta, double radius, const Segment& segm
 
 [[nodiscard]] double contactSlop(const SimulationConfig& config)
 {
-    return config.contactTolerance > 0.0 ? config.contactTolerance : 0.0;
+    if (!(config.contactTolerance > 0.0)) {
+        return 0.0;
+    }
+    // Keep a bad caller from widening the contact band past the documented cap.
+    return config.contactTolerance < 0.01 ? config.contactTolerance : 0.01;
 }
 
 [[nodiscard]] double cross(Vec2 a, Vec2 b)

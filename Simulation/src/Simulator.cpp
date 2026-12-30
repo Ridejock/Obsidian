@@ -261,8 +261,17 @@ CameraPose Simulator::cameraPose() const
 
 CameraPose Simulator::interpolatedCamera(double alpha) const
 {
-    return interpolatePose(cameraFromPlayer(m_previous, m_config.player),
-                           cameraFromPlayer(m_player, m_config.player), alpha);
+    CameraPose pose_ = interpolatePose(cameraFromPlayer(m_previous, m_config.player),
+                                       cameraFromPlayer(m_player, m_config.player), alpha);
+    // The current tick may already have clamped the eye under a lower ceiling.
+    // Blending from the previous eye can otherwise sit above that limit on an
+    // in-between frame, so the displayed eye uses the current ceiling clamp.
+    const double headRoom_ = m_config.player.height - m_config.player.eyeHeight;
+    const double maxEye_ = m_player.ceilingHeight - (headRoom_ > 0.0 ? headRoom_ : 0.0);
+    if (std::isfinite(maxEye_) && pose_.z > maxEye_) {
+        pose_.z = maxEye_;
+    }
+    return pose_;
 }
 
 } // namespace Simulation

@@ -160,6 +160,41 @@ TEST(StepUpEyeSmoothingIsIndependentOfFrameRate)
     CHECK(slowStepped_);
 }
 
+TEST(InterpolatedEyeStaysUnderALowerCeiling)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::twoRooms(0.0, 45.0, false));
+    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    const double headRoom_ = sim_.config().player.height - sim_.config().player.eyeHeight;
+    bool sawClamp_ = false;
+    for (int i_ = 0; i_ < 200; ++i_) {
+        sim_.tick(command_);
+        const double limit_ = sim_.player().ceilingHeight - headRoom_;
+        if (sim_.player().ceilingHeight < 128.0) {
+            sawClamp_ = true;
+        }
+        const double alphas_[] = {0.0, 0.25, 0.5, 0.75, 1.0};
+        for (double alpha_ : alphas_) {
+            CHECK(sim_.interpolatedCamera(alpha_).z <= limit_ + 1.0e-9);
+            CHECK(sim_.interpolatedCamera(alpha_).z < sim_.player().ceilingHeight);
+        }
+        CHECK(sim_.cameraPose().z <= limit_ + 1.0e-9);
+    }
+    CHECK(sawClamp_);
+    CHECK(sim_.player().x <= 256.0 - sim_.config().player.radius + 0.05);
+}
+
+TEST(ContactToleranceRejectsAWideBand)
+{
+    Simulation::SimulationConfig config_;
+    CHECK(Simulation::simulationConfigValid(config_));
+    config_.contactTolerance = 0.01;
+    CHECK(Simulation::simulationConfigValid(config_));
+    config_.contactTolerance = 0.0100001;
+    CHECK(!Simulation::simulationConfigValid(config_));
+}
+
 TEST(RepeatedStairsBoundEyeOffset)
 {
     Simulation::Simulator sim_ = makeSim(Geom::stairs());
