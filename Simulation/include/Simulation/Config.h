@@ -40,6 +40,13 @@ struct SimulationConfig {
     // exactly 2 * radius remains passable. This value only decides when a
     // near-touch counts as a contact. Valid range is 0 to 0.01 inclusive.
     double contactTolerance = 1.0e-4;
+    // Use interaction reach in map units, measured to the linedef.
+    double useReach = 64.0;
+    // Optional facing cone in degrees. 0 traces only along yaw.
+    double useConeDegrees = 30.0;
+    // Seconds after a Use retrigger before another Use may reverse the same
+    // door. 0 matches classic Doom and is the default.
+    double retriggerCooldown = 0.0;
     PlayerConfig player;
 };
 

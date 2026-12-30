@@ -3,11 +3,15 @@
 
 #pragma once
 
+#include <Simulation/Activate.h>
 #include <Simulation/Clock.h>
 #include <Simulation/Collision.h>
 #include <Simulation/Config.h>
+#include <Simulation/Mover.h>
 #include <Simulation/Player.h>
 #include <Simulation/World.h>
+
+#include <vector>
 
 namespace Simulation {
 
@@ -21,6 +25,7 @@ public:
 
     void setWorld(World world);
     [[nodiscard]] const World& world() const { return m_world; }
+    [[nodiscard]] const HeightSnapshot& snapshot() const { return m_world.snapshot; }
 
     // Places the player at (x, y) with the given yaw. Feet snap to the support
     // floor. Returns false when the world is unusable or the pose is invalid.
@@ -45,12 +50,16 @@ public:
 private:
     void refreshSupport();
     void applyVertical(double dt);
+    void applyHorizontal(const MoveCommand& command, double dt);
 
     SimulationConfig m_config;
     World m_world;
     PlayerState m_player;
     PlayerState m_previous;
     FixedClock m_clock;
+    std::vector<double> m_previousFloors;
+    std::vector<double> m_previousCeilings;
+    bool m_useHeld = false;
 };
 
 } // namespace Simulation

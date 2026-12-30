@@ -26,7 +26,10 @@ bool simulationConfigValid(const SimulationConfig& config)
            config.maxSlideIterations > 0 && config.maxDepenetrateIterations > 0 &&
            config.maxContactPlanes > 0 && std::isfinite(config.contactTolerance) &&
            config.contactTolerance >= 0.0 && config.contactTolerance <= 0.01 &&
-           playerConfigValid(config.player);
+           std::isfinite(config.useReach) && config.useReach > 0.0 &&
+           std::isfinite(config.useConeDegrees) && config.useConeDegrees >= 0.0 &&
+           config.useConeDegrees <= 180.0 && std::isfinite(config.retriggerCooldown) &&
+           config.retriggerCooldown >= 0.0 && playerConfigValid(config.player);
 }
 
 double tickDuration(const SimulationConfig& config)
