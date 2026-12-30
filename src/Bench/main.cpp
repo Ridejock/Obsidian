@@ -25,6 +25,8 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iostream>
 #include <span>
 #include <string>
 #include <string_view>
@@ -378,49 +380,65 @@ struct LoadedScene {
     return sample_;
 }
 
-void writeJson(std::FILE* out, const std::vector<Result>& results)
+void writeJson(std::ostream& out, const std::vector<Result>& results)
 {
-    std::fprintf(out, "{\n  \"results\": [\n");
+    out << "{\n  \"results\": [\n";
     for (std::size_t i_ = 0; i_ < results.size(); ++i_) {
         const Result& row_ = results[i_];
-        std::fprintf(out,
-                     "    {\"scene\":\"%s\",\"width\":%d,\"height\":%d,\"path\":\"%s\","
-                     "\"median_ms\":%.6f,\"p95_ms\":%.6f,\"bsp_ms\":%.6f,\"wall_ms\":%.6f,"
-                     "\"plane_ms\":%.6f,\"masked_ms\":%.6f,\"sprite_ms\":%.6f,"
-                     "\"pixels_per_sec\":%.3f,\"allocations\":%zu,\"overdraw\":%zu,"
-                     "\"hash\":\"%016llx\",\"cycles\":%llu,\"instructions\":%llu,"
-                     "\"cache_misses\":%llu,\"branch_misses\":%llu}%s\n",
-                     row_.scene.c_str(), row_.width, row_.height, row_.path.c_str(), row_.medianMs,
-                     row_.p95Ms, row_.medianBspMs, row_.medianWallMs, row_.medianPlaneMs,
-                     row_.medianMaskedMs, row_.medianSpriteMs, row_.pixelsPerSec, row_.allocations,
-                     row_.overdraw, static_cast<unsigned long long>(row_.hash),
-                     static_cast<unsigned long long>(row_.counters.cycles),
-                     static_cast<unsigned long long>(row_.counters.instructions),
-                     static_cast<unsigned long long>(row_.counters.cacheMisses),
-                     static_cast<unsigned long long>(row_.counters.branchMisses),
-                     i_ + 1 == results.size() ? "" : ",");
+        out << std::format(
+            "    {{\"scene\":\"{}\",\"width\":{},\"height\":{},\"path\":\"{}\","
+            "\"median_ms\":{:.6f},\"p95_ms\":{:.6f},\"bsp_ms\":{:.6f},\"wall_ms\":{:.6f},"
+            "\"plane_ms\":{:.6f},\"masked_ms\":{:.6f},\"sprite_ms\":{:.6f},"
+            "\"pixels_per_sec\":{:.3f},\"allocations\":{},\"overdraw\":{},"
+            "\"hash\":\"{:016x}\",\"cycles\":{},\"instructions\":{},"
+            "\"cache_misses\":{},\"branch_misses\":{}}}{}\n",
+            row_.scene, row_.width, row_.height, row_.path, row_.medianMs, row_.p95Ms,
+            row_.medianBspMs, row_.medianWallMs, row_.medianPlaneMs, row_.medianMaskedMs,
+            row_.medianSpriteMs, row_.pixelsPerSec, row_.allocations, row_.overdraw, row_.hash,
+            row_.counters.cycles, row_.counters.instructions, row_.counters.cacheMisses,
+            row_.counters.branchMisses, i_ + 1 == results.size() ? "" : ",");
     }
-    std::fprintf(out, "  ]\n}\n");
+    out << "  ]\n}\n";
 }
 
-void writeCsv(std::FILE* out, const std::vector<Result>& results)
+void writeCsv(std::ostream& out, const std::vector<Result>& results)
 {
-    std::fprintf(out, "scene,width,height,path,median_ms,p95_ms,bsp_ms,wall_ms,plane_ms,masked_ms,"
-                      "sprite_ms,pixels_per_sec,allocations,overdraw,hash,cycles,instructions,"
-                      "cache_misses,branch_misses\n");
+    out << "scene,width,height,path,median_ms,p95_ms,bsp_ms,wall_ms,plane_ms,masked_ms,"
+           "sprite_ms,pixels_per_sec,allocations,overdraw,hash,cycles,instructions,"
+           "cache_misses,branch_misses\n";
     for (const Result& row_ : results) {
-        std::fprintf(out,
-                     "%s,%d,%d,%s,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.3f,%zu,%zu,%016llx,%llu,%llu,"
-                     "%llu,%llu\n",
-                     row_.scene.c_str(), row_.width, row_.height, row_.path.c_str(), row_.medianMs,
-                     row_.p95Ms, row_.medianBspMs, row_.medianWallMs, row_.medianPlaneMs,
-                     row_.medianMaskedMs, row_.medianSpriteMs, row_.pixelsPerSec, row_.allocations,
-                     row_.overdraw, static_cast<unsigned long long>(row_.hash),
-                     static_cast<unsigned long long>(row_.counters.cycles),
-                     static_cast<unsigned long long>(row_.counters.instructions),
-                     static_cast<unsigned long long>(row_.counters.cacheMisses),
-                     static_cast<unsigned long long>(row_.counters.branchMisses));
+        out << std::format(
+            "{},{},{},{},{:.6f},{:.6f},{:.6f},{:.6f},{:.6f},{:.6f},{:.6f},{:.3f},{},{},{:016x},{},{},"
+            "{},{}\n",
+            row_.scene, row_.width, row_.height, row_.path, row_.medianMs, row_.p95Ms,
+            row_.medianBspMs, row_.medianWallMs, row_.medianPlaneMs, row_.medianMaskedMs,
+            row_.medianSpriteMs, row_.pixelsPerSec, row_.allocations, row_.overdraw, row_.hash,
+            row_.counters.cycles, row_.counters.instructions, row_.counters.cacheMisses,
+            row_.counters.branchMisses);
     }
+}
+
+[[nodiscard]] bool writeReport(const std::string& path, bool json, const std::vector<Result>& results)
+{
+    if (path.empty()) {
+        if (json) {
+            writeJson(std::cout, results);
+        } else {
+            writeCsv(std::cout, results);
+        }
+        return true;
+    }
+    std::ofstream out_(path, std::ios::binary);
+    if (!out_) {
+        std::fprintf(stderr, "failed to write %s\n", path.c_str());
+        return false;
+    }
+    if (json) {
+        writeJson(out_, results);
+    } else {
+        writeCsv(out_, results);
+    }
+    return static_cast<bool>(out_);
 }
 
 } // namespace
@@ -559,33 +577,11 @@ int main(int argc, char** argv)
         }
     }
 
-    if (options_.json) {
-        std::FILE* out_ = stdout;
-        if (!options_.jsonPath.empty()) {
-            out_ = std::fopen(options_.jsonPath.c_str(), "wb");
-            if (out_ == nullptr) {
-                std::fprintf(stderr, "failed to write %s\n", options_.jsonPath.c_str());
-                return 1;
-            }
-        }
-        writeJson(out_, results_);
-        if (out_ != stdout) {
-            std::fclose(out_);
-        }
+    if (options_.json && !writeReport(options_.jsonPath, true, results_)) {
+        return 1;
     }
-    if (options_.csv) {
-        std::FILE* out_ = stdout;
-        if (!options_.csvPath.empty()) {
-            out_ = std::fopen(options_.csvPath.c_str(), "wb");
-            if (out_ == nullptr) {
-                std::fprintf(stderr, "failed to write %s\n", options_.csvPath.c_str());
-                return 1;
-            }
-        }
-        writeCsv(out_, results_);
-        if (out_ != stdout) {
-            std::fclose(out_);
-        }
+    if (options_.csv && !writeReport(options_.csvPath, false, results_)) {
+        return 1;
     }
     return 0;
 }
