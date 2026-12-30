@@ -4,6 +4,7 @@
 add_executable(RenderTests
     TestMain.cpp
     RenderTests.cpp
+    M7Tests.cpp
     Reference.cpp
     Alloc.cpp
 )

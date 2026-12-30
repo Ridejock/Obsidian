@@ -34,4 +34,37 @@ RasterForge::Color dimColor(RasterForge::Color color, int light)
     return RasterForge::Color{scale_(color.r), scale_(color.g), scale_(color.b), color.a};
 }
 
+int lightTableForDistance(int sectorTable, int tableCount, double depth)
+{
+    if (tableCount <= 0) {
+        return 0;
+    }
+    int table_ = sectorTable;
+    if (table_ < 0) {
+        table_ = 0;
+    }
+    if (table_ >= tableCount) {
+        table_ = tableCount - 1;
+    }
+    if (!std::isfinite(depth) || depth <= 0.0) {
+        return table_;
+    }
+    const double steps_ = depth / kLightDepthStep;
+    if (!std::isfinite(steps_) || steps_ <= 0.0) {
+        return table_;
+    }
+    const int room_ = (tableCount - 1) - table_;
+    if (room_ <= 0 || steps_ >= static_cast<double>(room_)) {
+        return tableCount - 1;
+    }
+    table_ += static_cast<int>(steps_);
+    if (table_ < 0) {
+        return 0;
+    }
+    if (table_ >= tableCount) {
+        return tableCount - 1;
+    }
+    return table_;
+}
+
 } // namespace Render

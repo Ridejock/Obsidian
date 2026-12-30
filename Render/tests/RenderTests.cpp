@@ -87,6 +87,12 @@ TEST(LightTablesStayWithinSafeRange)
     CHECK_EQ(bright_.r, 7);
     const RasterForge::Color dark_ = scene_.litColors(31)[7];
     CHECK_EQ(dark_.r, static_cast<std::uint8_t>((7 + 31) & 255));
+    CHECK_EQ(scene_.lightTableForDistance(128, 1.0e15), 31);
+    CHECK_EQ(Render::lightTableForDistance(0, 32, 1.0e15), 31);
+    CHECK_EQ(Render::lightTableForDistance(0, 32, 1.0e300), 31);
+    CHECK(scene_.lightTableForDistance(128, 1.0e15) >= 0);
+    CHECK_EQ(scene_.litColors(scene_.lightTableForDistance(128, 1.0e15))[7].r,
+             scene_.litColors(31)[7].r);
 }
 
 TEST(MissingTextureIsReportedOnce)
@@ -163,8 +169,7 @@ TEST(ClippedWallMatchesUnclippedVisibleTexels)
                 hit_.kind != Render::SurfaceKind::Fallback) {
                 continue;
             }
-            const View::CameraPoint cam_ =
-                View::worldToCamera(camera_, 0.0, 64.0, camera_.z);
+            const View::CameraPoint cam_ = View::worldToCamera(camera_, 0.0, 64.0, camera_.z);
             (void)cam_;
             const double sampleX_ = static_cast<double>(x_) + 0.5;
             const double camRight_ = (sampleX_ - 40.0) / focal_;
@@ -255,7 +260,8 @@ TEST(ReferenceRendererAgreesOnSquareAndSplitMaps)
         CHECK_EQ(stats_.mismatches, 0);
         int walls_ = 0;
         for (const Render::SurfaceHit& hit_ : rendered_) {
-            if (hit_.kind == Render::SurfaceKind::Middle || hit_.kind == Render::SurfaceKind::Upper ||
+            if (hit_.kind == Render::SurfaceKind::Middle ||
+                hit_.kind == Render::SurfaceKind::Upper ||
                 hit_.kind == Render::SurfaceKind::Lower ||
                 hit_.kind == Render::SurfaceKind::Fallback) {
                 ++walls_;
@@ -268,8 +274,9 @@ TEST(ReferenceRendererAgreesOnSquareAndSplitMaps)
     checkMap_(RenderFixture::texturedSquare(), lookCamera(61.2, 58.8, 39.6, 93.0));
     checkMap_(RenderFixture::texturedSplit(), lookCamera(24.4, 63.6, 41.2, 8.0));
     checkMap_(RenderFixture::texturedSquare(), lookCamera(4.2, 64.1, 41.0, 183.0));
-    checkMap_(RenderFixture::withGraphics(RenderFixture::clockwiseThreeRoomMap(0, 128, 16, 112, 32, 96)),
-              lookCamera(20.4, 63.6, 41.2, 6.0));
+    checkMap_(
+        RenderFixture::withGraphics(RenderFixture::clockwiseThreeRoomMap(0, 128, 16, 112, 32, 96)),
+        lookCamera(20.4, 63.6, 41.2, 6.0));
 }
 
 TEST(NearPlaneWallStillRenders)
@@ -330,11 +337,12 @@ TEST(LightingChangesWallColour)
             if (hit_.kind != Render::SurfaceKind::Middle) {
                 continue;
             }
-            const int table_ = scene_.lightTableFor(hit_.light);
+            const int table_ = scene_.lightTableForDistance(hit_.light, hit_.depth);
             const Graphics::WallTexture* texture_ = loaded_.catalog.findTexture("WALLC");
             CHECK(texture_ != nullptr);
             const auto index_ = texture_->pixel(hit_.texelU, hit_.texelV);
             CHECK(index_.has_value());
+            CHECK_EQ(hit_.lightTable, table_);
             CHECK(bright_->pixel(x_, y_) == scene_.litColors(table_)[*index_]);
             saw_ = true;
             break;
@@ -482,7 +490,8 @@ TEST(MapSwitchingStaysSafe)
 
 TEST(PeggingOffsetsAndBackSideMatchReference)
 {
-    auto check_ = [](std::uint16_t flags, std::int16_t xOff, std::int16_t yOff, View::Camera camera) {
+    auto check_ = [](std::uint16_t flags, std::int16_t xOff, std::int16_t yOff,
+                     View::Camera camera) {
         auto map_ = RenderFixture::clockwiseSplitMap();
         MapBytes::LinedefSpec west_;
         west_.end = 1;
@@ -512,8 +521,8 @@ TEST(PeggingOffsetsAndBackSideMatchReference)
         southE_.start = 5;
         southE_.end = 3;
         southE_.front = 7;
-        map_[2] = MapBytes::lump("LINEDEFS",
-                                 MapBytes::linedefs({west_, northW_, mid_, southW_, northE_, east_, southE_}));
+        map_[2] = MapBytes::lump("LINEDEFS", MapBytes::linedefs({west_, northW_, mid_, southW_,
+                                                                 northE_, east_, southE_}));
         MapBytes::SidedefSpec wall_;
         wall_.middle = "WALLA";
         wall_.xOff = xOff;
@@ -528,9 +537,9 @@ TEST(PeggingOffsetsAndBackSideMatchReference)
         portalFront_.yOff = yOff;
         MapBytes::SidedefSpec portalBack_ = portalFront_;
         portalBack_.sector = 1;
-        map_[3] = MapBytes::lump("SIDEDEFS", MapBytes::sidedefs({wall_, wall_, portalFront_, wall_,
-                                                                portalBack_, eastWall_, eastWall_,
-                                                                eastWall_}));
+        map_[3] = MapBytes::lump("SIDEDEFS",
+                                 MapBytes::sidedefs({wall_, wall_, portalFront_, wall_, portalBack_,
+                                                     eastWall_, eastWall_, eastWall_}));
         Loaded loaded_ = loadWad(RenderFixture::withGraphics(map_));
         CHECK(loaded_.maps.maps()[0].bspUsable());
         Render::Scene scene_;
@@ -542,12 +551,13 @@ TEST(PeggingOffsetsAndBackSideMatchReference)
         std::vector<Render::SurfaceHit> rendered_;
         renderer_.render(*framebuffer_, scene_, camera, nullptr, &rendered_);
         std::vector<Render::SurfaceHit> reference_;
-        RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera, 64, 48, reference_);
+        RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera, 64, 48,
+                                    reference_);
         const RenderTest::ReferenceStats stats_ =
             RenderTest::compareHits(rendered_, reference_, 64, 48);
         if (stats_.mismatches != 0) {
-            std::printf("    pegging flags %u off %d,%d yaw %.1f mismatches %d\n", flags, xOff, yOff,
-                        camera.yaw, stats_.mismatches);
+            std::printf("    pegging flags %u off %d,%d yaw %.1f mismatches %d\n", flags, xOff,
+                        yOff, camera.yaw, stats_.mismatches);
         }
         CHECK_EQ(stats_.mismatches, 0);
     };
@@ -601,8 +611,8 @@ TEST(SeededRandomMapsMatchReference)
         excluded_ += stats_.excluded;
         mismatched_ += stats_.mismatches;
         if (stats_.mismatches != 0) {
-            std::printf("    random seed %u yaw %.2f compared %d excluded %d mismatches %d\n", seed_,
-                        yaw_, stats_.compared, stats_.excluded, stats_.mismatches);
+            std::printf("    random seed %u yaw %.2f compared %d excluded %d mismatches %d\n",
+                        seed_, yaw_, stats_.compared, stats_.excluded, stats_.mismatches);
         }
         CHECK_EQ(stats_.mismatches, 0);
         CHECK(stats_.excluded * 10 < 48 * 32);
@@ -633,8 +643,7 @@ TEST(NearerCeilingAndFloorLimitFartherOpening)
             RenderTest::compareHits(rendered_, reference_, 64, 48);
         CHECK_EQ(stats_.mismatches, 0);
         const int sampleY_ = nearKind == Render::SurfaceKind::Ceiling ? 2 : 45;
-        const Render::SurfaceHit& edge_ =
-            rendered_[static_cast<std::size_t>(sampleY_ * 64 + 32)];
+        const Render::SurfaceHit& edge_ = rendered_[static_cast<std::size_t>(sampleY_ * 64 + 32)];
         CHECK(edge_.kind == nearKind);
         CHECK(edge_.linedef < 0);
         CHECK_EQ(edge_.light, 160);
@@ -660,7 +669,8 @@ TEST(ThreeNestedOpeningsMatchReference)
     std::vector<Render::SurfaceHit> rendered_;
     renderer_.render(*framebuffer_, scene_, camera_, nullptr, &rendered_);
     std::vector<Render::SurfaceHit> reference_;
-    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 64, 48, reference_);
+    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 64, 48,
+                                reference_);
     const RenderTest::ReferenceStats stats_ =
         RenderTest::compareHits(rendered_, reference_, 64, 48);
     std::printf("    nested openings compared %d excluded %d mismatches %d\n", stats_.compared,
@@ -703,7 +713,8 @@ TEST(ClosedDoorUpperAndLowerTexelsMatchReference)
     std::vector<Render::SurfaceHit> rendered_;
     renderer_.render(*framebuffer_, scene_, camera_, nullptr, &rendered_);
     std::vector<Render::SurfaceHit> reference_;
-    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 64, 40, reference_);
+    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 64, 40,
+                                reference_);
     int upper_ = 0;
     int lower_ = 0;
     int texelMismatch_ = 0;
@@ -719,7 +730,8 @@ TEST(ClosedDoorUpperAndLowerTexelsMatchReference)
         }
         if ((rendered_[i_].kind == Render::SurfaceKind::Upper ||
              rendered_[i_].kind == Render::SurfaceKind::Lower) &&
-            (rendered_[i_].kind != reference_[i_].kind || rendered_[i_].texelU != reference_[i_].texelU ||
+            (rendered_[i_].kind != reference_[i_].kind ||
+             rendered_[i_].texelU != reference_[i_].texelU ||
              rendered_[i_].texelV != reference_[i_].texelV ||
              rendered_[i_].linedef != reference_[i_].linedef)) {
             ++texelMismatch_;
@@ -752,8 +764,8 @@ TEST(MissingTextureListMatchesExposedSections)
     auto square_ = RenderFixture::clockwiseSquareMap("MAP01", 128);
     MapBytes::SidedefSpec missingMid_;
     missingMid_.middle = "NOSUCH";
-    square_[3] = MapBytes::lump("SIDEDEFS",
-                                MapBytes::sidedefs({missingMid_, missingMid_, missingMid_, missingMid_}));
+    square_[3] = MapBytes::lump(
+        "SIDEDEFS", MapBytes::sidedefs({missingMid_, missingMid_, missingMid_, missingMid_}));
     same_(names_(RenderFixture::withGraphics(square_)), {"NOSUCH"});
 
     auto splitUpper_ = RenderFixture::clockwiseSplitMap();
@@ -805,9 +817,9 @@ TEST(MissingTextureListMatchesExposedSections)
     midTex_.lower = "LOWER1";
     MapBytes::SidedefSpec midBack_ = midTex_;
     midBack_.sector = 1;
-    twoMid_[3] = MapBytes::lump(
-        "SIDEDEFS", MapBytes::sidedefs({wall_, wall_, midTex_, wall_, midBack_, east_, east_, east_}));
-    same_(names_(RenderFixture::withGraphics(twoMid_)), {});
+    twoMid_[3] = MapBytes::lump("SIDEDEFS", MapBytes::sidedefs({wall_, wall_, midTex_, wall_,
+                                                                midBack_, east_, east_, east_}));
+    same_(names_(RenderFixture::withGraphics(twoMid_)), {"NOMID"});
 
     auto sky_ = RenderFixture::clockwiseSplitMap();
     MapBytes::SectorSpec skyWest_;
@@ -823,8 +835,8 @@ TEST(MissingTextureListMatchesExposedSections)
     skyPortal_.lower = "LOWER1";
     MapBytes::SidedefSpec skyBack_ = skyPortal_;
     skyBack_.sector = 1;
-    sky_[3] = MapBytes::lump("SIDEDEFS", MapBytes::sidedefs({wall_, wall_, skyPortal_, wall_, skyBack_,
-                                                             east_, east_, east_}));
+    sky_[3] = MapBytes::lump("SIDEDEFS", MapBytes::sidedefs({wall_, wall_, skyPortal_, wall_,
+                                                             skyBack_, east_, east_, east_}));
     same_(names_(RenderFixture::withGraphics(sky_)), {});
 }
 
@@ -867,12 +879,9 @@ TEST(CloseCamerasMatchReference)
     ++maps_;
     const auto square_ = RenderFixture::texturedSquare();
     const View::Camera closeWalls_[] = {
-        lookCamera(0.40, 64.0, 20.0, 180.0),
-        lookCamera(1.20, 64.2, 28.0, 188.0),
-        lookCamera(127.60, 63.5, 24.0, 8.0),
-        lookCamera(64.0, 0.35, 22.0, 272.0),
-        lookCamera(64.10, 59.04, 35.50, 212.61),
-        lookCamera(63.66, 105.21, 20.00, 36.09),
+        lookCamera(0.40, 64.0, 20.0, 180.0),     lookCamera(1.20, 64.2, 28.0, 188.0),
+        lookCamera(127.60, 63.5, 24.0, 8.0),     lookCamera(64.0, 0.35, 22.0, 272.0),
+        lookCamera(64.10, 59.04, 35.50, 212.61), lookCamera(63.66, 105.21, 20.00, 36.09),
     };
     for (const View::Camera& camera_ : closeWalls_) {
         ++cameras_;
@@ -909,14 +918,15 @@ TEST(CloseCamerasMatchReference)
             ++cameras_;
             run_(RenderFixture::randomSplit(seed_ + 20u), lookCamera(dist_, y_, z_, yaw_));
         }
-        const double portalDist_ = 0.05 + 1.45 * (static_cast<double>(rng_.range(0, 1000)) / 1000.0);
+        const double portalDist_ =
+            0.05 + 1.45 * (static_cast<double>(rng_.range(0, 1000)) / 1000.0);
         ++cameras_;
         run_(RenderFixture::randomSplit(seed_ + 20u),
              lookCamera(64.0 - portalDist_, 64.0, z_, 6.0));
     }
 
-    std::printf("    close cameras maps %d cameras %d compared %d excluded %d mismatched %d\n", maps_,
-                cameras_, compared_, excluded_, mismatched_);
+    std::printf("    close cameras maps %d cameras %d compared %d excluded %d mismatched %d\n",
+                maps_, cameras_, compared_, excluded_, mismatched_);
     CHECK(compared_ > 0);
     CHECK_EQ(mismatched_, 0);
 }
@@ -952,8 +962,8 @@ TEST(PlaneTexelsWrapNegativeAndLargeCoordinates)
             return std::pair<std::int16_t, std::int16_t>{static_cast<std::int16_t>(origin + x),
                                                          static_cast<std::int16_t>(origin + y)};
         };
-        map_[4] = MapBytes::lump("VERTEXES", MapBytes::vertices({v_(0, 0), v_(0, 128), v_(128, 128),
-                                                                v_(128, 0)}));
+        map_[4] = MapBytes::lump(
+            "VERTEXES", MapBytes::vertices({v_(0, 0), v_(0, 128), v_(128, 128), v_(128, 0)}));
         Loaded loaded_ = loadWad(RenderFixture::withGraphics(map_));
         CHECK(loaded_.maps.maps()[0].bspUsable());
         Render::Scene scene_;
@@ -962,9 +972,8 @@ TEST(PlaneTexelsWrapNegativeAndLargeCoordinates)
         auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 40);
         CHECK(framebuffer_.has_value());
         Render::Renderer renderer_;
-        const View::Camera camera_ =
-            lookCamera(static_cast<double>(origin) + 16.3, static_cast<double>(origin) + 63.7, 20.4,
-                       7.0);
+        const View::Camera camera_ = lookCamera(static_cast<double>(origin) + 16.3,
+                                                static_cast<double>(origin) + 63.7, 20.4, 7.0);
         std::vector<Render::SurfaceHit> rendered_;
         renderer_.render(*framebuffer_, scene_, camera_, nullptr, &rendered_);
         std::vector<Render::SurfaceHit> reference_;
@@ -1006,7 +1015,8 @@ TEST(ClippedPlaneSpanKeepsUnclippedTexels)
     renderer_.render(*tight_, scene_, camera_, nullptr, &b_);
     int compared_ = 0;
     for (std::size_t i_ = 0; i_ < a_.size(); ++i_) {
-        if (a_[i_].kind != Render::SurfaceKind::Floor && a_[i_].kind != Render::SurfaceKind::Ceiling) {
+        if (a_[i_].kind != Render::SurfaceKind::Floor &&
+            a_[i_].kind != Render::SurfaceKind::Ceiling) {
             continue;
         }
         ++compared_;
@@ -1089,15 +1099,15 @@ TEST(SkySectorsAtDifferentHeightsStayContinuous)
     std::vector<Render::SurfaceHit> rendered_;
     renderer_.render(*framebuffer_, scene_, camera_, nullptr, &rendered_);
     std::vector<Render::SurfaceHit> reference_;
-    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 64, 48, reference_);
+    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 64, 48,
+                                reference_);
     const RenderTest::ReferenceStats stats_ =
         RenderTest::compareHits(rendered_, reference_, 64, 48);
     CHECK_EQ(stats_.mismatches, 0);
     int sky_ = 0;
     for (int y_ = 0; y_ < 8; ++y_) {
         for (int x_ = 0; x_ < 64; ++x_) {
-            const Render::SurfaceHit& hit_ =
-                rendered_[static_cast<std::size_t>(y_ * 64 + x_)];
+            const Render::SurfaceHit& hit_ = rendered_[static_cast<std::size_t>(y_ * 64 + x_)];
             if (hit_.kind == Render::SurfaceKind::Sky) {
                 ++sky_;
             }
@@ -1147,9 +1157,10 @@ TEST(PlaneLightingUsesSectorLight)
             if (hit_.kind != Render::SurfaceKind::Floor) {
                 continue;
             }
-            const int table_ = scene_.lightTableFor(hit_.light);
+            const int table_ = scene_.lightTableForDistance(hit_.light, hit_.depth);
             const auto index_ = flat_->pixel(hit_.texelU, hit_.texelV);
             CHECK(index_.has_value());
+            CHECK_EQ(hit_.lightTable, table_);
             CHECK(framebuffer_->pixel(x_, y_) == scene_.litColors(table_)[*index_]);
             saw_ = true;
             break;
@@ -1179,9 +1190,10 @@ TEST(OpenSkyLayoutReportsOverdraw)
     Render::Renderer renderer_;
     Render::FrameStats stats_;
     renderer_.render(*framebuffer_, scene_, lookCamera(24.4, 63.6, 41.2, 8.0), &stats_);
-    std::printf("    open sky layout wall %zu plane %zu sky %zu spans %zu overdraw %zu written %zu\n",
-                stats_.wallPixels, stats_.planePixels, stats_.skyPixels, stats_.spanCount,
-                stats_.overdraw, stats_.pixelsWritten);
+    std::printf(
+        "    open sky layout wall %zu plane %zu sky %zu spans %zu overdraw %zu written %zu\n",
+        stats_.wallPixels, stats_.planePixels, stats_.skyPixels, stats_.spanCount, stats_.overdraw,
+        stats_.pixelsWritten);
     CHECK_EQ(stats_.overdraw, static_cast<std::size_t>(0));
     CHECK(stats_.skyPixels > 0);
 }
@@ -1211,7 +1223,8 @@ TEST(AdjacentSameFlatDifferentLightKeepsExactColours)
     std::vector<Render::SurfaceHit> rendered_;
     renderer_.render(*framebuffer_, scene_, camera_, nullptr, &rendered_);
     std::vector<Render::SurfaceHit> reference_;
-    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 80, 50, reference_);
+    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 80, 50,
+                                reference_);
     const Graphics::Flat* floorFlat_ = loaded_.catalog.findFlat("FLOOR0_1");
     const Graphics::Flat* ceilFlat_ = loaded_.catalog.findFlat("CEIL1_1");
     CHECK(floorFlat_ != nullptr);
@@ -1234,16 +1247,16 @@ TEST(AdjacentSameFlatDifferentLightKeepsExactColours)
                 expect_.kind != Render::SurfaceKind::Ceiling) {
                 continue;
             }
-            const int light_ = expect_.sector == 0 ? static_cast<int>(west_.light)
-                                                   : static_cast<int>(east_.light);
+            const int light_ =
+                expect_.sector == 0 ? static_cast<int>(west_.light) : static_cast<int>(east_.light);
             const Graphics::Flat* flat_ =
                 expect_.kind == Render::SurfaceKind::Floor ? floorFlat_ : ceilFlat_;
             const auto texel_ = flat_->pixel(expect_.texelU, expect_.texelV);
             CHECK(texel_.has_value());
             const RasterForge::Color want_ =
-                scene_.litColors(scene_.lightTableFor(light_))[*texel_];
-            if (hit_.kind != expect_.kind || hit_.sector != expect_.sector || hit_.light != light_ ||
-                framebuffer_->pixel(x_, y_) != want_) {
+                scene_.litColors(scene_.lightTableForDistance(light_, hit_.depth))[*texel_];
+            if (hit_.kind != expect_.kind || hit_.sector != expect_.sector ||
+                hit_.light != light_ || framebuffer_->pixel(x_, y_) != want_) {
                 ++colourMismatch_;
             }
             if (expect_.kind == Render::SurfaceKind::Floor && expect_.sector == 0) {
@@ -1307,7 +1320,8 @@ TEST(EyeOnOrOutsidePlanesStaysSafeAndDeterministic)
                 }
                 if ((hit_.kind == Render::SurfaceKind::Floor ||
                      hit_.kind == Render::SurfaceKind::Ceiling) &&
-                    (hit_.texelU < 0 || hit_.texelU >= 64 || hit_.texelV < 0 || hit_.texelV >= 64)) {
+                    (hit_.texelU < 0 || hit_.texelU >= 64 || hit_.texelV < 0 ||
+                     hit_.texelV >= 64)) {
                     ++badTexel_;
                 }
             }

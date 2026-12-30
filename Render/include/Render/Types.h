@@ -17,6 +17,10 @@ inline constexpr std::uint16_t kLinedefLowerUnpegged = 0x0010u;
 inline constexpr int kMaxLightTables = 32;
 inline constexpr int kFlatSize = 64;
 inline constexpr int kSkyRepeat = 4;
+// View-space depth darkens a surface by one colormap table per this many
+// world units, after the sector-light table is chosen.
+inline constexpr double kLightDepthStep = 16.0;
+inline constexpr double kCoverageNear = 1.0e-4;
 
 // Remaining open vertical interval of one screen column. top is inclusive and
 // bottom is exclusive. The column is closed when top >= bottom.
@@ -36,6 +40,16 @@ struct FrameStats {
     std::size_t skyPixels = 0;
     std::size_t spanCount = 0;
     std::size_t overdraw = 0;
+    std::size_t maskedPixels = 0;
+    std::size_t spritePixels = 0;
+    std::size_t maskedOverdraw = 0;
+    std::size_t spriteOverdraw = 0;
+    double bspMs = 0.0;
+    double wallMs = 0.0;
+    double planeMs = 0.0;
+    double maskedMs = 0.0;
+    double spriteMs = 0.0;
+    double cpuMs = 0.0;
 };
 
 enum class SurfaceKind : std::uint8_t {
@@ -48,6 +62,8 @@ enum class SurfaceKind : std::uint8_t {
     Lower,
     Fallback,
     Uncovered,
+    Masked,
+    Sprite,
 };
 
 struct SurfaceHit {
@@ -58,6 +74,9 @@ struct SurfaceHit {
     int texelU = 0;
     int texelV = 0;
     int light = 0;
+    int lightTable = 0;
+    int sprite = -1;
+    double depth = 0.0;
 };
 
 // Pixel i is covered when i + 0.5 lies in [edge0, edge1). firstCovered(edge)
@@ -66,5 +85,8 @@ struct SurfaceHit {
 [[nodiscard]] int firstCoveredPixel(double edge);
 
 [[nodiscard]] RasterForge::Color dimColor(RasterForge::Color color, int light);
+
+// Sector table plus one step of darkness per kLightDepthStep of view depth.
+[[nodiscard]] int lightTableForDistance(int sectorTable, int tableCount, double depth);
 
 } // namespace Render

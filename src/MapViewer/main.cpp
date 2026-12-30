@@ -21,7 +21,10 @@ void printUsage(std::FILE* out)
     std::fprintf(out, "Obsidian map viewer\n");
     std::fprintf(out, "Usage: obsidian-mapview [--wad] <file.wad> [more.wad ...]\n");
     std::fprintf(out, "                       [--map NAME] [--index N] [--width N] [--height N]\n");
-    std::fprintf(out, "                       [--view map|perspective|textured] [--camera X Y Z] [--yaw DEG]\n");
+    std::fprintf(
+        out,
+        "                       [--view map|perspective|textured] [--camera X Y Z] [--yaw DEG]\n");
+    std::fprintf(out, "                       [--tick N] [--sprites path] [--anims path]\n");
     std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
     std::fprintf(out, "Controls: WASD move, Left/Right turn, PageUp/PageDown height, Tab view,\n");
     std::fprintf(out, "          [/] maps, drag or Shift+arrows pan, wheel/+/- zoom, F fit,\n");
@@ -45,8 +48,8 @@ struct HeldKeys {
 
     [[nodiscard]] bool moving() const
     {
-        return forward || back || strafeLeft || strafeRight || turnLeft || turnRight || up || down ||
-               panLeft || panRight || panUp || panDown;
+        return forward || back || strafeLeft || strafeRight || turnLeft || turnRight || up ||
+               down || panLeft || panRight || panUp || panDown;
     }
 
     void clear() { *this = HeldKeys{}; }
@@ -85,8 +88,9 @@ int main(int argc, char** argv)
 
         if (config_.headless) {
             session_.draw(*framebuffer_);
-            const std::string path_ = config_.outputPath.empty() ? std::string("obsidian-mapview.ppm")
-                                                                 : config_.outputPath;
+            const std::string path_ = config_.outputPath.empty()
+                                          ? std::string("obsidian-mapview.ppm")
+                                          : config_.outputPath;
             if (!RasterForge::writePpm(*framebuffer_, path_)) {
                 std::fprintf(stderr, "failed to write %s\n", path_.c_str());
                 return 1;
@@ -95,11 +99,13 @@ int main(int argc, char** argv)
             if (session_.mode() == Obsidian::ViewerMode::Textured) {
                 const Render::FrameStats& stats_ = session_.stats();
                 std::printf("ss %zu segs %zu cols %zu px %zu skip %zu wall %zu plane %zu sky %zu "
-                            "spans %zu over %zu\n",
+                            "spans %zu over %zu masked %zu sprite %zu mover %zu sover %zu\n",
                             stats_.subsectorsVisited, stats_.segmentsConsidered,
                             stats_.columnsRasterized, stats_.pixelsWritten,
                             stats_.occludedColumnsSkipped, stats_.wallPixels, stats_.planePixels,
-                            stats_.skyPixels, stats_.spanCount, stats_.overdraw);
+                            stats_.skyPixels, stats_.spanCount, stats_.overdraw,
+                            stats_.maskedPixels, stats_.spritePixels, stats_.maskedOverdraw,
+                            stats_.spriteOverdraw);
             }
             std::printf("wrote %s\n", path_.c_str());
             return 0;
@@ -277,6 +283,9 @@ int main(int argc, char** argv)
             const auto now_ = std::chrono::steady_clock::now();
             const double dt_ = std::chrono::duration<double>(now_ - lastTick_).count();
             lastTick_ = now_;
+            if (session_.advanceAnimation(dt_)) {
+                dirty_ = true;
+            }
             if (held_.moving()) {
                 session_.tick(dt_, held_.forward, held_.back, held_.strafeLeft, held_.strafeRight,
                               held_.turnLeft, held_.turnRight, held_.up, held_.down);

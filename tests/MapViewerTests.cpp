@@ -5,6 +5,7 @@
 
 #include "MapView.h"
 #include "MapViewerSession.h"
+#include "SpriteLoad.h"
 
 #include "../Map/tests/MapBytes.h"
 
@@ -31,10 +32,7 @@ namespace {
 struct TempFile {
     std::filesystem::path path;
 
-    explicit TempFile(std::filesystem::path filePath)
-        : path(std::move(filePath))
-    {
-    }
+    explicit TempFile(std::filesystem::path filePath) : path(std::move(filePath)) {}
 
     ~TempFile()
     {
@@ -363,18 +361,15 @@ TEST(CameraMarkerStaysReadableAtLowAndHighZoom)
         const Obsidian::ScreenPoint origin_ =
             session_.view().worldToScreen(session_.camera().x, session_.camera().y);
         const double yawRad_ = yaw_ * 0.017453292519943295;
-        const int headingX_ =
-            static_cast<int>(std::llround(origin_.x + std::cos(yawRad_) * 16.0));
-        const int headingY_ =
-            static_cast<int>(std::llround(origin_.y - std::sin(yawRad_) * 16.0));
-        const int backX_ =
-            static_cast<int>(std::llround(origin_.x - std::cos(yawRad_) * 16.0));
-        const int backY_ =
-            static_cast<int>(std::llround(origin_.y + std::sin(yawRad_) * 16.0));
+        const int headingX_ = static_cast<int>(std::llround(origin_.x + std::cos(yawRad_) * 16.0));
+        const int headingY_ = static_cast<int>(std::llround(origin_.y - std::sin(yawRad_) * 16.0));
+        const int backX_ = static_cast<int>(std::llround(origin_.x - std::cos(yawRad_) * 16.0));
+        const int backY_ = static_cast<int>(std::llround(origin_.y + std::sin(yawRad_) * 16.0));
         CHECK(nearColor(*framebuffer_, static_cast<int>(std::llround(origin_.x)),
                         static_cast<int>(std::llround(origin_.y)),
                         RasterForge::Color{240, 200, 70, 255}));
-        CHECK(nearColor(*framebuffer_, headingX_, headingY_, RasterForge::Color{240, 200, 70, 255}));
+        CHECK(
+            nearColor(*framebuffer_, headingX_, headingY_, RasterForge::Color{240, 200, 70, 255}));
         CHECK(!nearColor(*framebuffer_, backX_, backY_, RasterForge::Color{240, 200, 70, 255}));
 
         const int fovX_ = static_cast<int>(
@@ -461,6 +456,28 @@ TEST(OverrideYawIsNormalized)
     std::string error_;
     CHECK(session_.load(config_, error_));
     CHECK(std::abs(session_.camera().yaw - 90.0) < 1e-9);
+}
+
+TEST(OverlappingAnimationSequencesAreReportedOnce)
+{
+    const TempFile anims_(std::filesystem::temp_directory_path() / "obsidian-overlap-anims.txt");
+    {
+        std::ofstream out_(anims_.path);
+        out_ << "wall 8 FIRELAV3 FIRELAVA\n";
+        out_ << "wall 8 FIRELAV2 FIRELAV3\n";
+        out_ << "wall 8 FIRELAV2 FIRELAVA\n";
+    }
+    Obsidian::ViewerSpriteData data_;
+    std::string error_;
+    CHECK(Obsidian::loadViewerSpriteData({}, anims_.path, data_, error_));
+    CHECK_EQ(data_.animations.size(), static_cast<std::size_t>(3));
+    CHECK_EQ(data_.notes.size(), static_cast<std::size_t>(3));
+    CHECK(data_.notes[0].find("wall FIRELAV3..FIRELAVA") != std::string::npos);
+    CHECK(data_.notes[0].find("wall FIRELAV2..FIRELAV3") != std::string::npos);
+    CHECK(data_.notes[1].find("wall FIRELAV3..FIRELAVA") != std::string::npos);
+    CHECK(data_.notes[1].find("wall FIRELAV2..FIRELAVA") != std::string::npos);
+    CHECK(data_.notes[2].find("wall FIRELAV2..FIRELAV3") != std::string::npos);
+    CHECK(data_.notes[2].find("wall FIRELAV2..FIRELAVA") != std::string::npos);
 }
 
 TEST(MapViewerCliRequiresWad)

@@ -51,6 +51,7 @@ obsidian_set_warnings(obsidian-wadview)
 add_library(ObsidianMapViewer STATIC
     MapViewer/MapView.cpp
     MapViewer/MapViewerSession.cpp
+    MapViewer/SpriteLoad.cpp
     Viewer/Font.cpp
 )
 target_include_directories(ObsidianMapViewer
@@ -68,3 +69,10 @@ add_executable(obsidian-mapview
 )
 target_link_libraries(obsidian-mapview PRIVATE ObsidianMapViewer Obsidian::Platform)
 obsidian_set_warnings(obsidian-mapview)
+add_custom_command(TARGET obsidian-mapview POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:obsidian-mapview>/data
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${PROJECT_SOURCE_DIR}/data/doom-things.txt
+            ${PROJECT_SOURCE_DIR}/data/doom-anims.txt
+            $<TARGET_FILE_DIR:obsidian-mapview>/data
+)

@@ -46,8 +46,9 @@ void writePixel(std::uint8_t* dest, Color color)
 
 } // namespace
 
-int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY, const TextureColumnView& column,
-                      double v, double vStep, const ColorTable& colors, Color uncovered)
+int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
+                      const TextureColumnView& column, double v, double vStep,
+                      const ColorTable& colors, Color uncovered)
 {
     if (dest.width() <= 0 || dest.height() <= 0 || dest.pixels() == nullptr) {
         return 0;
@@ -76,10 +77,10 @@ int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY, const Text
 
     const std::int64_t first64_ = firstY;
     const int pitchBytes_ = dest.pitchBytes();
-    std::uint8_t* row_ =
-        dest.pixels() + (static_cast<std::size_t>(y0_) * static_cast<std::size_t>(dest.pitchPixels()) +
-                         static_cast<std::size_t>(x)) *
-                            static_cast<std::size_t>(kBytesPerPixel);
+    std::uint8_t* row_ = dest.pixels() + (static_cast<std::size_t>(y0_) *
+                                              static_cast<std::size_t>(dest.pitchPixels()) +
+                                          static_cast<std::size_t>(x)) *
+                                             static_cast<std::size_t>(kBytesPerPixel);
     int written_ = 0;
     for (int y_ = y0_; y_ < y1_; ++y_) {
         const double sample_ =
@@ -87,14 +88,70 @@ int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY, const Text
         Color color_ = uncovered;
         if (std::isfinite(sample_)) {
             const int texel_ = wrapTexel(sample_, column.height);
-            const bool covered_ =
-                column.coverage == nullptr || column.coverage[static_cast<std::size_t>(texel_)] != 0;
+            const bool covered_ = column.coverage == nullptr ||
+                                  column.coverage[static_cast<std::size_t>(texel_)] != 0;
             if (covered_) {
                 color_ = colors[column.indices[static_cast<std::size_t>(texel_)]];
             }
         }
         writePixel(row_, color_);
         ++written_;
+        if (y_ + 1 < y1_) {
+            row_ += pitchBytes_;
+        }
+    }
+    return written_;
+}
+
+int drawMaskedTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
+                            const TextureColumnView& column, double v, double vStep,
+                            const ColorTable& colors, MaskedPixelFn onPixel, void* context)
+{
+    if (dest.width() <= 0 || dest.height() <= 0 || dest.pixels() == nullptr) {
+        return 0;
+    }
+    if (column.height <= 0 || column.indices == nullptr || column.coverage == nullptr) {
+        return 0;
+    }
+    if (x < 0 || x >= dest.width() || firstY >= endY) {
+        return 0;
+    }
+    if (!std::isfinite(v) || !std::isfinite(vStep)) {
+        return 0;
+    }
+
+    int y0_ = firstY;
+    int y1_ = endY;
+    if (y0_ < 0) {
+        y0_ = 0;
+    }
+    if (y1_ > dest.height()) {
+        y1_ = dest.height();
+    }
+    if (y0_ >= y1_) {
+        return 0;
+    }
+
+    const std::int64_t first64_ = firstY;
+    const int pitchBytes_ = dest.pitchBytes();
+    std::uint8_t* row_ = dest.pixels() + (static_cast<std::size_t>(y0_) *
+                                              static_cast<std::size_t>(dest.pitchPixels()) +
+                                          static_cast<std::size_t>(x)) *
+                                             static_cast<std::size_t>(kBytesPerPixel);
+    int written_ = 0;
+    for (int y_ = y0_; y_ < y1_; ++y_) {
+        const double sample_ =
+            v + static_cast<double>(static_cast<std::int64_t>(y_) - first64_) * vStep;
+        if (std::isfinite(sample_)) {
+            const int texel_ = wrapTexel(sample_, column.height);
+            if (column.coverage[static_cast<std::size_t>(texel_)] != 0) {
+                writePixel(row_, colors[column.indices[static_cast<std::size_t>(texel_)]]);
+                ++written_;
+                if (onPixel != nullptr) {
+                    onPixel(context, y_, texel_);
+                }
+            }
+        }
         if (y_ + 1 < y1_) {
             row_ += pitchBytes_;
         }
