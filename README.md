@@ -2,7 +2,7 @@
 
 Obsidian is a modern C++20, software-rendered 2.5D game engine inspired by classic BSP-based rendering technology. The approach is hybrid: proven rendering algorithms combined with a modern architecture.
 
-M0 is project scaffolding: a window, a procedural test pattern in a CPU framebuffer, and presentation of that buffer. M1 adds an independent Resources library that reads little-endian IWAD and PWAD archives, a resource manager with last-match override, and the `obsidian-wadinfo` inspector. M2 adds indexed graphics decoding, RasterForge indexed-pixel operations, and the `obsidian-wadview` resource viewer. M3 adds classic map decoding, RasterForge line drawing, and the `obsidian-mapview` top-down viewer. BSP traversal, gameplay, and later renderer work remain out of scope. The M0 application is not wired to WAD files.
+M0 is project scaffolding: a window, a procedural test pattern in a CPU framebuffer, and presentation of that buffer. M1 adds an independent Resources library that reads little-endian IWAD and PWAD archives, a resource manager with last-match override, and the `obsidian-wadinfo` inspector. M2 adds indexed graphics decoding, RasterForge indexed-pixel operations, and the `obsidian-wadview` resource viewer. M3 adds classic map decoding, RasterForge line drawing, and the `obsidian-mapview` top-down viewer. M4 adds validated classic BSP decoding, iterative front-to-back traversal, a free-moving debug camera, and a first-person wireframe view. Textured walls, gameplay, and later renderer work remain out of scope. The M0 application is not wired to WAD files.
 
 ## Architecture
 
@@ -11,11 +11,12 @@ obsidian (application)
     ├── RasterForge          CPU framebuffer, indexed blits, lines, hashing, PPM output
     ├── Resources            BinaryReader, WAD archives, resource manager
     ├── Graphics             Palettes, colormaps, flats, patches, wall textures
-    ├── Map                  Classic VERTEXES, LINEDEFS, SIDEDEFS, SECTORS
+    ├── Map                  Classic map geometry, BSP tree, traversal
+    ├── View                 Camera, world-to-camera transform, projection, near clip
     └── Obsidian platform    SDL3 window, streaming texture, present, resize
 
 obsidian-wadview             Graphical resource viewer
-obsidian-mapview             Top-down map viewer
+obsidian-mapview             Top-down and first-person wireframe map viewer
 ```
 
 **RasterForge** is a standalone static library. It has no SDL dependency and can be configured, built, and tested on its own:
@@ -43,7 +44,7 @@ cmake --build build/graphics
 ctest --test-dir build/graphics --output-on-failure
 ```
 
-**Map** (`Obsidian::Map`) is a standalone static library. It depends on Resources and has no SDL, RasterForge, or Graphics dependency:
+**Map** (`Obsidian::Map`) is a standalone static library. It depends on Resources and has no SDL, RasterForge, Graphics, or View dependency:
 
 ```bash
 cmake -S Map -B build/map -G Ninja -DCMAKE_BUILD_TYPE=Debug
@@ -51,7 +52,15 @@ cmake --build build/map
 ctest --test-dir build/map --output-on-failure
 ```
 
-**SDL3 is isolated in the platform layer.** Public headers under `include/`, `RasterForge/include/`, `Resources/include/`, `Graphics/include/`, and `Map/include/` contain no SDL types. SDL headers appear only in `src/Platform/*.cpp`. `ctest` runs `CheckNoSdlLeak` to enforce that boundary.
+**View** (`Obsidian::View`) is a standalone static library. It has no SDL, RasterForge, Resources, Graphics, Map, or WAD-parsing dependency, so M5 can reuse the camera and projection math on its own:
+
+```bash
+cmake -S View -B build/view -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/view
+ctest --test-dir build/view --output-on-failure
+```
+
+**SDL3 is isolated in the platform layer.** Public headers under `include/`, `RasterForge/include/`, `Resources/include/`, `Graphics/include/`, `Map/include/`, and `View/include/` contain no SDL types. SDL headers appear only in `src/Platform/*.cpp`. `ctest` runs `CheckNoSdlLeak` to enforce that boundary.
 
 **Headless mode** never constructs the platform layer and never calls `SDL_Init`. It renders one frame and writes a binary PPM.
 
@@ -81,9 +90,17 @@ ctest --test-dir build/map --output-on-failure
 
 **Map groups.** A classic map is a marker lump followed by recognised map lumps in the same archive. Markers include `ExMy`, `MAPxx`, and other names identified by the lumps that follow them. `VERTEXES`, `LINEDEFS`, `SIDEDEFS`, and `SECTORS` are read only from that group, never by a global name lookup. When several archives contain the same map name, the last archive's whole group wins. Hexen maps (`BEHAVIOR` or 16-byte linedefs) and UDMF maps (`TEXTMAP`) are reported as unsupported.
 
-**Map records.** Classic layouts are little-endian: `VERTEXES` 4 bytes, `LINEDEFS` 14 bytes, `SIDEDEFS` 30 bytes, `SECTORS` 26 bytes. Sidedef index `0xFFFF` means no side. Flags, specials, tags, texture names, offsets, heights, and light are preserved.
+**Map records.** Classic layouts are little-endian: `VERTEXES` 4 bytes, `LINEDEFS` 14 bytes, `SIDEDEFS` 30 bytes, `SECTORS` 26 bytes, `SEGS` 12 bytes, `SSECTORS` 4 bytes, `NODES` 28 bytes, `THINGS` 10 bytes. Sidedef index `0xFFFF` means no side. Flags, specials, tags, texture names, offsets, heights, and light are preserved. Seg vertex and linedef indices, subsector counts, and node children are decoded as unsigned 16-bit values; coordinates, deltas, bounding boxes, seg angles, and offsets are signed. Node child bit `0x8000` marks a subsector. Each child is stored as an explicit node-or-subsector value.
 
 **Map diagnostics.** A missing or duplicate required lump, a size that is not a multiple of the record size, an unsupported format, or a configured limit makes that map unusable. Out-of-range references, a missing front side, a zero-length linedef, and a two-sided flag that disagrees with the sides present are warnings; the map can still be shown. Every diagnostic names the map, lump, and record index. One bad map does not stop the others from loading.
+
+**BSP status.** Geometry usability and BSP usability are separate. Missing, duplicate, truncated, or malformed `SEGS`, `SSECTORS`, or `NODES`, an invalid child reference, a cycle, a shared child, or an invalid subsector seg range disables BSP features and leaves the top-down viewer working. Unreachable nodes or subsectors, a zero-length partition, an inverted bounding box, a seg that lacks the linedef side selected by its direction, and segs that disagree on a subsector's sector are warnings. `THINGS` problems affect neither geometry nor BSP. Extended node lumps such as `ZNODES` disable BSP. A map with no nodes is valid when it has exactly one subsector.
+
+**Point on side.** The cross product `dx * (y - node.y) - dy * (x - node.x)` is negative on the right/front side (child 0) and positive on the left/back side (child 1). Exact ties follow the classic engine: a vertical partition (`dx == 0`) chooses child 1 when `dy > 0`, otherwise child 0; a horizontal partition (`dy == 0`) chooses child 1 when `dx < 0`, otherwise child 0; any other partition chooses child 1. A zero-length partition is reported and is not evaluated.
+
+**Traversal.** The walk starts at the last node, the classic root, and uses an explicit stack. It visits the camera-facing child first, then the opposite child, and records every reachable subsector. Storage is reused between frames. The walk never follows an invalid reference and always terminates. Bounding-box and occlusion culling are deferred.
+
+**Camera and projection.** `View::Camera` stores position, yaw in degrees (0 east, counter-clockwise positive), horizontal field of view, and near plane. Movement is independent of SDL. The first player-1 start (thing type 1) sets `x`, `y`, and yaw; `z` is that sector's floor plus a configurable eye height, default 41. If no start exists, the camera sits at the centre of the vertex bounds, facing east, at the first sector's floor plus the eye height, or 41 when the map has no sectors. Focal length is `(width / 2) / tan(horizontalFov / 2)` and is used for both axes, assuming square pixels. Classic 4:3 pixel stretch is not applied; that remains a later decision. Wall segs are clipped to the near plane in camera space, then projected. A clipped end does not draw a vertical edge.
 
 **Line drawing.** `RasterForge::drawLine` rasterizes a line with Ervin Ashley's fixed-point DDA. Callers stay on that interface so another algorithm can be swapped in later. Both endpoints are drawn. Clipping advances the original accumulator to the first visible step instead of rebuilding the slope from clipped endpoints. Lines whose major axis is at most 65,535 pixels use 16.16 arithmetic; longer lines use 32.32. `drawLine` returns true when at least one pixel was written.
 
@@ -97,9 +114,9 @@ ctest --test-dir build/map --output-on-failure
 
 ## Licensing and upstream source
 
-Original Obsidian, RasterForge, Resources, Graphics, and Map code is licensed under **GPL-2.0-or-later**. Source, build, and workflow files carry `SPDX-License-Identifier: GPL-2.0-or-later` and `Copyright (C) 2026 Ervin Ashley`. The repository `LICENSE` file is the unmodified GNU General Public License, version 2.
+Original Obsidian, RasterForge, Resources, Graphics, Map, and View code is licensed under **GPL-2.0-or-later**. Source, build, and workflow files carry `SPDX-License-Identifier: GPL-2.0-or-later` and `Copyright (C) 2026 Ervin Ashley`. The repository `LICENSE` file is the unmodified GNU General Public License, version 2.
 
-M0 through M3 incorporate **no Doom or other upstream game source**. Format layouts follow the publicly documented classic WAD structures. When later milestones do incorporate original Doom source, each derived file will keep the upstream copyright and permission notices, record the origin, and remain under the upstream license terms. Commercial game assets, including WAD files, are not part of this repository; `*.wad` is ignored in any capitalization. Tests build archive bytes in code.
+M0 through M4 incorporate **no Doom or other upstream game source**. Format layouts follow the publicly documented classic WAD structures. When later milestones do incorporate original Doom source, each derived file will keep the upstream copyright and permission notices, record the origin, and remain under the upstream license terms. Commercial game assets, including WAD files, are not part of this repository; `*.wad` is ignored in any capitalization. Tests build archive bytes in code.
 
 SDL 3.4.22 is fetched at configure time and keeps its own zlib license. It is not vendored. Audio, joystick, haptic, camera, HIDAPI, and D-Bus are disabled for this milestone.
 
@@ -122,7 +139,7 @@ ctest --preset debug
 
 Other presets: `release`, `debug-asan-ubsan`, `debug-tsan`.
 
-Warnings are strict on Obsidian, RasterForge, Resources, Graphics, and Map targets. CI also passes `-DOBSIDIAN_WARNINGS_AS_ERRORS=ON`. SDL is not built with those flags.
+Warnings are strict on Obsidian, RasterForge, Resources, Graphics, Map, and View targets. CI also passes `-DOBSIDIAN_WARNINGS_AS_ERRORS=ON`. SDL is not built with those flags.
 
 ### Run
 
@@ -202,24 +219,36 @@ Headless map frame, no SDL video init:
 
 ```bash
 ./build/debug/bin/obsidian-mapview --headless --map MAP01 --output map.ppm path/to/file.wad
+./build/debug/bin/obsidian-mapview --headless --view perspective --camera 32 32 41 --yaw 0 --output view.ppm path/to/file.wad
 ```
 
 ```powershell
 .\build\debug\bin\obsidian-mapview.exe --headless --map MAP01 --output map.ppm C:\wads\file.wad
+.\build\debug\bin\obsidian-mapview.exe --headless --view perspective --camera 32 32 41 --yaw 90 --output view.ppm C:\wads\file.wad
 ```
 
 Controls:
 
 | Key | Action |
 | --- | --- |
-| Left / Right, `[` / `]`, PageUp / PageDown | Previous / next map |
-| Mouse drag, WASD, Up / Down | Pan |
+| W / S | Move forward / backward |
+| A / D | Strafe left / right |
+| Left / Right | Turn |
+| PageUp / PageDown | Raise / lower the camera |
+| Tab | Toggle top-down and perspective views |
+| `[` / `]` | Previous / next map |
+| Mouse drag, Shift+arrows | Pan the top-down view |
 | Wheel, + / - | Zoom toward the cursor, or the view centre for keys |
 | F | Fit the current map |
-| R / Home | Reset the view |
+| Home | Reset the top-down view |
+| R | Reset the camera |
+| P | Toggle BSP partition lines |
+| B | Toggle node bounding boxes |
+| T | Toggle traversal inspection |
+| Comma / Period | Previous / next subsector in front-to-back order |
 | Escape | Quit |
 
-Map Y points up. One-sided lines are drawn light grey; two-sided lines are drawn cyan. The window shows the map name, counts, zoom, and diagnostic total. Every diagnostic is written to stderr. The viewer redraws on input, resize, or expose.
+Map Y points up. One-sided lines are drawn light grey; two-sided lines are drawn cyan. The top-down view also shows the camera, its field of view, and the current subsector. The perspective view is a wireframe debugger: segs are drawn with floor and ceiling heights from their sectors, and occluded lines may remain visible. If BSP data is unusable, Tab shows a message and the top-down view keeps working. Camera keys work in both views. Movement is frame-rate independent while keys are held. The window shows the map name, camera pose, subsector, sector, zoom, and diagnostic total. Every diagnostic is written to stderr. The viewer stays idle, with no redraw, when nothing is changing.
 
 ## Tests
 
@@ -228,9 +257,10 @@ Map Y points up. One-sided lines are drawn light grey; two-sided lines are drawn
 - RasterForge unit tests: invalid and overflowing dimensions, 1×1, odd sizes, pitch wider than width, fixed framebuffer hashes, PPM output, Framebuffer move construction and assignment, indexed blit, transparency, clipping, colormap remap, column-major sampling, and line octants, endpoints, clipping, pitch, and the 16.16 / 32.32 threshold
 - Resources unit tests: BinaryReader endianness, signs, seeking, and failed reads; WAD validation rows; resource-manager precedence, ownership, and lifetimes; inspector output and diagnostics; truncation and a seeded malformed-archive pass
 - Graphics unit tests: palettes, colormaps, flats, patches, texture composition, duplicate-texture lookup, marker ranges, archive overrides, malformed inputs, a valid texture after a bad definition, and an aggregate composed-texture budget
-- Map unit tests: exact decoded records, discovery across maps and archives, whole-group overrides, mixed-group prevention, Hexen and UDMF rejection, validation errors and warnings, truncation, and limits
+- Map unit tests: exact decoded records, discovery across maps and archives, whole-group overrides, mixed-group prevention, Hexen and UDMF rejection, validation errors and warnings, truncation, limits, BSP records, tree validation, point-on-side ties, front-to-back order, and spawn selection
+- View unit tests: camera translation, rotation, reset, field of view, near plane, known projections, perspective scaling, near-plane clipping, and extreme coordinates
 - Viewer tests: headless drawing, selection, palette and lighting cycling, palette Left/Right matching the drawn swatches, continued operation after a malformed resource, and a real `obsidian-wadview` run that prints every diagnostic
-- Map viewer tests: world-to-screen, zoom at the cursor, fit, headless drawing of a synthetic map with exact pixels, a real `obsidian-mapview` run that prints every diagnostic, and rejection of an unknown `--map` or out-of-range `--index`
+- Map viewer tests: world-to-screen, zoom at the cursor, fit, headless drawing of a synthetic map with exact pixels, top-down drawing when BSP data is malformed, deterministic perspective wireframe output with pitch padding, a real `obsidian-mapview` run that prints every diagnostic, and rejection of an unknown `--map` or out-of-range `--index`
 - CLI parsing tests for empty, negative, trailing, and overflowing integers
 - Headless application smoke (`obsidian --headless`)
 - Present-path tests using SDL's dummy video driver and software renderer, checking exact colours, nearest-neighbour scaling, pitch padding, and letterboxing before `SDL_RenderPresent`

@@ -9,6 +9,7 @@
 #include "../Map/tests/MapBytes.h"
 
 #include <RasterForge/Framebuffer.h>
+#include <RasterForge/Hash.h>
 
 #include <cmath>
 #include <cstdio>
@@ -231,8 +232,82 @@ TEST(MapviewPrintsUsageToStderrOnCliError)
     const std::string err_ = readAll(errFile_.path);
     CHECK(err_.find("unknown argument") != std::string::npos);
     CHECK(err_.find("Usage:") != std::string::npos);
-    CHECK(err_.find("Up/Down and WASD pan") != std::string::npos);
+    CHECK(err_.find("WASD move") != std::string::npos);
     CHECK(readAll(outFile_.path).empty());
+}
+
+TEST(MalformedBspKeepsTopDownViewerUsable)
+{
+    auto lumps_ = MapBytes::squareMap("MAP01", 0, 0, 32);
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-mapview-nobsp"));
+    auto wad_ = WadBytes::build("PWAD", lumps_);
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
+
+    Obsidian::MapViewerConfig config_;
+    config_.wadPath = wadFile_.path;
+    config_.framebufferWidth = 64;
+    config_.framebufferHeight = 64;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    CHECK(session_.maps().maps()[0].usable());
+    CHECK(!session_.maps().maps()[0].bspUsable());
+
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 64);
+    CHECK(framebuffer_.has_value());
+    session_.draw(*framebuffer_);
+    const Obsidian::ScreenPoint a_ = session_.view().worldToScreen(0.0, 0.0);
+    CHECK(framebuffer_->pixel(static_cast<int>(std::llround(a_.x)),
+                              static_cast<int>(std::llround(a_.y))) ==
+          (RasterForge::Color{230, 230, 230, 255}));
+
+    session_.handle(Obsidian::MapViewerKey::ToggleView);
+    session_.draw(*framebuffer_);
+    CHECK(session_.mode() == Obsidian::ViewerMode::Perspective);
+}
+
+TEST(PerspectiveWireframeIsDeterministicAndHonoursPitch)
+{
+    auto wad_ = WadBytes::build("PWAD", MapBytes::bspSquareMap("MAP01", 0, 0, 64));
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-mapview-wire"));
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
+
+    Obsidian::MapViewerConfig config_;
+    config_.wadPath = wadFile_.path;
+    config_.framebufferWidth = 80;
+    config_.framebufferHeight = 50;
+    config_.mode = Obsidian::ViewerMode::Perspective;
+    config_.overrideCamera = true;
+    config_.cameraX = 32.0;
+    config_.cameraY = 32.0;
+    config_.cameraZ = 41.0;
+    config_.overrideYaw = true;
+    config_.yaw = 0.0;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    CHECK(session_.maps().maps()[0].bspUsable());
+
+    auto tight_ = RasterForge::Framebuffer::tryCreate(80, 50);
+    auto padded_ = RasterForge::Framebuffer::tryCreate(80, 50, 96);
+    CHECK(tight_.has_value());
+    CHECK(padded_.has_value());
+    padded_->fillRaw(RasterForge::Color{9, 8, 7, 255});
+    session_.draw(*tight_);
+    session_.draw(*padded_);
+    CHECK_EQ(RasterForge::hashVisible(*tight_), RasterForge::hashVisible(*padded_));
+
+    bool drew_ = false;
+    for (int y_ = 0; y_ < tight_->height() && !drew_; ++y_) {
+        for (int x_ = 0; x_ < tight_->width(); ++x_) {
+            const RasterForge::Color pixel_ = tight_->pixel(x_, y_);
+            if (pixel_.r == 230 && pixel_.g == 230 && pixel_.b == 230) {
+                drew_ = true;
+                break;
+            }
+        }
+    }
+    CHECK(drew_);
 }
 
 TEST(MapViewerCliRequiresWad)
