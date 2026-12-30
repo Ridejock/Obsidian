@@ -92,8 +92,8 @@ TEST(TextureColumnClipsWithoutChangingVisibleTexels)
 
     (void)RasterForge::drawTextureColumn(*unclipped_, 0, -2, 10, view_, 0.25, 0.75, colors_,
                                          kUncovered);
-    (void)RasterForge::drawTextureColumn(*clipped_, 0, 0, 8, view_, 0.25 + 2.0 * 0.75, 0.75, colors_,
-                                         kUncovered);
+    (void)RasterForge::drawTextureColumn(*clipped_, 0, 0, 8, view_, 0.25 + 2.0 * 0.75, 0.75,
+                                         colors_, kUncovered);
     for (int y_ = 0; y_ < 8; ++y_) {
         CHECK(unclipped_->pixel(0, y_) == clipped_->pixel(0, y_));
     }
@@ -188,14 +188,14 @@ TEST(TextureColumnHandlesExtremeFirstYAndHugeCoordinates)
     view_.height = 4;
     view_.indices = column_;
     const RasterForge::ColorTable colors_ = identityColors();
-    CHECK_EQ(RasterForge::drawTextureColumn(*framebuffer_, 0, std::numeric_limits<int>::min(), 4, view_,
-                                            0.0, 0.0, colors_, kUncovered),
+    CHECK_EQ(RasterForge::drawTextureColumn(*framebuffer_, 0, std::numeric_limits<int>::min(), 4,
+                                            view_, 0.0, 0.0, colors_, kUncovered),
              4);
     CHECK(framebuffer_->pixel(0, 0) == colors_[1]);
 
     framebuffer_->clear(kClear);
-    CHECK_EQ(RasterForge::drawTextureColumn(*framebuffer_, 0, 0, 4, view_, 1.0e308, 1.0e308, colors_,
-                                            kUncovered),
+    CHECK_EQ(RasterForge::drawTextureColumn(*framebuffer_, 0, 0, 4, view_, 1.0e308, 1.0e308,
+                                            colors_, kUncovered),
              4);
     CHECK(framebuffer_->pixel(0, 0) == colors_[1]);
     CHECK(framebuffer_->pixel(0, 1) == kUncovered);
@@ -216,4 +216,47 @@ TEST(TextureColumnRejectsInvalidInputs)
     CHECK_EQ(RasterForge::drawTextureColumn(*framebuffer_, 4, 0, 2, view_, 0.0, 1.0, colors_,
                                             kUncovered),
              0);
+}
+
+TEST(MaskedTextureColumnPreservesBackgroundThroughGaps)
+{
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(3, 4);
+    CHECK(framebuffer_.has_value());
+    framebuffer_->clear(kClear);
+    const std::uint8_t column_[] = {4, 0, 8, 1};
+    const std::uint8_t coverage_[] = {1, 0, 1, 0};
+    RasterForge::TextureColumnView view_;
+    view_.height = 4;
+    view_.indices = column_;
+    view_.coverage = coverage_;
+    const RasterForge::ColorTable colors_ = identityColors();
+    CHECK_EQ(RasterForge::drawMaskedTextureColumn(*framebuffer_, 1, 0, 4, view_, 0.0, 1.0, colors_),
+             2);
+    CHECK(framebuffer_->pixel(1, 0) == colors_[4]);
+    CHECK(framebuffer_->pixel(1, 1) == kClear);
+    CHECK(framebuffer_->pixel(1, 2) == colors_[8]);
+    CHECK(framebuffer_->pixel(1, 3) == kClear);
+}
+
+TEST(MaskedTextureColumnClippingKeepsUnclippedTexels)
+{
+    auto full_ = RasterForge::Framebuffer::tryCreate(2, 6);
+    auto clipped_ = RasterForge::Framebuffer::tryCreate(2, 6);
+    CHECK(full_.has_value());
+    CHECK(clipped_.has_value());
+    full_->clear(kClear);
+    clipped_->clear(kClear);
+    const std::uint8_t column_[] = {1, 2, 3, 4, 5, 6};
+    const std::uint8_t coverage_[] = {1, 1, 0, 1, 1, 1};
+    RasterForge::TextureColumnView view_;
+    view_.height = 6;
+    view_.indices = column_;
+    view_.coverage = coverage_;
+    const RasterForge::ColorTable colors_ = identityColors();
+    CHECK_EQ(RasterForge::drawMaskedTextureColumn(*full_, 0, 0, 6, view_, 0.0, 1.0, colors_), 5);
+    CHECK_EQ(RasterForge::drawMaskedTextureColumn(*clipped_, 0, 2, 5, view_, 2.0, 1.0, colors_), 2);
+    CHECK(clipped_->pixel(0, 2) == full_->pixel(0, 2));
+    CHECK(clipped_->pixel(0, 3) == full_->pixel(0, 3));
+    CHECK(clipped_->pixel(0, 4) == full_->pixel(0, 4));
+    CHECK(clipped_->pixel(0, 1) == kClear);
 }

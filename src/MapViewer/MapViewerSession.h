@@ -4,6 +4,7 @@
 #pragma once
 
 #include "MapView.h"
+#include "SpriteLoad.h"
 
 #include <Graphics/Catalog.h>
 #include <Map/Bsp.h>
@@ -64,6 +65,9 @@ struct MapViewerConfig {
     double cameraY = 0.0;
     double cameraZ = 0.0;
     double yaw = 0.0;
+    int tick = 0;
+    std::filesystem::path spritesPath;
+    std::filesystem::path animsPath;
 };
 
 class MapViewerSession {
@@ -75,6 +79,7 @@ public:
     void zoomAt(double screenX, double screenY, double factor);
     void tick(double dtSeconds, bool forward, bool back, bool strafeLeft, bool strafeRight,
               bool turnLeft, bool turnRight, bool up, bool down);
+    [[nodiscard]] bool advanceAnimation(double dtSeconds);
     void draw(RasterForge::Framebuffer& framebuffer, bool overlayRuntime = false);
 
     [[nodiscard]] int mapIndex() const { return m_index; }
@@ -96,6 +101,9 @@ private:
     void drawPerspective(RasterForge::Framebuffer& framebuffer);
     void drawTextured(RasterForge::Framebuffer& framebuffer);
     void prepareScene();
+    void loadViewerData();
+    [[nodiscard]] std::filesystem::path resolveDataFile(const std::filesystem::path& requested,
+                                                        std::string_view fallback) const;
 
     Resources::ResourceManager m_resources;
     Graphics::Catalog m_catalog;
@@ -117,6 +125,13 @@ private:
     bool m_sceneReady = false;
     std::string m_sceneError;
     double m_lastRenderMs = 0.0;
+    double m_animTime = 0.0;
+    int m_tick = 0;
+    bool m_tickLocked = false;
+    ViewerSpriteData m_spriteData;
+    std::vector<Render::SpriteDef> m_spriteDefs;
+    std::filesystem::path m_spritesPath;
+    std::filesystem::path m_animsPath;
 };
 
 [[nodiscard]] bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config,

@@ -6,12 +6,15 @@
 #include <Graphics/Colormap.h>
 #include <Graphics/Flat.h>
 #include <Graphics/Palette.h>
+#include <Graphics/Patch.h>
 #include <Graphics/Texture.h>
 #include <Map/Types.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace Render {
@@ -100,8 +103,8 @@ void fillProceduralSky(std::vector<std::uint8_t>& texels, int& width, int& heigh
             return found_;
         }
     }
-    static constexpr std::string_view kSkyNames[] = {"SKY1", "SKY2", "SKY3", "SKY4",
-                                                     "SKY5", "SKY6", "SKY7", "SKY8", "SKY9"};
+    static constexpr std::string_view kSkyNames[] = {"SKY1", "SKY2", "SKY3", "SKY4", "SKY5",
+                                                     "SKY6", "SKY7", "SKY8", "SKY9"};
     for (std::string_view name_ : kSkyNames) {
         if (const Graphics::WallTexture* found_ = catalog.findTexture(name_)) {
             return found_;
@@ -147,18 +150,42 @@ int Scene::lightTableFor(int light) const
     return table_;
 }
 
+int Scene::lightTableForDistance(int light, double depth) const
+{
+    return Render::lightTableForDistance(lightTableFor(light), m_lightTableCount, depth);
+}
+
+const ResolvedSpriteImage* Scene::spriteImage(int index) const
+{
+    if (index < 0 || index >= static_cast<int>(m_spriteImages.size())) {
+        return nullptr;
+    }
+    return &m_spriteImages[static_cast<std::size_t>(index)];
+}
+
 bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, std::string& error,
                     std::string_view skyTexture)
 {
     m_ready = false;
     m_level = nullptr;
+    m_catalog = nullptr;
     m_sides.clear();
     m_sectors.clear();
+    m_sideUpper.clear();
+    m_sideLower.clear();
+    m_sideMiddle.clear();
+    m_sectorFloor.clear();
+    m_sectorCeiling.clear();
     m_missingTextures.clear();
     m_missingFlats.clear();
+    m_missingSprites.clear();
+    m_unknownAnimations.clear();
     m_litColors.clear();
+    m_spriteDefs.clear();
+    m_spriteImages.clear();
     m_skyTexels.clear();
     m_skyNote.clear();
+    m_tick = 0;
     m_lightTableCount = 0;
     m_skyWidth = 0;
     m_skyHeight = 0;
@@ -178,10 +205,12 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
 
     const Graphics::Palette& palette_ = *catalog.palettes()->palette(0);
     const std::size_t available_ = catalog.colormaps()->count();
-    m_lightTableCount = static_cast<int>(std::min(available_, static_cast<std::size_t>(kMaxLightTables)));
+    m_lightTableCount =
+        static_cast<int>(std::min(available_, static_cast<std::size_t>(kMaxLightTables)));
     m_litColors.resize(static_cast<std::size_t>(m_lightTableCount));
     for (int table_ = 0; table_ < m_lightTableCount; ++table_) {
-        const Graphics::ColormapTable* map_ = catalog.colormaps()->table(static_cast<std::size_t>(table_));
+        const Graphics::ColormapTable* map_ =
+            catalog.colormaps()->table(static_cast<std::size_t>(table_));
         if (map_ == nullptr) {
             error = "COLORMAP table is missing";
             return false;
@@ -197,8 +226,14 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
     fillFallbackFlat(m_fallbackFlat);
 
     m_sides.resize(level.sidedefs().size());
+    m_sideUpper.resize(level.sidedefs().size());
+    m_sideLower.resize(level.sidedefs().size());
+    m_sideMiddle.resize(level.sidedefs().size());
     for (std::size_t i_ = 0; i_ < level.sidedefs().size(); ++i_) {
         const Map::Sidedef& side_ = level.sidedefs()[i_];
+        m_sideUpper[i_] = side_.upperTexture;
+        m_sideLower[i_] = side_.lowerTexture;
+        m_sideMiddle[i_] = side_.middleTexture;
         auto resolve_ = [&](const std::string& name) {
             ResolvedTexture resolved_;
             if (isAbsentName(name)) {
@@ -220,6 +255,8 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
     }
 
     m_sectors.resize(level.sectors().size());
+    m_sectorFloor.resize(level.sectors().size());
+    m_sectorCeiling.resize(level.sectors().size());
     auto resolveFlat_ = [&](const std::string& name) {
         ResolvedFlat resolved_;
         if (isSkyFlat(name)) {
@@ -244,6 +281,8 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
     };
     for (std::size_t i_ = 0; i_ < level.sectors().size(); ++i_) {
         const Map::Sector& sector_ = level.sectors()[i_];
+        m_sectorFloor[i_] = sector_.floorTexture;
+        m_sectorCeiling[i_] = sector_.ceilingTexture;
         m_sectors[i_].floor = resolveFlat_(sector_.floorTexture);
         m_sectors[i_].ceiling = resolveFlat_(sector_.ceilingTexture);
     }
@@ -265,8 +304,8 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
         if (skyTexture.empty()) {
             m_skyNote = "missing sky, using procedural sky";
         } else {
-            m_skyNote = std::string("missing sky ") + std::string(skyTexture) +
-                        ", using procedural sky";
+            m_skyNote =
+                std::string("missing sky ") + std::string(skyTexture) + ", using procedural sky";
         }
     }
 
@@ -312,8 +351,8 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
                 const Map::Linedef& line_ = level.linedefs()[seg_.linedef];
                 const std::uint16_t sideIndex_ =
                     seg_.direction == 0 ? line_.frontSidedef : line_.backSidedef;
-                const bool twoSided_ = line_.backSidedef != Map::kNoSidedef &&
-                                       line_.frontSidedef != Map::kNoSidedef;
+                const bool twoSided_ =
+                    line_.backSidedef != Map::kNoSidedef && line_.frontSidedef != Map::kNoSidedef;
                 if (!twoSided_) {
                     noteMissing_(sideIndex_, false, false, true);
                     continue;
@@ -330,9 +369,11 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
                 const Map::Sector& backSector_ = level.sectors()[backSectorIndex_];
                 const bool sky_ = namesEqualIgnoreCase(frontSector_.ceilingTexture, "F_SKY1") &&
                                   namesEqualIgnoreCase(backSector_.ceilingTexture, "F_SKY1");
+                const bool hasMiddle_ = sideIndex_ < level.sidedefs().size() &&
+                                        !isAbsentName(level.sidedefs()[sideIndex_].middleTexture);
                 noteMissing_(sideIndex_,
                              backSector_.ceilingHeight < frontSector_.ceilingHeight && !sky_,
-                             backSector_.floorHeight > frontSector_.floorHeight, false);
+                             backSector_.floorHeight > frontSector_.floorHeight, hasMiddle_);
             }
         }
     } else {
@@ -346,25 +387,284 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
                 line_.backSidedef < level.sidedefs().size()) {
                 const Map::Sidedef& front_ = level.sidedefs()[line_.frontSidedef];
                 const Map::Sidedef& back_ = level.sidedefs()[line_.backSidedef];
-                if (front_.sector < level.sectors().size() && back_.sector < level.sectors().size()) {
+                if (front_.sector < level.sectors().size() &&
+                    back_.sector < level.sectors().size()) {
                     const Map::Sector& frontSector_ = level.sectors()[front_.sector];
                     const Map::Sector& backSector_ = level.sectors()[back_.sector];
                     const bool sky_ = namesEqualIgnoreCase(frontSector_.ceilingTexture, "F_SKY1") &&
                                       namesEqualIgnoreCase(backSector_.ceilingTexture, "F_SKY1");
+                    const bool frontMiddle_ = !isAbsentName(front_.middleTexture);
+                    const bool backMiddle_ = !isAbsentName(back_.middleTexture);
                     noteMissing_(line_.frontSidedef,
                                  backSector_.ceilingHeight < frontSector_.ceilingHeight && !sky_,
-                                 backSector_.floorHeight > frontSector_.floorHeight, false);
+                                 backSector_.floorHeight > frontSector_.floorHeight, frontMiddle_);
                     noteMissing_(line_.backSidedef,
                                  frontSector_.ceilingHeight < backSector_.ceilingHeight && !sky_,
-                                 frontSector_.floorHeight > backSector_.floorHeight, false);
+                                 frontSector_.floorHeight > backSector_.floorHeight, backMiddle_);
                 }
             }
         }
     }
 
     m_level = &level;
+    m_catalog = &catalog;
+    resolveSprites(catalog);
+    applyAnimationTick();
     m_ready = true;
     return true;
+}
+
+void Scene::setAnimations(std::span<const AnimSequence> sequences)
+{
+    m_animations.assign(sequences.begin(), sequences.end());
+    m_unknownAnimations.clear();
+    if (m_ready) {
+        applyAnimationTick();
+    }
+}
+
+void Scene::setSpriteDefs(std::span<const SpriteDef> defs)
+{
+    m_spriteDefSource.assign(defs.begin(), defs.end());
+    if (m_ready && m_catalog != nullptr) {
+        resolveSprites(*m_catalog);
+    }
+}
+
+void Scene::setSprites(std::span<const SpriteInstance> sprites)
+{
+    m_sprites.assign(sprites.begin(), sprites.end());
+}
+
+void Scene::setTick(int tick)
+{
+    m_tick = tick < 0 ? 0 : tick;
+    if (m_ready) {
+        applyAnimationTick();
+    }
+}
+
+void Scene::applyAnimationTick()
+{
+    if (m_catalog == nullptr || m_level == nullptr) {
+        return;
+    }
+    auto currentName_ = [&](std::string_view original, AnimKind kind) -> std::string {
+        std::string name_(original);
+        for (const AnimSequence& sequence_ : m_animations) {
+            if (sequence_.kind != kind || sequence_.frames.empty() ||
+                sequence_.ticksPerFrame <= 0) {
+                continue;
+            }
+            bool match_ = false;
+            for (const std::string& frame_ : sequence_.frames) {
+                if (namesEqualIgnoreCase(frame_, original)) {
+                    match_ = true;
+                    break;
+                }
+            }
+            if (!match_) {
+                continue;
+            }
+            const int count_ = static_cast<int>(sequence_.frames.size());
+            const int index_ = (m_tick / sequence_.ticksPerFrame) % count_;
+            name_ = sequence_.frames[static_cast<std::size_t>(index_)];
+            break;
+        }
+        return name_;
+    };
+
+    auto resolveWall_ = [&](const std::string& name) {
+        ResolvedTexture resolved_;
+        if (isAbsentName(name)) {
+            resolved_.absent = true;
+            resolved_.missing = true;
+            resolved_.texture = &m_fallback;
+            return resolved_;
+        }
+        resolved_.texture = m_catalog->findTexture(name);
+        if (resolved_.texture == nullptr) {
+            resolved_.missing = true;
+            resolved_.texture = &m_fallback;
+        }
+        return resolved_;
+    };
+    auto resolveFlat_ = [&](const std::string& name) {
+        ResolvedFlat resolved_;
+        if (isSkyFlat(name)) {
+            resolved_.sky = true;
+            return resolved_;
+        }
+        if (isAbsentName(name)) {
+            resolved_.missing = true;
+            resolved_.texels = m_fallbackFlat.data();
+            return resolved_;
+        }
+        const Graphics::Flat* flat_ = m_catalog->findFlat(name);
+        if (flat_ == nullptr) {
+            resolved_.missing = true;
+            resolved_.texels = m_fallbackFlat.data();
+            return resolved_;
+        }
+        resolved_.texels = flat_->pixels().data();
+        return resolved_;
+    };
+
+    for (std::size_t i_ = 0; i_ < m_sides.size(); ++i_) {
+        m_sides[i_].upper = resolveWall_(currentName_(m_sideUpper[i_], AnimKind::Wall));
+        m_sides[i_].lower = resolveWall_(currentName_(m_sideLower[i_], AnimKind::Wall));
+        m_sides[i_].middle = resolveWall_(currentName_(m_sideMiddle[i_], AnimKind::Wall));
+    }
+    for (std::size_t i_ = 0; i_ < m_sectors.size(); ++i_) {
+        m_sectors[i_].floor = resolveFlat_(currentName_(m_sectorFloor[i_], AnimKind::Flat));
+        m_sectors[i_].ceiling = resolveFlat_(currentName_(m_sectorCeiling[i_], AnimKind::Flat));
+    }
+
+    for (const AnimSequence& sequence_ : m_animations) {
+        for (const std::string& frame_ : sequence_.frames) {
+            const bool found_ = sequence_.kind == AnimKind::Flat
+                                    ? m_catalog->findFlat(frame_) != nullptr
+                                    : m_catalog->findTexture(frame_) != nullptr;
+            if (!found_) {
+                rememberMissing(m_unknownAnimations, frame_);
+            }
+        }
+    }
+}
+
+void Scene::resolveSprites(const Graphics::Catalog& catalog)
+{
+    m_spriteDefs.clear();
+    m_spriteImages.clear();
+    m_missingSprites.clear();
+    m_spriteDefs.resize(m_spriteDefSource.size());
+    auto rasterize_ = [&](const Graphics::Patch& patch) {
+        ResolvedSpriteImage image_;
+        image_.width = patch.width();
+        image_.height = patch.height();
+        image_.leftOffset = patch.leftOffset();
+        image_.topOffset = patch.topOffset();
+        if (image_.width <= 0 || image_.height <= 0) {
+            image_.missing = true;
+            return image_;
+        }
+        std::vector<std::uint8_t> rowMajor_;
+        std::vector<std::uint8_t> coverage_;
+        patch.rasterize(rowMajor_, coverage_);
+        image_.pixels.assign(static_cast<std::size_t>(image_.width * image_.height), 0);
+        image_.coverage.assign(static_cast<std::size_t>(image_.width * image_.height), 0);
+        for (int x_ = 0; x_ < image_.width; ++x_) {
+            for (int y_ = 0; y_ < image_.height; ++y_) {
+                const std::size_t src_ = static_cast<std::size_t>(y_ * image_.width + x_);
+                const std::size_t dst_ = static_cast<std::size_t>(x_ * image_.height + y_);
+                if (src_ < rowMajor_.size()) {
+                    image_.pixels[dst_] = rowMajor_[src_];
+                }
+                if (src_ < coverage_.size()) {
+                    image_.coverage[dst_] = coverage_[src_];
+                }
+            }
+        }
+        return image_;
+    };
+
+    auto findImage_ = [&](std::string_view name) {
+        const Graphics::Patch* patch_ = catalog.findSprite(name);
+        if (patch_ == nullptr) {
+            patch_ = catalog.findPatch(name);
+        }
+        if (patch_ == nullptr) {
+            rememberMissing(m_missingSprites, name);
+            return -1;
+        }
+        m_spriteImages.push_back(rasterize_(*patch_));
+        return static_cast<int>(m_spriteImages.size() - 1);
+    };
+
+    std::vector<std::string> imageNames_;
+    auto imageIndex_ = [&](std::string_view name) {
+        for (std::size_t i_ = 0; i_ < imageNames_.size(); ++i_) {
+            if (namesEqualIgnoreCase(imageNames_[i_], name)) {
+                return static_cast<int>(i_);
+            }
+        }
+        const int index_ = findImage_(name);
+        if (index_ < 0) {
+            ResolvedSpriteImage fallback_;
+            fallback_.width = 8;
+            fallback_.height = 8;
+            fallback_.leftOffset = 4;
+            fallback_.topOffset = 8;
+            fallback_.missing = true;
+            fallback_.pixels.assign(64, 0);
+            fallback_.coverage.assign(64, 1);
+            for (int x_ = 0; x_ < 8; ++x_) {
+                for (int y_ = 0; y_ < 8; ++y_) {
+                    fallback_.pixels[static_cast<std::size_t>(x_ * 8 + y_)] =
+                        ((x_ / 2) + (y_ / 2)) % 2 == 0 ? std::uint8_t{4} : std::uint8_t{176};
+                }
+            }
+            m_spriteImages.push_back(std::move(fallback_));
+            imageNames_.emplace_back(name);
+            return static_cast<int>(m_spriteImages.size() - 1);
+        }
+        imageNames_.emplace_back(name);
+        return index_;
+    };
+
+    for (std::size_t d_ = 0; d_ < m_spriteDefSource.size(); ++d_) {
+        const SpriteDef& src_ = m_spriteDefSource[d_];
+        m_spriteDefs[d_].name = src_.name;
+        m_spriteDefs[d_].worldWidth = src_.worldWidth;
+        m_spriteDefs[d_].worldHeight = src_.worldHeight;
+        for (const SpriteFrameDef& frame_ : src_.frames) {
+            ResolvedSpriteFrame resolved_;
+            resolved_.image = imageIndex_(frame_.patch);
+            resolved_.frame = frame_.frame;
+            resolved_.rotation = frame_.rotation;
+            resolved_.mirror = frame_.mirror;
+            resolved_.fullBright = frame_.fullBright;
+            m_spriteDefs[d_].frames.push_back(resolved_);
+        }
+    }
+}
+
+const ResolvedSpriteFrame* Scene::selectSpriteFrame(int def, int frame, double viewAngle,
+                                                    double spriteAngle) const
+{
+    if (def < 0 || def >= static_cast<int>(m_spriteDefs.size())) {
+        return nullptr;
+    }
+    const ResolvedSpriteDef& sprite_ = m_spriteDefs[static_cast<std::size_t>(def)];
+    double relative_ = viewAngle - spriteAngle;
+    if (!std::isfinite(relative_)) {
+        relative_ = 0.0;
+    }
+    relative_ = std::fmod(relative_ + 360.0 + 22.5, 360.0);
+    int rotation_ = 1 + static_cast<int>(relative_ / 45.0);
+    if (rotation_ < 1) {
+        rotation_ = 1;
+    }
+    if (rotation_ > 8) {
+        rotation_ = 8;
+    }
+    const ResolvedSpriteFrame* any_ = nullptr;
+    const ResolvedSpriteFrame* match_ = nullptr;
+    for (const ResolvedSpriteFrame& candidate_ : sprite_.frames) {
+        if (candidate_.frame != frame) {
+            continue;
+        }
+        if (candidate_.rotation == 0) {
+            any_ = &candidate_;
+        }
+        if (candidate_.rotation == rotation_) {
+            match_ = &candidate_;
+        }
+    }
+    if (match_ != nullptr) {
+        return match_;
+    }
+    return any_;
 }
 
 } // namespace Render

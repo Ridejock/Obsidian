@@ -71,6 +71,16 @@ void addDiagnostic(std::vector<Diagnostic>& diagnostics, std::string resource, s
     return matchMarker(name, 'P', "END");
 }
 
+[[nodiscard]] bool isSpriteStart(std::string_view name)
+{
+    return matchMarker(name, 'S', "START");
+}
+
+[[nodiscard]] bool isSpriteEnd(std::string_view name)
+{
+    return matchMarker(name, 'S', "END");
+}
+
 struct NamedBytes {
     std::string name;
     std::span<const std::byte> bytes;
@@ -105,8 +115,8 @@ void collectRange(const Resources::WadArchive& archive, bool (*isStart)(std::str
     }
 }
 
-[[nodiscard]] std::optional<std::span<const std::byte>> findLastLump(
-    const Resources::ResourceManager& resources, std::string_view name)
+[[nodiscard]] std::optional<std::span<const std::byte>>
+findLastLump(const Resources::ResourceManager& resources, std::string_view name)
 {
     Resources::ResourceView view_;
     if (resources.find(name, view_) != Resources::NameLookup::Found) {
@@ -115,9 +125,8 @@ void collectRange(const Resources::WadArchive& archive, bool (*isStart)(std::str
     return view_.bytes();
 }
 
-[[nodiscard]] std::optional<std::vector<std::string>> decodePnames(std::span<const std::byte> data,
-                                                                   GraphicsError& error,
-                                                                   GraphicsLimits limits)
+[[nodiscard]] std::optional<std::vector<std::string>>
+decodePnames(std::span<const std::byte> data, GraphicsError& error, GraphicsLimits limits)
 {
     error = GraphicsError{};
     if (data.size() < 4) {
@@ -186,8 +195,9 @@ void collectRange(const Resources::WadArchive& archive, bool (*isStart)(std::str
 }
 
 [[nodiscard]] bool decodeTextureLump(std::span<const std::byte> data, std::string_view lumpName,
-                                     std::vector<TextureDef>& out, std::vector<Diagnostic>& diagnostics,
-                                     GraphicsError& error, GraphicsLimits limits)
+                                     std::vector<TextureDef>& out,
+                                     std::vector<Diagnostic>& diagnostics, GraphicsError& error,
+                                     GraphicsLimits limits)
 {
     error = GraphicsError{};
     if (data.size() < 4) {
@@ -324,12 +334,11 @@ void collectRange(const Resources::WadArchive& archive, bool (*isStart)(std::str
     return true;
 }
 
-[[nodiscard]] const Patch* resolvePatch(const Catalog& catalog,
-                                        const Resources::ResourceManager& resources,
-                                        std::string_view name,
-                                        std::unordered_map<std::string, std::optional<Patch>>& fallbacks,
-                                        std::size_t& decodedPatchBytes, GraphicsLimits limits,
-                                        GraphicsError& error)
+[[nodiscard]] const Patch*
+resolvePatch(const Catalog& catalog, const Resources::ResourceManager& resources,
+             std::string_view name,
+             std::unordered_map<std::string, std::optional<Patch>>& fallbacks,
+             std::size_t& decodedPatchBytes, GraphicsLimits limits, GraphicsError& error)
 {
     if (const Patch* found_ = catalog.findPatch(name)) {
         return found_;
@@ -404,11 +413,11 @@ WallTexture composeTexture(const TextureDef& def, const Catalog& catalog,
         }
         const std::string& patchName_ = pnames[static_cast<std::size_t>(ref_.patchIndex)];
         GraphicsError error_;
-        const Patch* patch_ =
-            resolvePatch(catalog, resources, patchName_, fallbacks, decodedPatchBytes, limits, error_);
+        const Patch* patch_ = resolvePatch(catalog, resources, patchName_, fallbacks,
+                                           decodedPatchBytes, limits, error_);
         if (patch_ == nullptr) {
-            texture_.addDiagnostic(
-                std::format("missing or malformed patch \"{}\"", Resources::escapeLumpName(patchName_)));
+            texture_.addDiagnostic(std::format("missing or malformed patch \"{}\"",
+                                               Resources::escapeLumpName(patchName_)));
             continue;
         }
 
@@ -423,9 +432,8 @@ WallTexture composeTexture(const TextureDef& def, const Catalog& catalog,
             }
             for (const PatchPost& post_ : column_->posts) {
                 for (std::size_t i_ = 0; i_ < post_.pixels.size(); ++i_) {
-                    const int destY_ =
-                        static_cast<int>(ref_.originY) + static_cast<int>(post_.topDelta) +
-                        static_cast<int>(i_);
+                    const int destY_ = static_cast<int>(ref_.originY) +
+                                       static_cast<int>(post_.topDelta) + static_cast<int>(i_);
                     if (destY_ < 0 || destY_ >= def.height) {
                         continue;
                     }
@@ -437,8 +445,7 @@ WallTexture composeTexture(const TextureDef& def, const Catalog& catalog,
     return texture_;
 }
 
-template <typename T>
-void replaceNamed(std::vector<T>& items, T decoded)
+template <typename T> void replaceNamed(std::vector<T>& items, T decoded)
 {
     for (T& item_ : items) {
         if (namesEqualIgnoreCase(item_.name(), decoded.name())) {
@@ -500,7 +507,8 @@ Catalog Catalog::load(const Resources::ResourceManager& resources, GraphicsLimit
         }
 
         std::vector<NamedBytes> patches_;
-        collectRange(*archive_, isPatchStart, isPatchEnd, patches_, catalog_.m_diagnostics, "patches");
+        collectRange(*archive_, isPatchStart, isPatchEnd, patches_, catalog_.m_diagnostics,
+                     "patches");
         for (const NamedBytes& entry_ : patches_) {
             if (catalog_.m_patches.size() >= limits.maxCatalogEntries) {
                 addDiagnostic(catalog_.m_diagnostics, "patches", "catalog entry limit reached");
@@ -537,6 +545,46 @@ Catalog Catalog::load(const Resources::ResourceManager& resources, GraphicsLimit
             decodedPatchBytes_ += bytes_;
             replaceNamed(catalog_.m_patches, std::move(*patch_));
         }
+
+        std::vector<NamedBytes> sprites_;
+        collectRange(*archive_, isSpriteStart, isSpriteEnd, sprites_, catalog_.m_diagnostics,
+                     "sprites");
+        for (const NamedBytes& entry_ : sprites_) {
+            if (catalog_.m_sprites.size() >= limits.maxCatalogEntries) {
+                addDiagnostic(catalog_.m_diagnostics, "sprites", "catalog entry limit reached");
+                break;
+            }
+            if (decodedPatchBytes_ >= limits.maxDecodedPatchBytes) {
+                addDiagnostic(catalog_.m_diagnostics, Resources::escapeLumpName(entry_.name),
+                              "decoded patch storage exceeds the configured aggregate limit");
+                continue;
+            }
+            GraphicsLimits local_ = limits;
+            local_.maxDecodedPatchBytes = limits.maxDecodedPatchBytes - decodedPatchBytes_;
+            GraphicsError error_;
+            auto patch_ = Patch::decode(entry_.bytes, error_, local_, entry_.name);
+            if (!patch_) {
+                addDiagnostic(catalog_.m_diagnostics, Resources::escapeLumpName(entry_.name),
+                              error_.reason);
+                continue;
+            }
+            const std::size_t bytes_ = patchDecodedBytes(*patch_);
+            if (bytes_ == std::numeric_limits<std::size_t>::max() ||
+                addWouldOverflow(decodedPatchBytes_, bytes_) ||
+                decodedPatchBytes_ + bytes_ > limits.maxDecodedPatchBytes) {
+                addDiagnostic(catalog_.m_diagnostics, Resources::escapeLumpName(entry_.name),
+                              "decoded patch storage exceeds the configured aggregate limit");
+                continue;
+            }
+            if (const Patch* existing_ = catalog_.findSprite(entry_.name)) {
+                const std::size_t oldBytes_ = patchDecodedBytes(*existing_);
+                if (oldBytes_ <= decodedPatchBytes_) {
+                    decodedPatchBytes_ -= oldBytes_;
+                }
+            }
+            decodedPatchBytes_ += bytes_;
+            replaceNamed(catalog_.m_sprites, std::move(*patch_));
+        }
     }
 
     std::vector<std::string> pnames_;
@@ -565,7 +613,8 @@ Catalog Catalog::load(const Resources::ResourceManager& resources, GraphicsLimit
     if (const auto lump_ = findLastLump(resources, "TEXTURE2")) {
         GraphicsError error_;
         std::vector<TextureDef> extra_;
-        if (!decodeTextureLump(*lump_, "TEXTURE2", extra_, catalog_.m_diagnostics, error_, limits)) {
+        if (!decodeTextureLump(*lump_, "TEXTURE2", extra_, catalog_.m_diagnostics, error_,
+                               limits)) {
             addDiagnostic(catalog_.m_diagnostics, "TEXTURE2", error_.reason);
         } else {
             defs_.insert(defs_.end(), extra_.begin(), extra_.end());
@@ -609,6 +658,16 @@ const Flat* Catalog::findFlat(std::string_view name) const
 const Patch* Catalog::findPatch(std::string_view name) const
 {
     for (const Patch& patch_ : m_patches) {
+        if (namesEqualIgnoreCase(patch_.name(), name)) {
+            return &patch_;
+        }
+    }
+    return nullptr;
+}
+
+const Patch* Catalog::findSprite(std::string_view name) const
+{
+    for (const Patch& patch_ : m_sprites) {
         if (namesEqualIgnoreCase(patch_.name(), name)) {
             return &patch_;
         }

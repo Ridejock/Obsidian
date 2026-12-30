@@ -30,6 +30,9 @@ namespace Graphics {
 //   nested and PP_ rules. Texture composition resolves PNAMES first against
 //   that catalog, then falls back to M1 last-match lump lookup so marker-less
 //   archives still compose.
+// - Sprite patches come from S_START/S_END ranges with the same nested and
+//   SS_ rules. Later archives override earlier sprite patches of the same
+//   name. Sprite lookup is separate from wall-patch lookup.
 // - Duplicate wall-texture names: first successfully decoded declaration wins,
 //   searching TEXTURE1 then TEXTURE2. A malformed definition does not reserve
 //   its name, so a later valid duplicate may load. Later duplicates of a
@@ -58,10 +61,12 @@ public:
 
     [[nodiscard]] const std::vector<Flat>& flats() const { return m_flats; }
     [[nodiscard]] const std::vector<Patch>& patches() const { return m_patches; }
+    [[nodiscard]] const std::vector<Patch>& sprites() const { return m_sprites; }
     [[nodiscard]] const std::vector<WallTexture>& textures() const { return m_textures; }
 
     [[nodiscard]] const Flat* findFlat(std::string_view name) const;
     [[nodiscard]] const Patch* findPatch(std::string_view name) const;
+    [[nodiscard]] const Patch* findSprite(std::string_view name) const;
     [[nodiscard]] const WallTexture* findTexture(std::string_view name) const;
 
 private:
@@ -69,6 +74,7 @@ private:
     std::optional<ColormapSet> m_colormaps;
     std::vector<Flat> m_flats;
     std::vector<Patch> m_patches;
+    std::vector<Patch> m_sprites;
     std::vector<WallTexture> m_textures;
     std::vector<Diagnostic> m_diagnostics;
 };

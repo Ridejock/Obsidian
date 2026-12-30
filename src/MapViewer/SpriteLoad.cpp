@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
+
+#include "SpriteLoad.h"
+
+#include <Map/Bsp.h>
+
+#include <cctype>
+#include <fstream>
+#include <sstream>
+
+namespace Obsidian {
+namespace {
+
+[[nodiscard]] std::string upperCopy(std::string_view text)
+{
+    std::string out_(text);
+    for (char& ch_ : out_) {
+        ch_ = static_cast<char>(std::toupper(static_cast<unsigned char>(ch_)));
+    }
+    return out_;
+}
+
+[[nodiscard]] bool spriteExists(const Graphics::Catalog& catalog, std::string_view name)
+{
+    return catalog.findSprite(name) != nullptr || catalog.findPatch(name) != nullptr;
+}
+
+void addFrame(Render::SpriteDef& def, std::string patch, int rotation, bool mirror)
+{
+    Render::SpriteFrameDef frame_;
+    frame_.patch = std::move(patch);
+    frame_.frame = 0;
+    frame_.rotation = rotation;
+    frame_.mirror = mirror;
+    def.frames.push_back(std::move(frame_));
+}
+
+void discoverSprite(const Graphics::Catalog& catalog, std::string_view spriteName,
+                    Render::SpriteDef& def, std::vector<std::string>& notes)
+{
+    def.name = std::string(spriteName);
+    const std::string prefix_ = upperCopy(spriteName) + "A";
+    const std::string any_ = prefix_ + "0";
+    if (spriteExists(catalog, any_)) {
+        addFrame(def, any_, 0, false);
+        return;
+    }
+    bool found_ = false;
+    for (int rot_ = 1; rot_ <= 8; ++rot_) {
+        const std::string direct_ = prefix_ + static_cast<char>('0' + rot_);
+        if (spriteExists(catalog, direct_)) {
+            addFrame(def, direct_, rot_, false);
+            found_ = true;
+            continue;
+        }
+        bool paired_ = false;
+        for (int other_ = 1; other_ <= 8; ++other_) {
+            const std::string pair_ =
+                prefix_ + static_cast<char>('0' + rot_) + "A" + static_cast<char>('0' + other_);
+            const std::string swapped_ =
+                prefix_ + static_cast<char>('0' + other_) + "A" + static_cast<char>('0' + rot_);
+            if (spriteExists(catalog, pair_)) {
+                addFrame(def, pair_, rot_, false);
+                paired_ = true;
+                found_ = true;
+                break;
+            }
+            if (spriteExists(catalog, swapped_)) {
+                addFrame(def, swapped_, rot_, true);
+                paired_ = true;
+                found_ = true;
+                break;
+            }
+        }
+        (void)paired_;
+    }
+    if (!found_) {
+        notes.push_back(std::string("missing sprite ") + std::string(spriteName));
+    }
+}
+
+} // namespace
+
+bool loadViewerSpriteData(const std::filesystem::path& thingsPath,
+                          const std::filesystem::path& animsPath, ViewerSpriteData& data,
+                          std::string& error)
+{
+    data = ViewerSpriteData{};
+    error.clear();
+    if (!thingsPath.empty()) {
+        std::ifstream in_(thingsPath);
+        if (!in_) {
+            error = "could not open " + thingsPath.string();
+            return false;
+        }
+        std::string line_;
+        while (std::getline(in_, line_)) {
+            if (line_.empty() || line_[0] == '#') {
+                continue;
+            }
+            std::istringstream row_(line_);
+            int type_ = 0;
+            std::string sprite_;
+            if (!(row_ >> type_ >> sprite_)) {
+                continue;
+            }
+            data.things[type_] = upperCopy(sprite_);
+        }
+    }
+    if (!animsPath.empty()) {
+        std::ifstream in_(animsPath);
+        if (!in_) {
+            error = "could not open " + animsPath.string();
+            return false;
+        }
+        std::string line_;
+        while (std::getline(in_, line_)) {
+            if (line_.empty() || line_[0] == '#') {
+                continue;
+            }
+            std::istringstream row_(line_);
+            std::string kind_;
+            int ticks_ = 8;
+            if (!(row_ >> kind_ >> ticks_)) {
+                continue;
+            }
+            Render::AnimSequence sequence_;
+            sequence_.kind = kind_ == "flat" ? Render::AnimKind::Flat : Render::AnimKind::Wall;
+            sequence_.ticksPerFrame = ticks_ > 0 ? ticks_ : 8;
+            std::string frame_;
+            while (row_ >> frame_) {
+                sequence_.frames.push_back(upperCopy(frame_));
+            }
+            if (sequence_.frames.size() >= 2) {
+                data.animations.push_back(std::move(sequence_));
+            }
+        }
+    }
+    return true;
+}
+
+void buildMapSprites(const Map::Level& level, const Graphics::Catalog& catalog,
+                     const ViewerSpriteData& data, std::vector<Render::SpriteDef>& defs,
+                     std::vector<Render::SpriteInstance>& sprites, std::vector<std::string>& notes)
+{
+    defs.clear();
+    sprites.clear();
+    std::unordered_map<std::string, int> index_;
+    for (const Map::Thing& thing_ : level.things()) {
+        const auto found_ = data.things.find(static_cast<int>(thing_.type));
+        if (found_ == data.things.end()) {
+            continue;
+        }
+        const std::string& name_ = found_->second;
+        int defIndex_ = -1;
+        const auto existing_ = index_.find(name_);
+        if (existing_ != index_.end()) {
+            defIndex_ = existing_->second;
+        } else {
+            Render::SpriteDef def_;
+            discoverSprite(catalog, name_, def_, notes);
+            if (def_.frames.empty()) {
+                index_[name_] = -1;
+                continue;
+            }
+            defIndex_ = static_cast<int>(defs.size());
+            index_[name_] = defIndex_;
+            defs.push_back(std::move(def_));
+        }
+        if (defIndex_ < 0) {
+            continue;
+        }
+        Render::SpriteInstance sprite_;
+        sprite_.x = static_cast<double>(thing_.x);
+        sprite_.y = static_cast<double>(thing_.y);
+        sprite_.angle = static_cast<double>(thing_.angle);
+        sprite_.def = defIndex_;
+        sprite_.z = 0.0;
+        if (const auto sector_ = Map::findSector(level, sprite_.x, sprite_.y)) {
+            if (*sector_ < level.sectors().size()) {
+                sprite_.z = static_cast<double>(level.sectors()[*sector_].floorHeight);
+            }
+        }
+        sprites.push_back(sprite_);
+    }
+}
+
+} // namespace Obsidian

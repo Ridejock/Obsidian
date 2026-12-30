@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
+
+#pragma once
+
+#include <Graphics/Catalog.h>
+#include <Map/Level.h>
+#include <Render/Sprite.h>
+
+#include <filesystem>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace Obsidian {
+
+struct ViewerSpriteData {
+    std::unordered_map<int, std::string> things;
+    std::vector<Render::AnimSequence> animations;
+    std::vector<std::string> notes;
+};
+
+[[nodiscard]] bool loadViewerSpriteData(const std::filesystem::path& thingsPath,
+                                        const std::filesystem::path& animsPath,
+                                        ViewerSpriteData& data, std::string& error);
+
+void buildMapSprites(const Map::Level& level, const Graphics::Catalog& catalog,
+                     const ViewerSpriteData& data, std::vector<Render::SpriteDef>& defs,
+                     std::vector<Render::SpriteInstance>& sprites, std::vector<std::string>& notes);
+
+} // namespace Obsidian
