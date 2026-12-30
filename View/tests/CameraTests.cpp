@@ -48,6 +48,25 @@ TEST(NormalizeYawWrapsIntoRange)
     CHECK(std::abs(View::normalizeYaw(360.0) - 0.0) < 1e-9);
 }
 
+TEST(NormalizeYawKeepsHalfOpenRangeWithoutNegativeZero)
+{
+    const double tinyNegative_ = -1.0e-16;
+    const double wrapped_ = View::normalizeYaw(tinyNegative_);
+    CHECK(wrapped_ >= 0.0);
+    CHECK(wrapped_ < 360.0);
+    CHECK(wrapped_ == 0.0);
+    CHECK(!std::signbit(wrapped_));
+
+    const double negativeZero_ = View::normalizeYaw(-0.0);
+    CHECK(negativeZero_ == 0.0);
+    CHECK(!std::signbit(negativeZero_));
+
+    const double nearFullTurn_ = View::normalizeYaw(-1.0e-12);
+    CHECK(nearFullTurn_ >= 0.0);
+    CHECK(nearFullTurn_ < 360.0);
+    CHECK(!std::signbit(nearFullTurn_));
+}
+
 TEST(CameraRejectsInvalidFovAndNearPlane)
 {
     View::Camera camera_;

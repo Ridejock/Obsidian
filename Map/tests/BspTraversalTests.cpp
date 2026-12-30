@@ -8,6 +8,7 @@
 #include <Map/MapSet.h>
 #include <Resources/ResourceManager.h>
 
+#include <cmath>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -272,6 +273,16 @@ TEST(SpawnSelectsPlayerStartOrFallback)
                                                         std::int16_t{7}}}));
     auto angledMaps_ = loadLumps(std::move(angled_));
     CHECK(Map::selectSpawn(angledMaps_.maps()[0]).yaw == 270.0);
+
+    auto wrapped_ = MapBytes::bspSquareMap("MAP05", 0, 0, 32);
+    wrapped_[1] = MapBytes::lump(
+        "THINGS", MapBytes::things({MapBytes::ThingSpec{std::int16_t{8}, std::int16_t{16},
+                                                        std::int16_t{-360}, std::int16_t{1},
+                                                        std::int16_t{7}}}));
+    auto wrappedMaps_ = loadLumps(std::move(wrapped_));
+    const double wrappedYaw_ = Map::selectSpawn(wrappedMaps_.maps()[0]).yaw;
+    CHECK(wrappedYaw_ == 0.0);
+    CHECK(!std::signbit(wrappedYaw_));
 
     auto empty_ = loadLumps(MapBytes::bspSquareMap("MAP02", 0, 0, 32));
     auto lumps_ = MapBytes::bspSquareMap("MAP03", 0, 0, 32);

@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
+
+#include <Render/Types.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
+namespace Render {
+
+int firstCoveredPixel(double edge)
+{
+    if (!std::isfinite(edge)) {
+        return 0;
+    }
+    const double shifted_ = edge - 0.5;
+    if (shifted_ >= static_cast<double>(std::numeric_limits<int>::max())) {
+        return std::numeric_limits<int>::max();
+    }
+    if (shifted_ <= static_cast<double>(std::numeric_limits<int>::min())) {
+        return std::numeric_limits<int>::min();
+    }
+    return static_cast<int>(std::ceil(shifted_));
+}
+
+RasterForge::Color dimColor(RasterForge::Color color, int light)
+{
+    const int clamped_ = std::clamp(light, 0, 255);
+    const auto scale_ = [clamped_](std::uint8_t channel) {
+        return static_cast<std::uint8_t>((static_cast<int>(channel) * clamped_) / 255);
+    };
+    return RasterForge::Color{scale_(color.r), scale_(color.g), scale_(color.b), color.a};
+}
+
+} // namespace Render

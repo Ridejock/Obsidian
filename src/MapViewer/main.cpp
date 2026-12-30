@@ -20,12 +20,12 @@ void printUsage(std::FILE* out)
     std::fprintf(out, "Obsidian map viewer\n");
     std::fprintf(out, "Usage: obsidian-mapview [--wad] <file.wad> [more.wad ...]\n");
     std::fprintf(out, "                       [--map NAME] [--index N] [--width N] [--height N]\n");
-    std::fprintf(out, "                       [--view map|perspective] [--camera X Y Z] [--yaw DEG]\n");
+    std::fprintf(out, "                       [--view map|perspective|textured] [--camera X Y Z] [--yaw DEG]\n");
     std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
     std::fprintf(out, "Controls: WASD move, Left/Right turn, PageUp/PageDown height, Tab view,\n");
     std::fprintf(out, "          [/] maps, drag or Shift+arrows pan, wheel/+/- zoom, F fit,\n");
     std::fprintf(out, "          Home map reset, R camera reset, P partitions, B boxes,\n");
-    std::fprintf(out, "          T traversal, comma/period step, Escape quit.\n");
+    std::fprintf(out, "          T traversal, comma/period step, I statistics, Escape quit.\n");
 }
 
 struct HeldKeys {
@@ -234,6 +234,9 @@ int main(int argc, char** argv)
                 case Obsidian::Key::Period:
                     session_.handle(Obsidian::MapViewerKey::StepTraversalNext);
                     break;
+                case Obsidian::Key::I:
+                    session_.handle(Obsidian::MapViewerKey::ToggleStats);
+                    break;
                 default:
                     break;
                 }
@@ -284,7 +287,7 @@ int main(int argc, char** argv)
             }
 
             if (!window_.isMinimized() && dirty_) {
-                session_.draw(*framebuffer_);
+                session_.draw(*framebuffer_, true);
                 window_.present(*framebuffer_);
                 dirty_ = false;
             }

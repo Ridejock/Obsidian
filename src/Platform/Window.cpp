@@ -170,6 +170,9 @@ struct Window::Impl {
             case SDLK_PERIOD:
                 mapped_ = Key::Period;
                 break;
+            case SDLK_I:
+                mapped_ = Key::I;
+                break;
             default:
                 break;
             }

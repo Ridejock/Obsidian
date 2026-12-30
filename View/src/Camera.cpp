@@ -30,6 +30,11 @@ double normalizeYaw(double yaw)
     if (yaw < 0.0) {
         yaw += 360.0;
     }
+    // Tiny negative inputs can round to exactly 360 after the add. Keep the
+    // half-open range [0, 360) and never return a negative zero.
+    if (!(yaw < 360.0) || yaw == 0.0) {
+        return 0.0;
+    }
     return yaw;
 }
 

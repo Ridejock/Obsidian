@@ -2,9 +2,10 @@
 # Copyright (C) 2026 Ervin Ashley
 
 # Fail if SDL headers or types appear outside the platform implementation.
-# Also fail if Resources, Graphics, Map, or View depend on SDL, and if RasterForge
-# depends on Resources, Graphics, Map, or View. View must stay free of SDL,
-# RasterForge, Resources, Graphics, Map, and WAD parsing.
+# Also fail if Resources, Graphics, Map, View, or Render depend on SDL, and if
+# RasterForge depends on Resources, Graphics, Map, View, or Render. View must
+# stay free of SDL, RasterForge, Resources, Graphics, Map, and WAD parsing.
+# Render must stay free of SDL and WAD parsing.
 # Usage:
 #   cmake -D OBSIDIAN_SOURCE_DIR=<root> -P cmake/CheckNoSdlLeak.cmake
 
@@ -18,6 +19,7 @@ set(public_roots
     "${OBSIDIAN_SOURCE_DIR}/Graphics"
     "${OBSIDIAN_SOURCE_DIR}/Map"
     "${OBSIDIAN_SOURCE_DIR}/View"
+    "${OBSIDIAN_SOURCE_DIR}/Render"
     "${OBSIDIAN_SOURCE_DIR}/include"
 )
 
@@ -145,6 +147,10 @@ foreach(src IN LISTS rasterforge_sources)
         message(SEND_ERROR "View include found in ${src}")
         set(failed TRUE)
     endif()
+    if(raster_contents MATCHES "#[ \t]*include[ \t]*[<\"]Render")
+        message(SEND_ERROR "Render include found in ${src}")
+        set(failed TRUE)
+    endif()
 endforeach()
 
 file(GLOB_RECURSE resources_sources
@@ -187,6 +193,37 @@ foreach(src IN LISTS view_sources)
     obsidian_scan_view_file("${src}")
 endforeach()
 
+function(obsidian_scan_render_file path)
+    file(READ "${path}" contents)
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]SDL")
+        message(SEND_ERROR "SDL include found in ${path}")
+        set(failed TRUE PARENT_SCOPE)
+    endif()
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]Resources")
+        message(SEND_ERROR "Resources include found in ${path}")
+        set(failed TRUE PARENT_SCOPE)
+    endif()
+endfunction()
+
+file(GLOB_RECURSE render_sources
+    "${OBSIDIAN_SOURCE_DIR}/Render/*.c"
+    "${OBSIDIAN_SOURCE_DIR}/Render/*.cpp"
+    "${OBSIDIAN_SOURCE_DIR}/Render/*.h"
+    "${OBSIDIAN_SOURCE_DIR}/Render/*.hpp"
+)
+foreach(src IN LISTS render_sources)
+    # Tests may load synthetic WADs through Resources. The library itself must not.
+    if(src MATCHES "/tests/")
+        file(READ "${src}" contents)
+        if(contents MATCHES "#[ \t]*include[ \t]*[<\"]SDL")
+            message(SEND_ERROR "SDL include found in ${src}")
+            set(failed TRUE)
+        endif()
+    else()
+        obsidian_scan_render_file("${src}")
+    endif()
+endforeach()
+
 file(GLOB platform_headers "${OBSIDIAN_SOURCE_DIR}/include/Obsidian/*.h")
 foreach(header IN LISTS platform_headers)
     obsidian_scan_file("${header}" TRUE)
@@ -196,4 +233,4 @@ if(failed)
     message(FATAL_ERROR "SDL leaked outside the platform implementation")
 endif()
 
-message(STATUS "No SDL headers or types in public headers, RasterForge, Resources, Graphics, Map, or View")
+message(STATUS "No SDL headers or types in public headers, RasterForge, Resources, Graphics, Map, View, or Render")

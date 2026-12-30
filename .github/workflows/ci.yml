@@ -79,6 +79,12 @@ jobs:
           cmake --build build/view
           ctest --test-dir build/view --output-on-failure
 
+      - name: Render standalone
+        run: |
+          cmake -S Render -B build/render -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/render
+          ctest --test-dir build/render --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -147,6 +153,12 @@ jobs:
           cmake --build build/view
           ctest --test-dir build/view --output-on-failure
 
+      - name: Render standalone
+        run: |
+          cmake -S Render -B build/render -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/render
+          ctest --test-dir build/render --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -206,6 +218,12 @@ jobs:
           cmake --build build/view
           ctest --test-dir build/view --output-on-failure
 
+      - name: Render standalone
+        run: |
+          cmake -S Render -B build/render -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/render
+          ctest --test-dir build/render --output-on-failure
+
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
@@ -262,6 +280,12 @@ jobs:
           cmake -S View -B build/view -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
           cmake --build build/view
           ctest --test-dir build/view --output-on-failure
+
+      - name: Render standalone
+        run: |
+          cmake -S Render -B build/render -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake --build build/render
+          ctest --test-dir build/render --output-on-failure
 
       - name: Configure
         run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
