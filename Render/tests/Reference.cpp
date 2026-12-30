@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <limits>
 #include <numbers>
 #include <string_view>
@@ -374,6 +375,7 @@ ReferenceStats compareHits(const std::vector<Render::SurfaceHit>& rendered,
         stats_.mismatches = static_cast<int>(count_);
         return stats_;
     }
+    int printed_ = 0;
     for (std::size_t i_ = 0; i_ < count_; ++i_) {
         if (reference[i_].linedef == -2) {
             ++stats_.excluded;
@@ -382,6 +384,7 @@ ReferenceStats compareHits(const std::vector<Render::SurfaceHit>& rendered,
         ++stats_.compared;
         const Render::SurfaceHit& a_ = rendered[i_];
         const Render::SurfaceHit& b_ = reference[i_];
+        const int before_ = stats_.mismatches;
         const bool wallA_ = a_.kind == Render::SurfaceKind::Middle ||
                             a_.kind == Render::SurfaceKind::Upper ||
                             a_.kind == Render::SurfaceKind::Lower ||
@@ -407,6 +410,15 @@ ReferenceStats compareHits(const std::vector<Render::SurfaceHit>& rendered,
             if (du_ < -1 || du_ > 1 || dv_ < -1 || dv_ > 1) {
                 ++stats_.mismatches;
             }
+        }
+        if (stats_.mismatches != before_ && printed_ < 8) {
+            const int x_ = static_cast<int>(i_ % static_cast<std::size_t>(width));
+            const int y_ = static_cast<int>(i_ / static_cast<std::size_t>(width));
+            std::printf("    mismatch %d,%d rend k%d ld%d s%d u%d v%d L%d ref k%d ld%d s%d u%d v%d L%d\n",
+                        x_, y_, static_cast<int>(a_.kind), a_.linedef, a_.side, a_.texelU, a_.texelV,
+                        a_.light, static_cast<int>(b_.kind), b_.linedef, b_.side, b_.texelU, b_.texelV,
+                        b_.light);
+            ++printed_;
         }
     }
     return stats_;
