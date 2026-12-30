@@ -215,7 +215,8 @@ struct Support {
 
 // Highest floor and lowest ceiling among sectors the cylinder footprint
 // touches. A sector is touched when it contains the centre or when the
-// footprint overlaps one of its bounding segments.
+// cylinder strictly enters it across a bounding segment. Tangent contact,
+// distance == radius, is not overlap.
 [[nodiscard]] Support querySupport(const World& world, double x, double y, double radius);
 
 [[nodiscard]] bool playerOverlapsSector(const World& world, double x, double y, double radius,

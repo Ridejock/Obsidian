@@ -88,10 +88,13 @@ Otherwise the portal is treated as a solid wall.
 ## Floors, ceilings, and steps
 
 A cylinder can overlap more than one sector. Support uses every sector that
-contains the centre or whose bounding segment lies within the player radius.
-The support floor is the highest of those floors. The support ceiling is the
-lowest of those ceilings. That rule makes a ledge, a step, and a low opening
-agree with the same footprint.
+contains the centre or whose bounding segment the cylinder strictly enters.
+Tangent contact, where the distance to the segment equals the player radius,
+is not overlap. Standing flush against a portal into a lower-ceiling sector
+therefore keeps the current sector's ceiling, because the camera centre is
+still outside that sector. The support floor is the highest of the entered
+floors. The support ceiling is the lowest of those ceilings. That rule makes
+a ledge, a step, and a low opening agree with the same footprint.
 
 While grounded, a support floor above the feet and within `maxStepHeight` is
 climbed immediately. The body `z` still snaps to that floor, so collision,
