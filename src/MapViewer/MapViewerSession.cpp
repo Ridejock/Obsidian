@@ -96,20 +96,28 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
     }
     m_maps = Map::MapSet::load(m_resources);
     m_view.setViewport(config.framebufferWidth, config.framebufferHeight);
-    m_index = config.index;
+    m_index = 0;
     if (!config.mapName.empty()) {
-        for (int i_ = 0; i_ < static_cast<int>(m_maps.maps().size()); ++i_) {
-            if (m_maps.maps()[static_cast<std::size_t>(i_)].name() == config.mapName) {
-                m_index = i_;
+        bool found_ = false;
+        for (std::size_t i_ = 0; i_ < m_maps.maps().size(); ++i_) {
+            if (m_maps.find(config.mapName) == &m_maps.maps()[i_]) {
+                m_index = static_cast<int>(i_);
+                found_ = true;
                 break;
             }
         }
-    }
-    if (m_index < 0) {
-        m_index = 0;
-    }
-    if (!m_maps.maps().empty() && m_index >= static_cast<int>(m_maps.maps().size())) {
-        m_index = static_cast<int>(m_maps.maps().size()) - 1;
+        if (!found_) {
+            error = std::format("unknown map: {}", config.mapName);
+            return false;
+        }
+    } else if (config.index < 0 ||
+               (!m_maps.maps().empty() &&
+                static_cast<std::size_t>(config.index) >= m_maps.maps().size()) ||
+               (m_maps.maps().empty() && config.index != 0)) {
+        error = std::format("map index {} is out of range", config.index);
+        return false;
+    } else {
+        m_index = config.index;
     }
     fitCurrent();
     return true;

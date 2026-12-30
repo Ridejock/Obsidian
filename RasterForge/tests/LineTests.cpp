@@ -196,12 +196,34 @@ void plotVisibleReference(RasterForge::Framebuffer& fb, int x0, int y0, int x1, 
                           RasterForge::Color color)
 {
     const RefSetup setup_ = makeRef(x0, y0, x1, y1);
-    const RasterForge::LineVisibleRange range_ =
-        RasterForge::visibleLineRange(fb, RasterForge::LinePoint{x0, y0}, RasterForge::LinePoint{x1, y1});
-    if (!range_.visible) {
+    if (setup_.major == 0) {
+        if (setup_.x0 >= 0 && setup_.y0 >= 0 && setup_.x0 < fb.width() && setup_.y0 < fb.height()) {
+            fb.setPixel(static_cast<int>(setup_.x0), static_cast<int>(setup_.y0), color);
+        }
         return;
     }
-    for (std::uint64_t k_ = range_.first; k_ <= range_.last; ++k_) {
+
+    // Independent visibility: the major axis moves one pixel per step, so only
+    // the steps whose major coordinate lands in the buffer can be visible.
+    // This does not use the implementation's reported range.
+    const std::int64_t origin_ = setup_.steep ? setup_.y0 : setup_.x0;
+    const int limit_ = setup_.steep ? fb.height() : fb.width();
+    std::uint64_t first_ = 0;
+    std::uint64_t last_ = setup_.major;
+    if (origin_ >= limit_ || origin_ + static_cast<std::int64_t>(setup_.major) < 0) {
+        return;
+    }
+    if (origin_ < 0) {
+        first_ = static_cast<std::uint64_t>(-origin_);
+    }
+    const std::int64_t lastCoord_ = static_cast<std::int64_t>(limit_ - 1) - origin_;
+    if (lastCoord_ < static_cast<std::int64_t>(setup_.major)) {
+        last_ = static_cast<std::uint64_t>(lastCoord_);
+    }
+    if (first_ > last_) {
+        return;
+    }
+    for (std::uint64_t k_ = first_; k_ <= last_; ++k_) {
         std::int64_t x_ = 0;
         std::int64_t y_ = 0;
         refPixel(setup_, k_, x_, y_);
@@ -348,6 +370,19 @@ TEST(ExtremeZoomVisibleStepsStayBoundedByFramebuffer)
         CHECK(range_.last - range_.first + 1u <= bound_);
         CHECK(range_.major > 65535u);
         CHECK_EQ(range_.fractionBits, 32u);
+
+        fb_->fillRaw(kPad);
+        fb_->clear(kClear);
+        CHECK(RasterForge::drawLine(*fb_, from_.x, from_.y, to_.x, to_.y, kInk));
+        CHECK(!inkPixels(*fb_).empty());
+        CHECK(paddingUntouched(*fb_));
+
+        auto ref_ = RasterForge::Framebuffer::tryCreate(fb_->width(), fb_->height(), fb_->pitchPixels());
+        CHECK(ref_.has_value());
+        ref_->fillRaw(kPad);
+        ref_->clear(kClear);
+        plotVisibleReference(*ref_, from_.x, from_.y, to_.x, to_.y, kInk);
+        CHECK(sameImage(*fb_, *ref_));
     }
 }
 
@@ -419,6 +454,17 @@ TEST(PrecisionThreshold65535And65536)
     const std::uint64_t accumulated_ = 0x80000000ull + maxSpan_ * step_;
     CHECK(accumulated_ >= maxSpan_ * step_);
     CHECK_EQ(accumulated_ >> 32, maxSpan_);
+}
+
+TEST(ClippedVerticalLineDoesNotAdvancePastTheBuffer)
+{
+    auto fb_ = RasterForge::Framebuffer::tryCreate(8, 6);
+    CHECK(fb_.has_value());
+    fb_->clear(kClear);
+    CHECK(RasterForge::drawLine(*fb_, 2, 3, 2, 10, kInk));
+    CHECK(hasPixel(*fb_, 2, 3));
+    CHECK(hasPixel(*fb_, 2, 5));
+    CHECK(!inkPixels(*fb_).empty());
 }
 
 TEST(PitchPaddingRemainsUntouched)

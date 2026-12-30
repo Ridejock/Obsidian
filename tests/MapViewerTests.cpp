@@ -19,6 +19,7 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #ifndef OBSIDIAN_MAPVIEW_PATH
 #error "OBSIDIAN_MAPVIEW_PATH must name the map viewer executable"
@@ -171,6 +172,67 @@ TEST(MapviewPrintsEveryDiagnosticToTerminal)
     CHECK(err_.find("VERTEXES") != std::string::npos);
     CHECK(err_.find("required lump is missing") != std::string::npos);
     CHECK(std::filesystem::exists(ppmFile_.path));
+}
+
+int runMapview(const std::string& args, const std::filesystem::path& errPath,
+               const std::filesystem::path& outPath)
+{
+    std::string command_ = "\"";
+    command_ += OBSIDIAN_MAPVIEW_PATH;
+    command_ += "\" ";
+    command_ += args;
+    command_ += " > \"";
+    command_ += outPath.string();
+    command_ += "\" 2> \"";
+    command_ += errPath.string();
+    command_ += "\"";
+#ifdef _WIN32
+    command_ = "\"" + command_ + "\"";
+#endif
+    return decodeExit(std::system(command_.c_str()));
+}
+
+TEST(MapviewRejectsUnknownMapAndOutOfRangeIndex)
+{
+    auto first_ = MapBytes::squareMap("MAP01", 0, 0, 8);
+    auto second_ = MapBytes::squareMap("E1M1", 16, 0, 8);
+    std::vector<WadBytes::LumpSpec> lumps_;
+    lumps_.insert(lumps_.end(), first_.begin(), first_.end());
+    lumps_.insert(lumps_.end(), second_.begin(), second_.end());
+    auto wad_ = WadBytes::build("PWAD", lumps_);
+    const TempFile wadFile_(WadBytes::uniqueTempPath("obsidian-mapview-select"));
+    const TempFile errFile_(WadBytes::uniqueTempPath("obsidian-mapview-select-err"));
+    const TempFile outFile_(WadBytes::uniqueTempPath("obsidian-mapview-select-out"));
+    const TempFile ppmFile_(WadBytes::uniqueTempPath("obsidian-mapview-select-ppm"));
+    CHECK(WadBytes::writeFile(wadFile_.path, wad_));
+
+    const std::string unknown_ = "--headless --map NOSUCH --output \"" + ppmFile_.path.string() +
+                                 "\" \"" + wadFile_.path.string() + "\"";
+    CHECK(runMapview(unknown_, errFile_.path, outFile_.path) != 0);
+    const std::string unknownErr_ = readAll(errFile_.path);
+    CHECK(unknownErr_.find("unknown map") != std::string::npos);
+
+    const std::string badIndex_ = "--headless --index 9 --output \"" + ppmFile_.path.string() +
+                                  "\" \"" + wadFile_.path.string() + "\"";
+    CHECK(runMapview(badIndex_, errFile_.path, outFile_.path) != 0);
+    CHECK(readAll(errFile_.path).find("out of range") != std::string::npos);
+
+    const std::string caseName_ = "--headless --map e1m1 --output \"" + ppmFile_.path.string() +
+                                  "\" \"" + wadFile_.path.string() + "\"";
+    CHECK_EQ(runMapview(caseName_, errFile_.path, outFile_.path), 0);
+    CHECK(readAll(outFile_.path).find("E1M1") != std::string::npos);
+}
+
+TEST(MapviewPrintsUsageToStderrOnCliError)
+{
+    const TempFile errFile_(WadBytes::uniqueTempPath("obsidian-mapview-cli-err"));
+    const TempFile outFile_(WadBytes::uniqueTempPath("obsidian-mapview-cli-out"));
+    CHECK(runMapview("--bogus", errFile_.path, outFile_.path) != 0);
+    const std::string err_ = readAll(errFile_.path);
+    CHECK(err_.find("unknown argument") != std::string::npos);
+    CHECK(err_.find("Usage:") != std::string::npos);
+    CHECK(err_.find("Up/Down and WASD pan") != std::string::npos);
+    CHECK(readAll(outFile_.path).empty());
 }
 
 TEST(MapViewerCliRequiresWad)

@@ -7,6 +7,7 @@
 #include <Map/MapSet.h>
 #include <Resources/ResourceManager.h>
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -54,7 +55,8 @@ TEST(MixedGroupLookupIsNotUsed)
     auto first_ = MapBytes::squareMap("MAP01", 0, 0, 8);
     // A later VERTEXES lump outside the group must not replace the group's vertices.
     first_.push_back(MapBytes::lump("PLAYPAL", WadBytes::filled(4, 0)));
-    first_.push_back(MapBytes::lump("VERTEXES", MapBytes::vertices({{99, 99}})));
+    first_.push_back(MapBytes::lump(
+        "VERTEXES", MapBytes::vertices({{std::int16_t{99}, std::int16_t{99}}})));
     auto wad_ = WadBytes::build("PWAD", first_);
     Resources::ResourceManager manager_;
     Resources::WadError error_;

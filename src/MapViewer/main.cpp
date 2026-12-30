@@ -14,14 +14,14 @@
 
 namespace {
 
-void printUsage()
+void printUsage(std::FILE* out)
 {
-    std::puts("Obsidian map viewer");
-    std::puts("Usage: obsidian-mapview [--wad] <file.wad> [more.wad ...]");
-    std::puts("                       [--map NAME] [--index N] [--width N] [--height N]");
-    std::puts("                       [--headless] [--output path.ppm] [--frames N]");
-    std::puts("Controls: Left/Right or [/] cycle maps, arrows/WASD pan, drag to pan,");
-    std::puts("          wheel/+/- zoom toward the cursor, F fit, R/Home reset, Escape quit.");
+    std::fprintf(out, "Obsidian map viewer\n");
+    std::fprintf(out, "Usage: obsidian-mapview [--wad] <file.wad> [more.wad ...]\n");
+    std::fprintf(out, "                       [--map NAME] [--index N] [--width N] [--height N]\n");
+    std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
+    std::fprintf(out, "Controls: Left/Right or [/] cycle maps, Up/Down and WASD pan, drag to pan,\n");
+    std::fprintf(out, "          wheel/+/- zoom toward the cursor, F fit, R/Home reset, Escape quit.\n");
 }
 
 } // namespace
@@ -32,11 +32,11 @@ int main(int argc, char** argv)
     std::string error_;
     if (!Obsidian::parseMapViewerArgs(argc, argv, config_, error_)) {
         if (error_ == "help") {
-            printUsage();
+            printUsage(stdout);
             return 0;
         }
         std::fprintf(stderr, "%s\n", error_.c_str());
-        printUsage();
+        printUsage(stderr);
         return 1;
     }
 

@@ -294,8 +294,10 @@ bool drawFixedPointDda(Framebuffer& dest, LinePoint from, LinePoint to, Color co
     bool wrote_ = false;
 
     // One loop, parameterised by fraction width. Entered at the first visible
-    // step of the original unclipped accumulator.
-    for (std::uint64_t i_ = first_; i_ < setup_.major && i_ <= last_; ++i_) {
+    // step of the original unclipped accumulator. Advance only while another
+    // visible pixel remains, then write the last visible pixel after the loop
+    // so the pointer never steps past the allocation.
+    for (std::uint64_t i_ = first_; i_ < last_; ++i_) {
         writePixel(pixel_, color);
         wrote_ = true;
         fraction_ += setup_.step;
@@ -303,10 +305,8 @@ bool drawFixedPointDda(Framebuffer& dest, LinePoint from, LinePoint to, Color co
         fraction_ &= setup_.fractionMask;
         pixel_ += majorStep_ + (minorStep_ & -carry_);
     }
-    if (last_ == setup_.major) {
-        writePixel(pixel_, color);
-        wrote_ = true;
-    }
+    writePixel(pixel_, color);
+    wrote_ = true;
     return wrote_;
 }
 
