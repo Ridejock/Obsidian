@@ -405,18 +405,18 @@ jobs:
 
       - name: RasterForge standalone
         run: |
-          cmake -S RasterForge -B build/rasterforge -G Ninja -DCMAKE_BUILD_TYPE=Release -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+          cmake -S RasterForge -B build/rasterforge -G Ninja -DCMAKE_BUILD_TYPE=Debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
           cmake --build build/rasterforge
           ctest --test-dir build/rasterforge --output-on-failure
 
       - name: Configure
-        run: cmake --preset release -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
+        run: cmake --preset debug -DOBSIDIAN_WARNINGS_AS_ERRORS=ON
 
       - name: Build
-        run: cmake --build --preset release
+        run: cmake --build --preset debug
 
       - name: Bench hashes
         run: |
-          ./build/release/bin/obsidian-bench --hash --frames 1 --warmup 0 --scalar --width 320 --height 200
-          ./build/release/bin/obsidian-bench --hash --frames 1 --warmup 0 --path neon --width 320 --height 200
+          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --scalar --width 320 --height 200
+          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --path neon --width 320 --height 200
 

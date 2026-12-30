@@ -5,6 +5,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
 #include <intrin.h>
@@ -39,14 +40,30 @@ void cpuid(int leaf, int subleaf, int regs[4])
 }
 #endif
 
+[[nodiscard]] std::string envValue(const char* name)
+{
+#if defined(_MSC_VER)
+    char* value_ = nullptr;
+    std::size_t length_ = 0;
+    if (_dupenv_s(&value_, &length_, name) != 0 || value_ == nullptr) {
+        return {};
+    }
+    std::string result_(value_);
+    std::free(value_);
+    return result_;
+#else
+    const char* value_ = std::getenv(name);
+    return value_ != nullptr ? std::string(value_) : std::string{};
+#endif
+}
+
 [[nodiscard]] bool envFlag(const char* name)
 {
-    const char* value_ = std::getenv(name);
-    if (value_ == nullptr || value_[0] == '\0') {
+    const std::string value_ = envValue(name);
+    if (value_.empty()) {
         return false;
     }
-    return std::strcmp(value_, "0") != 0 && std::strcmp(value_, "false") != 0 &&
-           std::strcmp(value_, "FALSE") != 0;
+    return value_ != "0" && value_ != "false" && value_ != "FALSE";
 }
 
 } // namespace
@@ -82,26 +99,26 @@ void applyRasterPathFromEnvironment()
         g_requested = RasterPath::Scalar;
         return;
     }
-    const char* path_ = std::getenv("OBSIDIAN_RASTER_PATH");
-    if (path_ == nullptr || path_[0] == '\0') {
-        path_ = std::getenv("RASTERFORGE_PATH");
+    std::string path_ = envValue("OBSIDIAN_RASTER_PATH");
+    if (path_.empty()) {
+        path_ = envValue("RASTERFORGE_PATH");
     }
-    if (path_ == nullptr || path_[0] == '\0') {
+    if (path_.empty()) {
         return;
     }
-    if (std::strcmp(path_, "scalar") == 0) {
+    if (path_ == "scalar") {
         g_requested = RasterPath::Scalar;
-    } else if (std::strcmp(path_, "fixed16") == 0) {
+    } else if (path_ == "fixed16") {
         g_requested = RasterPath::Fixed16;
-    } else if (std::strcmp(path_, "fixed32") == 0) {
+    } else if (path_ == "fixed32") {
         g_requested = RasterPath::Fixed32;
-    } else if (std::strcmp(path_, "sse2") == 0) {
+    } else if (path_ == "sse2") {
         g_requested = RasterPath::Sse2;
-    } else if (std::strcmp(path_, "avx2") == 0) {
+    } else if (path_ == "avx2") {
         g_requested = RasterPath::Avx2;
-    } else if (std::strcmp(path_, "neon") == 0) {
+    } else if (path_ == "neon") {
         g_requested = RasterPath::Neon;
-    } else if (std::strcmp(path_, "auto") == 0) {
+    } else if (path_ == "auto") {
         g_requested = RasterPath::Auto;
     }
 }
