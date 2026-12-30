@@ -28,10 +28,12 @@ public:
 
 private:
     bool m_available = false;
+#if defined(__linux__)
     int m_cycles = -1;
     int m_instructions = -1;
     int m_cacheMisses = -1;
     int m_branchMisses = -1;
+#endif
 };
 
 } // namespace BenchPerf
