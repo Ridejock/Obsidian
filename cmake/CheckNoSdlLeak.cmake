@@ -22,6 +22,7 @@ set(public_roots
     "${OBSIDIAN_SOURCE_DIR}/View"
     "${OBSIDIAN_SOURCE_DIR}/Render"
     "${OBSIDIAN_SOURCE_DIR}/Simulation"
+    "${OBSIDIAN_SOURCE_DIR}/Content"
     "${OBSIDIAN_SOURCE_DIR}/include"
 )
 
@@ -285,6 +286,23 @@ file(GLOB_RECURSE simulation_sources
 )
 foreach(src IN LISTS simulation_sources)
     obsidian_scan_simulation_file("${src}")
+    file(READ "${src}" contents)
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"]Content")
+        message(SEND_ERROR "Content include found in ${src}")
+        set(failed TRUE)
+    endif()
+endforeach()
+
+file(GLOB_RECURSE content_headers
+    "${OBSIDIAN_SOURCE_DIR}/Content/include/*.h"
+    "${OBSIDIAN_SOURCE_DIR}/Content/include/*.hpp"
+)
+foreach(header IN LISTS content_headers)
+    file(READ "${header}" contents)
+    if(contents MATCHES "#[ \t]*include[ \t]*[<\"][^>\"]*[Jj]son" OR contents MATCHES "nlohmann")
+        message(SEND_ERROR "JSON type leaked into public Content header ${header}")
+        set(failed TRUE)
+    endif()
 endforeach()
 
 file(GLOB platform_headers "${OBSIDIAN_SOURCE_DIR}/include/Obsidian/*.h")

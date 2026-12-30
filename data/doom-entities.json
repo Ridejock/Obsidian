@@ -1,0 +1,74 @@
+[
+    {
+        "schema_version": 1,
+        "id": "doom_barrel",
+        "components": {
+            "collider": { "radius": 10.0, "height": 42.0, "solid": true },
+            "motion": { "gravity": true },
+            "visual": { "sprite": "BAR1", "animation": "idle", "full_bright": false }
+        }
+    },
+    {
+        "schema_version": 1,
+        "id": "doom_column",
+        "components": {
+            "collider": { "radius": 16.0, "height": 48.0, "solid": true },
+            "visual": { "sprite": "COLU", "animation": "idle", "full_bright": false }
+        }
+    },
+    {
+        "schema_version": 1,
+        "id": "doom_lamp",
+        "components": {
+            "collider": { "radius": 16.0, "height": 48.0, "solid": true },
+            "visual": { "sprite": "COL1", "animation": "idle", "full_bright": false }
+        }
+    },
+    {
+        "schema_version": 1,
+        "id": "doom_tree",
+        "components": {
+            "collider": { "radius": 16.0, "height": 48.0, "solid": true },
+            "visual": { "sprite": "TRE1", "animation": "idle", "full_bright": false }
+        }
+    },
+    {
+        "schema_version": 1,
+        "id": "doom_tall_tree",
+        "components": {
+            "collider": { "radius": 32.0, "height": 128.0, "solid": true },
+            "visual": { "sprite": "TRE2", "animation": "idle", "full_bright": false }
+        }
+    },
+    {
+        "schema_version": 1,
+        "id": "doom_candle",
+        "components": {
+            "visual": { "sprite": "CAND", "animation": "idle", "full_bright": true }
+        }
+    },
+    {
+        "schema_version": 1,
+        "id": "doom_candelabra",
+        "components": {
+            "collider": { "radius": 16.0, "height": 16.0, "solid": true },
+            "visual": { "sprite": "CBRA", "animation": "idle", "full_bright": true }
+        }
+    },
+    {
+        "schema_version": 1,
+        "id": "doom_torch",
+        "components": {
+            "collider": { "radius": 16.0, "height": 16.0, "solid": true },
+            "visual": { "sprite": "TBLU", "animation": "idle", "full_bright": true }
+        }
+    },
+    {
+        "schema_version": 1,
+        "id": "doom_burning_barrel",
+        "components": {
+            "collider": { "radius": 16.0, "height": 16.0, "solid": true },
+            "visual": { "sprite": "FCAN", "animation": "idle", "full_bright": true }
+        }
+    }
+]

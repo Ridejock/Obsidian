@@ -6,6 +6,7 @@
 #include <Map/Bsp.h>
 
 #include <cctype>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 
@@ -26,48 +27,48 @@ namespace {
     return catalog.findSprite(name) != nullptr || catalog.findPatch(name) != nullptr;
 }
 
-void addFrame(Render::SpriteDef& def, std::string patch, int rotation, bool mirror)
+void addFrame(Render::SpriteDef& def, std::string patch, int frameIndex, int rotation, bool mirror)
 {
     Render::SpriteFrameDef frame_;
     frame_.patch = std::move(patch);
-    frame_.frame = 0;
+    frame_.frame = frameIndex;
     frame_.rotation = rotation;
     frame_.mirror = mirror;
     def.frames.push_back(std::move(frame_));
 }
 
-void discoverSprite(const Graphics::Catalog& catalog, std::string_view spriteName,
-                    Render::SpriteDef& def, std::vector<std::string>& notes)
+void discoverSpriteLetter(const Graphics::Catalog& catalog, std::string_view spriteName, char frame,
+                          int frameIndex, Render::SpriteDef& def, std::vector<std::string>& notes)
 {
     def.name = std::string(spriteName);
-    const std::string prefix_ = upperCopy(spriteName) + "A";
+    const std::string prefix_ = upperCopy(spriteName) + frame;
     const std::string any_ = prefix_ + "0";
     if (spriteExists(catalog, any_)) {
-        addFrame(def, any_, 0, false);
+        addFrame(def, any_, frameIndex, 0, false);
         return;
     }
     bool found_ = false;
     for (int rot_ = 1; rot_ <= 8; ++rot_) {
         const std::string direct_ = prefix_ + static_cast<char>('0' + rot_);
         if (spriteExists(catalog, direct_)) {
-            addFrame(def, direct_, rot_, false);
+            addFrame(def, direct_, frameIndex, rot_, false);
             found_ = true;
             continue;
         }
         bool paired_ = false;
         for (int other_ = 1; other_ <= 8; ++other_) {
-            const std::string pair_ =
-                prefix_ + static_cast<char>('0' + rot_) + "A" + static_cast<char>('0' + other_);
-            const std::string swapped_ =
-                prefix_ + static_cast<char>('0' + other_) + "A" + static_cast<char>('0' + rot_);
+            const std::string pair_ = prefix_ + static_cast<char>('0' + rot_) + frame +
+                                      static_cast<char>('0' + other_);
+            const std::string swapped_ = prefix_ + static_cast<char>('0' + other_) + frame +
+                                         static_cast<char>('0' + rot_);
             if (spriteExists(catalog, pair_)) {
-                addFrame(def, pair_, rot_, false);
+                addFrame(def, pair_, frameIndex, rot_, false);
                 paired_ = true;
                 found_ = true;
                 break;
             }
             if (spriteExists(catalog, swapped_)) {
-                addFrame(def, swapped_, rot_, true);
+                addFrame(def, swapped_, frameIndex, rot_, true);
                 paired_ = true;
                 found_ = true;
                 break;
@@ -75,9 +76,15 @@ void discoverSprite(const Graphics::Catalog& catalog, std::string_view spriteNam
         }
         (void)paired_;
     }
-    if (!found_) {
+    if (!found_ && frameIndex == 0) {
         notes.push_back(std::string("missing sprite ") + std::string(spriteName));
     }
+}
+
+void discoverSprite(const Graphics::Catalog& catalog, std::string_view spriteName,
+                    Render::SpriteDef& def, std::vector<std::string>& notes)
+{
+    discoverSpriteLetter(catalog, spriteName, 'A', 0, def, notes);
 }
 
 } // namespace
@@ -175,12 +182,49 @@ bool loadViewerSpriteData(const std::filesystem::path& thingsPath,
     return true;
 }
 
+void discoverSpriteFrames(const Graphics::Catalog& catalog, std::string_view spriteName, char frame,
+                          int frameIndex, Render::SpriteDef& def, std::vector<std::string>& notes)
+{
+    discoverSpriteLetter(catalog, spriteName, frame, frameIndex, def, notes);
+}
+
+int spriteRotationFromView(double viewAngle, double spriteYaw)
+{
+    double relative_ = viewAngle - spriteYaw;
+    if (!std::isfinite(relative_)) {
+        relative_ = 0.0;
+    }
+    relative_ += 22.5;
+    relative_ = std::fmod(relative_, 360.0);
+    if (!std::isfinite(relative_)) {
+        relative_ = 0.0;
+    }
+    if (relative_ < 0.0) {
+        relative_ += 360.0;
+    }
+    if (relative_ >= 360.0) {
+        relative_ = 0.0;
+    }
+    int rotation_ = 1 + static_cast<int>(relative_ / 45.0);
+    if (rotation_ < 1) {
+        rotation_ = 1;
+    }
+    if (rotation_ > 8) {
+        rotation_ = 8;
+    }
+    return rotation_;
+}
+
 void buildMapSprites(const Map::Level& level, const Graphics::Catalog& catalog,
                      const ViewerSpriteData& data, std::vector<Render::SpriteDef>& defs,
-                     std::vector<Render::SpriteInstance>& sprites, std::vector<std::string>& notes)
+                     std::vector<Render::SpriteInstance>& sprites, std::vector<std::string>& notes,
+                     std::vector<int>* thingTypes)
 {
     defs.clear();
     sprites.clear();
+    if (thingTypes != nullptr) {
+        thingTypes->clear();
+    }
     std::unordered_map<std::string, int> index_;
     for (const Map::Thing& thing_ : level.things()) {
         const auto found_ = data.things.find(static_cast<int>(thing_.type));
@@ -218,6 +262,9 @@ void buildMapSprites(const Map::Level& level, const Graphics::Catalog& catalog,
             }
         }
         sprites.push_back(sprite_);
+        if (thingTypes != nullptr) {
+            thingTypes->push_back(static_cast<int>(thing_.type));
+        }
     }
 }
 

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <Simulation/Config.h>
+#include <Simulation/Entity.h>
 #include <Simulation/World.h>
 
 #include <cstdint>
@@ -22,6 +23,10 @@ struct MoveCommand {
 };
 
 struct PlayerState {
+    // Published snapshot of the registry Transform. The registry is the only
+    // authoritative store. Tests and the camera read these fields; simulation
+    // writes them back to the player entity after every mutation.
+    EntityId id;
     double x = 0.0;
     double y = 0.0;
     double z = 0.0;

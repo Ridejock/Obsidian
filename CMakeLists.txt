@@ -61,6 +61,9 @@ add_subdirectory(Render)
 set(SIMULATION_BUILD_TESTS ${OBSIDIAN_BUILD_TESTS} CACHE BOOL "" FORCE)
 add_subdirectory(Simulation)
 
+set(CONTENT_BUILD_TESTS ${OBSIDIAN_BUILD_TESTS} CACHE BOOL "" FORCE)
+add_subdirectory(Content)
+
 include(cmake/Dependencies.cmake)
 add_subdirectory(src)
 

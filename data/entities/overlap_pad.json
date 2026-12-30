@@ -1,0 +1,15 @@
+{
+    "schema_version": 1,
+    "id": "overlap_pad",
+    "components": {
+        "trigger": {
+            "radius": 28.0,
+            "height": 56.0
+        },
+        "visual": {
+            "sprite": "PAD_",
+            "animation": "idle",
+            "full_bright": true
+        }
+    }
+}

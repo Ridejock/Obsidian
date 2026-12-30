@@ -1,0 +1,24 @@
+{
+    "schema_version": 1,
+    "id": "patrol_drone",
+    "components": {
+        "collider": {
+            "radius": 12.0,
+            "height": 40.0,
+            "solid": true
+        },
+        "motion": {
+            "gravity": true
+        },
+        "visual": {
+            "sprite": "DRON",
+            "animation": "idle",
+            "full_bright": false
+        },
+        "script": {
+            "kind": "patrol",
+            "speed": 48.0,
+            "points": [[96.0, 64.0], [200.0, 64.0], [200.0, 180.0], [96.0, 180.0]]
+        }
+    }
+}

@@ -315,17 +315,16 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
         }
         const ResolvedSide& resolved_ = m_sides[sideIndex];
         const Map::Sidedef& side_ = level.sidedefs()[sideIndex];
-        if (upper && resolved_.upper.missing) {
-            rememberMissing(m_missingTextures,
-                            resolved_.upper.absent ? std::string_view("-") : side_.upperTexture);
+        // "-" and empty names mean no texture, matching Doom. They are not
+        // missing resources, even when an exposed upper or lower needs one.
+        if (upper && resolved_.upper.missing && !resolved_.upper.absent) {
+            rememberMissing(m_missingTextures, side_.upperTexture);
         }
-        if (lower && resolved_.lower.missing) {
-            rememberMissing(m_missingTextures,
-                            resolved_.lower.absent ? std::string_view("-") : side_.lowerTexture);
+        if (lower && resolved_.lower.missing && !resolved_.lower.absent) {
+            rememberMissing(m_missingTextures, side_.lowerTexture);
         }
-        if (middle && resolved_.middle.missing) {
-            rememberMissing(m_missingTextures,
-                            resolved_.middle.absent ? std::string_view("-") : side_.middleTexture);
+        if (middle && resolved_.middle.missing && !resolved_.middle.absent) {
+            rememberMissing(m_missingTextures, side_.middleTexture);
         }
     };
 

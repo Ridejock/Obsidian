@@ -4,9 +4,12 @@
 #pragma once
 
 #include "CollisionWorld.h"
+#include "EntityMap.h"
 #include "InteractiveMap.h"
 #include "MapView.h"
 #include "SpriteLoad.h"
+
+#include <Content/Definitions.h>
 
 #include <Graphics/Catalog.h>
 #include <Map/Bsp.h>
@@ -20,6 +23,7 @@
 
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Obsidian {
@@ -78,6 +82,7 @@ struct MapViewerConfig {
     // Degrees of yaw per mouse pixel. Default 0.15.
     double mouseSensitivity = 0.15;
     bool synthetic = false;
+    bool syntheticEntities = false;
     double useReach = 64.0;
 };
 
@@ -113,6 +118,12 @@ public:
     [[nodiscard]] std::string statusLine() const;
     [[nodiscard]] const std::string& playerModeNote() const { return m_playerModeNote; }
     [[nodiscard]] const Render::FrameStats& stats() const { return m_stats; }
+    [[nodiscard]] std::size_t liveEntityCount() const { return m_simulator.registry().liveCount(); }
+    [[nodiscard]] Simulation::EntityId playerId() const { return m_simulator.playerId(); }
+    [[nodiscard]] std::vector<Simulation::EntityId> liveEntityIds() const;
+    [[nodiscard]] std::size_t spriteInstanceCount() const { return m_sprites.size(); }
+    [[nodiscard]] int overlapEnterCount() const { return m_overlapEnters; }
+    [[nodiscard]] int overlapExitCount() const { return m_overlapExits; }
     void writeDiagnostics() const;
     void fitCurrent();
 
@@ -130,7 +141,10 @@ private:
     void prepareScene();
     void applyDynamicHeights();
     void reanchorSprites();
+    void applyEntitySprites();
     void loadViewerData();
+    void loadEntityDefinitions();
+    void spawnWorldEntities();
     [[nodiscard]] std::filesystem::path resolveDataFile(const std::filesystem::path& requested,
                                                         std::string_view fallback) const;
 
@@ -166,6 +180,16 @@ private:
     ViewerSpriteData m_spriteData;
     std::vector<Render::SpriteDef> m_spriteDefs;
     std::vector<Render::SpriteInstance> m_sprites;
+    std::vector<Render::SpriteInstance> m_staticSprites;
+    std::vector<int> m_staticThingTypes;
+    std::unordered_map<std::string, int> m_spriteIndex;
+    Simulation::DefinitionTable m_entityDefinitions;
+    std::unordered_map<int, std::string> m_doomEntityThings;
+    bool m_entityWorld = false;
+    bool m_entitiesSpawned = false;
+    int m_overlapEvents = 0;
+    int m_overlapEnters = 0;
+    int m_overlapExits = 0;
     std::uint64_t m_appliedHeightVersion = 0;
     std::filesystem::path m_spritesPath;
     std::filesystem::path m_animsPath;
