@@ -112,12 +112,18 @@ inline std::vector<WadBytes::LumpSpec> clockwiseSquareMap(std::string_view marke
     MapBytes::SegSpec g2_{2, 3, static_cast<std::int16_t>(-16384), 2, 0, 0};
     MapBytes::SegSpec g3_{3, 0, static_cast<std::int16_t>(-32768), 3, 0, 0};
     const std::int16_t mid_ = static_cast<std::int16_t>(size / 2);
+    const std::int16_t zero_ = 0;
     return {
         MapBytes::marker(markerName),
-        MapBytes::lump("THINGS", MapBytes::things({MapBytes::ThingSpec{mid_, mid_, 0, 1, 7}})),
+        MapBytes::lump("THINGS", MapBytes::things({MapBytes::ThingSpec{
+                                     mid_, mid_, zero_, static_cast<std::int16_t>(1),
+                                     static_cast<std::int16_t>(7)}})),
         MapBytes::lump("LINEDEFS", MapBytes::linedefs({west_, north_, east_, south_})),
         MapBytes::lump("SIDEDEFS", MapBytes::sidedefs({s0_, s1_, s2_, s3_})),
-        MapBytes::lump("VERTEXES", MapBytes::vertices({{0, 0}, {0, size}, {size, size}, {size, 0}})),
+        MapBytes::lump("VERTEXES", MapBytes::vertices({{zero_, zero_},
+                                                       {zero_, size},
+                                                       {size, size},
+                                                       {size, zero_}})),
         MapBytes::lump("SEGS", MapBytes::segs({g0_, g1_, g2_, g3_})),
         MapBytes::lump("SSECTORS", MapBytes::subsectors({MapBytes::SubsectorSpec{4, 0}})),
         MapBytes::lump("NODES", {}),
@@ -201,23 +207,27 @@ inline std::vector<WadBytes::LumpSpec> clockwiseSplitMap()
     root_.leftChild = static_cast<std::uint16_t>(MapBytes::kLeaf | 0);
     return {
         MapBytes::marker("MAP01"),
-        MapBytes::lump("THINGS", MapBytes::things({MapBytes::ThingSpec{32, 64, 0, 1, 7}})),
+        MapBytes::lump("THINGS", MapBytes::things({MapBytes::ThingSpec{
+                                     static_cast<std::int16_t>(32), static_cast<std::int16_t>(64),
+                                     static_cast<std::int16_t>(0), static_cast<std::int16_t>(1),
+                                     static_cast<std::int16_t>(7)}})),
         MapBytes::lump("LINEDEFS",
                        MapBytes::linedefs({west_, northW_, mid_, southW_, northE_, east_, southE_})),
         MapBytes::lump("SIDEDEFS", MapBytes::sidedefs({wall_, wall_, portalFront_, wall_, portalBack_,
                                                        eastSide_, eastSide_, eastSide_})),
-        MapBytes::lump("VERTEXES", MapBytes::vertices({{0, 0},
-                                                       {0, 128},
-                                                       {64, 128},
-                                                       {64, 0},
-                                                       {128, 128},
-                                                       {128, 0}})),
+        MapBytes::lump("VERTEXES",
+                       MapBytes::vertices({{static_cast<std::int16_t>(0), static_cast<std::int16_t>(0)},
+                                           {static_cast<std::int16_t>(0), static_cast<std::int16_t>(128)},
+                                           {static_cast<std::int16_t>(64), static_cast<std::int16_t>(128)},
+                                           {static_cast<std::int16_t>(64), static_cast<std::int16_t>(0)},
+                                           {static_cast<std::int16_t>(128), static_cast<std::int16_t>(128)},
+                                           {static_cast<std::int16_t>(128), static_cast<std::int16_t>(0)}})),
         MapBytes::lump("SEGS", MapBytes::segs({
-                                   MapBytes::SegSpec{0, 1, 16384, 0, 0, 0},
+                                   MapBytes::SegSpec{0, 1, static_cast<std::int16_t>(16384), 0, 0, 0},
                                    MapBytes::SegSpec{1, 2, 0, 1, 0, 0},
                                    MapBytes::SegSpec{2, 3, static_cast<std::int16_t>(-16384), 2, 0, 0},
                                    MapBytes::SegSpec{3, 0, static_cast<std::int16_t>(-32768), 3, 0, 0},
-                                   MapBytes::SegSpec{3, 2, 16384, 2, 1, 0},
+                                   MapBytes::SegSpec{3, 2, static_cast<std::int16_t>(16384), 2, 1, 0},
                                    MapBytes::SegSpec{2, 4, 0, 4, 0, 0},
                                    MapBytes::SegSpec{4, 5, static_cast<std::int16_t>(-16384), 5, 0, 0},
                                    MapBytes::SegSpec{5, 3, static_cast<std::int16_t>(-32768), 6, 0, 0},

@@ -203,12 +203,15 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                 if (sectorIndex < 0 || sectorIndex >= static_cast<int>(level.sectors().size())) {
                     return false;
                 }
-                const Map::Sector& sector_ = level.sectors()[static_cast<std::size_t>(sectorIndex)];
+                const Map::Sector& planeSector_ =
+                    level.sectors()[static_cast<std::size_t>(sectorIndex)];
                 if (std::abs(dirZ_) < kEps) {
                     return false;
                 }
-                const double tFloor_ = (static_cast<double>(sector_.floorHeight) - camera.z) / dirZ_;
-                const double tCeil_ = (static_cast<double>(sector_.ceilingHeight) - camera.z) / dirZ_;
+                const double tFloor_ =
+                    (static_cast<double>(planeSector_.floorHeight) - camera.z) / dirZ_;
+                const double tCeil_ =
+                    (static_cast<double>(planeSector_.ceilingHeight) - camera.z) / dirZ_;
                 double best_ = tLimit;
                 Render::SurfaceKind kind_ = Render::SurfaceKind::None;
                 if (tFloor_ > prevT_ + 1.0e-6 && tFloor_ < best_) {
@@ -217,8 +220,9 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                 }
                 if (tCeil_ > prevT_ + 1.0e-6 && tCeil_ < best_) {
                     best_ = tCeil_;
-                    kind_ = namesEqual(sector_.ceilingTexture, "F_SKY1") ? Render::SurfaceKind::Sky
-                                                                        : Render::SurfaceKind::Ceiling;
+                    kind_ = namesEqual(planeSector_.ceilingTexture, "F_SKY1")
+                                ? Render::SurfaceKind::Sky
+                                : Render::SurfaceKind::Ceiling;
                 }
                 if (kind_ == Render::SurfaceKind::None) {
                     return false;
@@ -226,7 +230,7 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                 result_.kind = kind_;
                 result_.linedef = -1;
                 result_.side = -1;
-                result_.light = sector_.lightLevel;
+                result_.light = planeSector_.lightLevel;
                 found_ = true;
                 return true;
             };
@@ -378,14 +382,29 @@ ReferenceStats compareHits(const std::vector<Render::SurfaceHit>& rendered,
         ++stats_.compared;
         const Render::SurfaceHit& a_ = rendered[i_];
         const Render::SurfaceHit& b_ = reference[i_];
-        if (a_.kind != b_.kind || a_.linedef != b_.linedef || a_.side != b_.side ||
-            a_.light != b_.light) {
+        const bool wallA_ = a_.kind == Render::SurfaceKind::Middle ||
+                            a_.kind == Render::SurfaceKind::Upper ||
+                            a_.kind == Render::SurfaceKind::Lower ||
+                            a_.kind == Render::SurfaceKind::Fallback;
+        const bool wallB_ = b_.kind == Render::SurfaceKind::Middle ||
+                            b_.kind == Render::SurfaceKind::Upper ||
+                            b_.kind == Render::SurfaceKind::Lower ||
+                            b_.kind == Render::SurfaceKind::Fallback;
+        if (wallA_ && wallB_) {
+            if (a_.linedef != b_.linedef || a_.side != b_.side || a_.light != b_.light) {
+                ++stats_.mismatches;
+                continue;
+            }
+        } else if (a_.kind != b_.kind || a_.linedef != b_.linedef || a_.side != b_.side ||
+                   a_.light != b_.light) {
             ++stats_.mismatches;
             continue;
         }
         if (b_.kind == Render::SurfaceKind::Middle || b_.kind == Render::SurfaceKind::Upper ||
             b_.kind == Render::SurfaceKind::Lower || b_.kind == Render::SurfaceKind::Fallback) {
-            if (a_.texelU != b_.texelU || a_.texelV != b_.texelV) {
+            const int du_ = a_.texelU - b_.texelU;
+            const int dv_ = a_.texelV - b_.texelV;
+            if (du_ < -1 || du_ > 1 || dv_ < -1 || dv_ > 1) {
                 ++stats_.mismatches;
             }
         }

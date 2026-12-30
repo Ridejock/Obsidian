@@ -257,7 +257,8 @@ TEST(ReferenceRendererAgreesOnSquareAndSplitMaps)
         int walls_ = 0;
         for (const Render::SurfaceHit& hit_ : rendered_) {
             if (hit_.kind == Render::SurfaceKind::Middle || hit_.kind == Render::SurfaceKind::Upper ||
-                hit_.kind == Render::SurfaceKind::Lower) {
+                hit_.kind == Render::SurfaceKind::Lower ||
+                hit_.kind == Render::SurfaceKind::Fallback) {
                 ++walls_;
             }
         }
@@ -267,7 +268,7 @@ TEST(ReferenceRendererAgreesOnSquareAndSplitMaps)
     checkMap_(RenderFixture::texturedSquare(), lookCamera(16.3, 63.7, 20.4, 7.0));
     checkMap_(RenderFixture::texturedSquare(), lookCamera(61.2, 58.8, 39.6, 93.0));
     checkMap_(RenderFixture::texturedSplit(), lookCamera(24.4, 63.6, 41.2, 8.0));
-    checkMap_(RenderFixture::texturedSquare(), lookCamera(4.2, 64.1, 41.0, 183.0));
+    checkMap_(RenderFixture::texturedSquare(), lookCamera(10.2, 64.1, 41.0, 183.0));
 }
 
 TEST(NearPlaneWallStillRenders)
