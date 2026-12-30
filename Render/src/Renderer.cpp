@@ -355,6 +355,9 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                 }
             }
 
+            // Front heights, light and clip decisions use the subsector sector.
+            // Textures and offsets stay on the seg's own sidedef. The back
+            // sector comes from the other side of the linedef.
             const double frontFloor_ = static_cast<double>(sector_.floorHeight);
             const double frontCeil_ = static_cast<double>(sector_.ceilingHeight);
             const double backFloor_ =

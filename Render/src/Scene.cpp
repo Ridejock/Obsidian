@@ -270,46 +270,94 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
         }
     }
 
-    for (const Map::Linedef& line_ : level.linedefs()) {
-        const bool twoSided_ = line_.backSidedef != Map::kNoSidedef;
-        auto noteMissing_ = [&](std::uint16_t sideIndex, bool upper, bool lower, bool middle) {
-            if (sideIndex >= m_sides.size() || sideIndex >= level.sidedefs().size()) {
-                return;
-            }
-            const ResolvedSide& resolved_ = m_sides[sideIndex];
-            const Map::Sidedef& side_ = level.sidedefs()[sideIndex];
-            if (upper && resolved_.upper.missing) {
-                rememberMissing(m_missingTextures,
-                                resolved_.upper.absent ? std::string_view("-") : side_.upperTexture);
-            }
-            if (lower && resolved_.lower.missing) {
-                rememberMissing(m_missingTextures,
-                                resolved_.lower.absent ? std::string_view("-") : side_.lowerTexture);
-            }
-            if (middle && resolved_.middle.missing) {
-                rememberMissing(m_missingTextures, resolved_.middle.absent ? std::string_view("-")
-                                                                          : side_.middleTexture);
-            }
-        };
-        if (!twoSided_) {
-            noteMissing_(line_.frontSidedef, false, false, true);
-            continue;
+    auto noteMissing_ = [&](std::uint16_t sideIndex, bool upper, bool lower, bool middle) {
+        if (sideIndex >= m_sides.size() || sideIndex >= level.sidedefs().size()) {
+            return;
         }
-        if (line_.frontSidedef < level.sidedefs().size() &&
-            line_.backSidedef < level.sidedefs().size()) {
-            const Map::Sidedef& front_ = level.sidedefs()[line_.frontSidedef];
-            const Map::Sidedef& back_ = level.sidedefs()[line_.backSidedef];
-            if (front_.sector < level.sectors().size() && back_.sector < level.sectors().size()) {
-                const Map::Sector& frontSector_ = level.sectors()[front_.sector];
-                const Map::Sector& backSector_ = level.sectors()[back_.sector];
+        const ResolvedSide& resolved_ = m_sides[sideIndex];
+        const Map::Sidedef& side_ = level.sidedefs()[sideIndex];
+        if (upper && resolved_.upper.missing) {
+            rememberMissing(m_missingTextures,
+                            resolved_.upper.absent ? std::string_view("-") : side_.upperTexture);
+        }
+        if (lower && resolved_.lower.missing) {
+            rememberMissing(m_missingTextures,
+                            resolved_.lower.absent ? std::string_view("-") : side_.lowerTexture);
+        }
+        if (middle && resolved_.middle.missing) {
+            rememberMissing(m_missingTextures,
+                            resolved_.middle.absent ? std::string_view("-") : side_.middleTexture);
+        }
+    };
+
+    if (level.bspUsable()) {
+        // Front heights come from the subsector sector, matching wall rendering.
+        // Textures still come from the seg's own sidedef.
+        for (std::size_t subIndex_ = 0; subIndex_ < level.subsectors().size(); ++subIndex_) {
+            const auto frontSectorIndex_ = level.subsectorSector(subIndex_);
+            if (!frontSectorIndex_ || *frontSectorIndex_ >= level.sectors().size()) {
+                continue;
+            }
+            const Map::Sector& frontSector_ = level.sectors()[*frontSectorIndex_];
+            const Map::Subsector& sub_ = level.subsectors()[subIndex_];
+            for (std::uint16_t s_ = 0; s_ < sub_.segCount; ++s_) {
+                const std::size_t segIndex_ = static_cast<std::size_t>(sub_.firstSeg) + s_;
+                if (segIndex_ >= level.segs().size() || !level.segDrawable(segIndex_)) {
+                    continue;
+                }
+                const Map::Seg& seg_ = level.segs()[segIndex_];
+                if (seg_.linedef >= level.linedefs().size()) {
+                    continue;
+                }
+                const Map::Linedef& line_ = level.linedefs()[seg_.linedef];
+                const std::uint16_t sideIndex_ =
+                    seg_.direction == 0 ? line_.frontSidedef : line_.backSidedef;
+                const bool twoSided_ = line_.backSidedef != Map::kNoSidedef &&
+                                       line_.frontSidedef != Map::kNoSidedef;
+                if (!twoSided_) {
+                    noteMissing_(sideIndex_, false, false, true);
+                    continue;
+                }
+                const std::uint16_t backIndex_ =
+                    seg_.direction == 0 ? line_.backSidedef : line_.frontSidedef;
+                if (backIndex_ >= level.sidedefs().size()) {
+                    continue;
+                }
+                const std::uint16_t backSectorIndex_ = level.sidedefs()[backIndex_].sector;
+                if (backSectorIndex_ >= level.sectors().size()) {
+                    continue;
+                }
+                const Map::Sector& backSector_ = level.sectors()[backSectorIndex_];
                 const bool sky_ = namesEqualIgnoreCase(frontSector_.ceilingTexture, "F_SKY1") &&
                                   namesEqualIgnoreCase(backSector_.ceilingTexture, "F_SKY1");
-                noteMissing_(line_.frontSidedef,
+                noteMissing_(sideIndex_,
                              backSector_.ceilingHeight < frontSector_.ceilingHeight && !sky_,
                              backSector_.floorHeight > frontSector_.floorHeight, false);
-                noteMissing_(line_.backSidedef,
-                             frontSector_.ceilingHeight < backSector_.ceilingHeight && !sky_,
-                             frontSector_.floorHeight > backSector_.floorHeight, false);
+            }
+        }
+    } else {
+        for (const Map::Linedef& line_ : level.linedefs()) {
+            const bool twoSided_ = line_.backSidedef != Map::kNoSidedef;
+            if (!twoSided_) {
+                noteMissing_(line_.frontSidedef, false, false, true);
+                continue;
+            }
+            if (line_.frontSidedef < level.sidedefs().size() &&
+                line_.backSidedef < level.sidedefs().size()) {
+                const Map::Sidedef& front_ = level.sidedefs()[line_.frontSidedef];
+                const Map::Sidedef& back_ = level.sidedefs()[line_.backSidedef];
+                if (front_.sector < level.sectors().size() && back_.sector < level.sectors().size()) {
+                    const Map::Sector& frontSector_ = level.sectors()[front_.sector];
+                    const Map::Sector& backSector_ = level.sectors()[back_.sector];
+                    const bool sky_ = namesEqualIgnoreCase(frontSector_.ceilingTexture, "F_SKY1") &&
+                                      namesEqualIgnoreCase(backSector_.ceilingTexture, "F_SKY1");
+                    noteMissing_(line_.frontSidedef,
+                                 backSector_.ceilingHeight < frontSector_.ceilingHeight && !sky_,
+                                 backSector_.floorHeight > frontSector_.floorHeight, false);
+                    noteMissing_(line_.backSidedef,
+                                 frontSector_.ceilingHeight < backSector_.ceilingHeight && !sky_,
+                                 frontSector_.floorHeight > backSector_.floorHeight, false);
+                }
             }
         }
     }

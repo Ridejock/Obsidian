@@ -531,6 +531,43 @@ inline std::vector<WadBytes::LumpSpec> texturedSplit()
     return lumps_;
 }
 
+// West subsector keeps sector 0 on its first segs, but the portal sidedef and
+// the south wall sidedef name sector 1. The loader warns and keeps sector 0.
+inline std::vector<WadBytes::LumpSpec> disagreeingSubsectorMap()
+{
+    auto lumps_ = clockwiseSplitMap();
+    MapBytes::SidedefSpec wall_;
+    wall_.middle = "WALLA";
+    MapBytes::SidedefSpec north_ = wall_;
+    north_.sector = 1;
+    north_.middle = "WALLD";
+    MapBytes::SidedefSpec south_ = wall_;
+    MapBytes::SidedefSpec portal_;
+    portal_.middle = "-";
+    portal_.upper = "-";
+    portal_.lower = "LOWER1";
+    portal_.sector = 1;
+    MapBytes::SidedefSpec portalBack_ = portal_;
+    portalBack_.sector = 2;
+    MapBytes::SidedefSpec east_ = wall_;
+    east_.sector = 2;
+    east_.middle = "WALLC";
+    MapBytes::SectorSpec owner_;
+    owner_.floor = 0;
+    owner_.ceiling = 64;
+    owner_.light = 200;
+    MapBytes::SectorSpec ghost_ = owner_;
+    ghost_.ceiling = 112;
+    ghost_.light = 48;
+    MapBytes::SectorSpec back_ = owner_;
+    back_.ceiling = 80;
+    back_.light = 96;
+    lumps_[3] = MapBytes::lump("SIDEDEFS", MapBytes::sidedefs({wall_, north_, portal_, south_,
+                                                               portalBack_, east_, east_, east_}));
+    lumps_[8] = MapBytes::lump("SECTORS", MapBytes::sectors({owner_, ghost_, back_}));
+    return lumps_;
+}
+
 inline std::vector<WadBytes::LumpSpec> withGraphics(std::vector<WadBytes::LumpSpec> map)
 {
     std::vector<WadBytes::LumpSpec> lumps_;

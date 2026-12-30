@@ -1318,6 +1318,80 @@ TEST(EyeOnOrOutsidePlanesStaysSafeAndDeterministic)
     }
 }
 
+TEST(DisagreeingSubsectorUsesSubsectorSector)
+{
+    Loaded loaded_ = loadWad(RenderFixture::withGraphics(RenderFixture::disagreeingSubsectorMap()));
+    CHECK(loaded_.maps.maps()[0].bspUsable());
+    const auto owner_ = loaded_.maps.maps()[0].subsectorSector(0);
+    CHECK(owner_.has_value());
+    CHECK_EQ(static_cast<int>(*owner_), 0);
+    bool warned_ = false;
+    for (const Map::Diagnostic& diagnostic_ : loaded_.maps.diagnostics()) {
+        if (diagnostic_.reason.find("segs disagree on the subsector sector") != std::string::npos) {
+            warned_ = true;
+        }
+    }
+    CHECK(warned_);
+
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    for (const std::string& name_ : scene_.missingTextures()) {
+        CHECK(name_ != "-");
+    }
+
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(80, 50);
+    CHECK(framebuffer_.has_value());
+    Render::Renderer renderer_;
+    std::vector<Render::SurfaceHit> hits_;
+    renderer_.render(*framebuffer_, scene_, lookCamera(16.0, 64.0, 16.0, 0.0), nullptr, &hits_);
+
+    CHECK(loaded_.maps.maps()[0].sidedefs()[1].middleTexture == "WALLD");
+    CHECK(loaded_.catalog.findTexture("WALLD") != nullptr);
+    int fallback_ = 0;
+    int upper_ = 0;
+    int ownerHits_ = 0;
+    int ghostLight_ = 0;
+    int wallDHits_ = 0;
+    int wallDMismatch_ = 0;
+    auto inspect_ = [&](const std::vector<Render::SurfaceHit>& hits) {
+        for (int y_ = 0; y_ < 50; ++y_) {
+            for (int x_ = 0; x_ < 80; ++x_) {
+                const Render::SurfaceHit& hit_ =
+                    hits[static_cast<std::size_t>(y_) * 80u + static_cast<std::size_t>(x_)];
+                if (hit_.kind == Render::SurfaceKind::Fallback) {
+                    ++fallback_;
+                }
+                if (hit_.kind == Render::SurfaceKind::Upper) {
+                    ++upper_;
+                }
+                if (hit_.light == 48) {
+                    ++ghostLight_;
+                }
+                if (hit_.sector == 0) {
+                    ++ownerHits_;
+                    CHECK_EQ(hit_.light, 200);
+                }
+                if (hit_.kind == Render::SurfaceKind::Middle && hit_.linedef == 1) {
+                    ++wallDHits_;
+                    if (hit_.light != 200 || hit_.sector != 0) {
+                        ++wallDMismatch_;
+                    }
+                }
+            }
+        }
+    };
+    inspect_(hits_);
+    renderer_.render(*framebuffer_, scene_, lookCamera(16.0, 64.0, 16.0, 90.0), nullptr, &hits_);
+    inspect_(hits_);
+    CHECK_EQ(fallback_, 0);
+    CHECK_EQ(upper_, 0);
+    CHECK_EQ(ghostLight_, 0);
+    CHECK(ownerHits_ > 0);
+    CHECK(wallDHits_ > 0);
+    CHECK_EQ(wallDMismatch_, 0);
+}
+
 TEST(ZeroHeightSectorFillsFloorAndCeiling)
 {
     auto lumps_ = RenderFixture::clockwiseSquareMap("MAP01", 128);
