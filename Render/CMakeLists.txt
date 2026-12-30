@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.24)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(Render
         VERSION 0.1.0
-        DESCRIPTION "Textured wall renderer for Obsidian"
+        DESCRIPTION "Textured wall, plane and sky renderer for Obsidian"
         LANGUAGES CXX)
     set(CMAKE_CXX_STANDARD 20)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)

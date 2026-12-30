@@ -74,7 +74,15 @@ inline void appendGraphics(std::vector<WadBytes::LumpSpec>& lumps)
                         GfxBytes::TextureSpec{"UPPER1", 16, 16, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
                         GfxBytes::TextureSpec{"LOWER1", 16, 16, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
                         GfxBytes::TextureSpec{"NPOT", 12, 10, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
+                        GfxBytes::TextureSpec{"SKY1", 16, 16, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
+                        GfxBytes::TextureSpec{"SKY2", 16, 16, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
                     })));
+    lumps.push_back(GfxBytes::marker("F_START"));
+    lumps.push_back(GfxBytes::lump("FLOOR0_1", GfxBytes::flatLump(20)));
+    lumps.push_back(GfxBytes::lump("CEIL1_1", GfxBytes::flatLump(90)));
+    lumps.push_back(GfxBytes::lump("FLOOR1", GfxBytes::flatLump(40)));
+    lumps.push_back(GfxBytes::lump("CEIL2", GfxBytes::flatLump(140)));
+    lumps.push_back(GfxBytes::marker("F_END"));
 }
 
 // Clockwise square so each linedef's right/front side faces the interior.
@@ -520,6 +528,43 @@ inline std::vector<WadBytes::LumpSpec> texturedSplit()
     appendGraphics(lumps_);
     auto map_ = clockwiseSplitMap();
     lumps_.insert(lumps_.end(), map_.begin(), map_.end());
+    return lumps_;
+}
+
+// West subsector keeps sector 0 on its first segs, but the portal sidedef and
+// the south wall sidedef name sector 1. The loader warns and keeps sector 0.
+inline std::vector<WadBytes::LumpSpec> disagreeingSubsectorMap()
+{
+    auto lumps_ = clockwiseSplitMap();
+    MapBytes::SidedefSpec wall_;
+    wall_.middle = "WALLA";
+    MapBytes::SidedefSpec north_ = wall_;
+    north_.sector = 1;
+    north_.middle = "WALLD";
+    MapBytes::SidedefSpec south_ = wall_;
+    MapBytes::SidedefSpec portal_;
+    portal_.middle = "-";
+    portal_.upper = "-";
+    portal_.lower = "LOWER1";
+    portal_.sector = 1;
+    MapBytes::SidedefSpec portalBack_ = portal_;
+    portalBack_.sector = 2;
+    MapBytes::SidedefSpec east_ = wall_;
+    east_.sector = 2;
+    east_.middle = "WALLC";
+    MapBytes::SectorSpec owner_;
+    owner_.floor = 0;
+    owner_.ceiling = 64;
+    owner_.light = 200;
+    MapBytes::SectorSpec ghost_ = owner_;
+    ghost_.ceiling = 112;
+    ghost_.light = 48;
+    MapBytes::SectorSpec back_ = owner_;
+    back_.ceiling = 80;
+    back_.light = 96;
+    lumps_[3] = MapBytes::lump("SIDEDEFS", MapBytes::sidedefs({wall_, north_, portal_, south_,
+                                                               portalBack_, east_, east_, east_}));
+    lumps_[8] = MapBytes::lump("SECTORS", MapBytes::sectors({owner_, ghost_, back_}));
     return lumps_;
 }
 

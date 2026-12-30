@@ -15,6 +15,8 @@ namespace Render {
 inline constexpr std::uint16_t kLinedefUpperUnpegged = 0x0008u;
 inline constexpr std::uint16_t kLinedefLowerUnpegged = 0x0010u;
 inline constexpr int kMaxLightTables = 32;
+inline constexpr int kFlatSize = 64;
+inline constexpr int kSkyRepeat = 4;
 
 // Remaining open vertical interval of one screen column. top is inclusive and
 // bottom is exclusive. The column is closed when top >= bottom.
@@ -29,6 +31,11 @@ struct FrameStats {
     std::size_t columnsRasterized = 0;
     std::size_t pixelsWritten = 0;
     std::size_t occludedColumnsSkipped = 0;
+    std::size_t wallPixels = 0;
+    std::size_t planePixels = 0;
+    std::size_t skyPixels = 0;
+    std::size_t spanCount = 0;
+    std::size_t overdraw = 0;
 };
 
 enum class SurfaceKind : std::uint8_t {
@@ -47,6 +54,7 @@ struct SurfaceHit {
     SurfaceKind kind = SurfaceKind::None;
     int linedef = -1;
     int side = -1;
+    int sector = -1;
     int texelU = 0;
     int texelV = 0;
     int light = 0;

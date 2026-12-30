@@ -99,9 +99,17 @@ inline std::vector<WadBytes::LumpSpec> randomSplit(std::uint32_t seed)
     if (eastSector_.ceiling < eastSector_.floor + 16) {
         eastSector_.ceiling = static_cast<std::int16_t>(eastSector_.floor + 16);
     }
+    westSector_.floorTex = (rng_.next() & 1u) != 0 ? "FLOOR0_1" : "FLOOR1";
+    westSector_.ceilTex = (rng_.next() & 1u) != 0 ? "CEIL1_1" : "CEIL2";
+    eastSector_.floorTex = (rng_.next() & 1u) != 0 ? "FLOOR0_1" : "FLOOR1";
+    eastSector_.ceilTex = (rng_.next() & 1u) != 0 ? "CEIL1_1" : "CEIL2";
     if ((rng_.next() & 3u) == 0) {
         westSector_.ceilTex = "F_SKY1";
         eastSector_.ceilTex = "F_SKY1";
+        eastSector_.ceiling = static_cast<std::int16_t>(westSector_.ceiling - rng_.range(0, 24));
+        if (eastSector_.ceiling < eastSector_.floor + 16) {
+            eastSector_.ceiling = static_cast<std::int16_t>(eastSector_.floor + 16);
+        }
     }
     if ((rng_.next() & 7u) == 0) {
         eastSector_.floor = 64;
@@ -140,8 +148,33 @@ inline std::vector<WadBytes::LumpSpec> randomThreeRoom(std::uint32_t seed)
         eastFloor_ = 80;
         eastCeil_ = 80;
     }
-    return withGraphics(clockwiseThreeRoomMap(westFloor_, westCeil_, midFloor_, midCeil_, eastFloor_,
-                                              eastCeil_));
+    auto lumps_ = clockwiseThreeRoomMap(westFloor_, westCeil_, midFloor_, midCeil_, eastFloor_,
+                                        eastCeil_);
+    MapBytes::SectorSpec west_;
+    west_.floor = westFloor_;
+    west_.ceiling = westCeil_;
+    west_.light = 176;
+    west_.floorTex = (rng_.next() & 1u) != 0 ? "FLOOR0_1" : "FLOOR1";
+    west_.ceilTex = (rng_.next() & 1u) != 0 ? "CEIL1_1" : "CEIL2";
+    MapBytes::SectorSpec mid_ = west_;
+    mid_.floor = midFloor_;
+    mid_.ceiling = midCeil_;
+    mid_.light = 144;
+    mid_.floorTex = (rng_.next() & 1u) != 0 ? "FLOOR0_1" : "FLOOR1";
+    mid_.ceilTex = (rng_.next() & 1u) != 0 ? "CEIL1_1" : "CEIL2";
+    MapBytes::SectorSpec east_ = west_;
+    east_.floor = eastFloor_;
+    east_.ceiling = eastCeil_;
+    east_.light = 112;
+    east_.floorTex = (rng_.next() & 1u) != 0 ? "FLOOR0_1" : "FLOOR1";
+    east_.ceilTex = (rng_.next() & 1u) != 0 ? "CEIL1_1" : "CEIL2";
+    if ((rng_.next() & 3u) == 0) {
+        west_.ceilTex = "F_SKY1";
+        mid_.ceilTex = "F_SKY1";
+        east_.ceilTex = "F_SKY1";
+    }
+    lumps_[8] = MapBytes::lump("SECTORS", MapBytes::sectors({west_, mid_, east_}));
+    return withGraphics(std::move(lumps_));
 }
 
 } // namespace RenderFixture

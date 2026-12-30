@@ -83,6 +83,7 @@ public:
     [[nodiscard]] const View::Camera& camera() const { return m_camera; }
     [[nodiscard]] ViewerMode mode() const { return m_mode; }
     [[nodiscard]] std::string statusLine() const;
+    [[nodiscard]] const Render::FrameStats& stats() const { return m_stats; }
     void writeDiagnostics() const;
     void fitCurrent();
 

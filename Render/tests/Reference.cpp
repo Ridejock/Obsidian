@@ -3,6 +3,7 @@
 
 #include "Reference.h"
 
+#include <Graphics/Texture.h>
 #include <Map/Types.h>
 
 #include <algorithm>
@@ -166,6 +167,34 @@ void collectHits(const Map::Level& level, double ox, double oy, double dx, doubl
     return catalog.findTexture(name);
 }
 
+void skySize(const Graphics::Catalog& catalog, int& width, int& height)
+{
+    static constexpr std::string_view kSkyNames[] = {"SKY1", "SKY2", "SKY3", "SKY4"};
+    for (std::string_view name_ : kSkyNames) {
+        if (const Graphics::WallTexture* sky_ = catalog.findTexture(name_)) {
+            width = sky_->width();
+            height = sky_->height();
+            if (width > 0 && height > 0) {
+                return;
+            }
+        }
+    }
+    width = 256;
+    height = 128;
+}
+
+void skyTexel(const View::Camera& camera, int x, int y, int width, int height, double focal,
+              int skyW, int skyH, int& texelU, int& texelV)
+{
+    const double offset_ = (static_cast<double>(x) + 0.5) - static_cast<double>(width) * 0.5;
+    const double angle_ = camera.yaw - std::atan(offset_ / focal) * (180.0 / std::numbers::pi);
+    const double u_ = angle_ * (4.0 * static_cast<double>(skyW) / 360.0);
+    const double v_ =
+        (static_cast<double>(y) + 0.5) * static_cast<double>(skyH) / static_cast<double>(height);
+    texelU = wrapTexel(u_, skyW);
+    texelV = wrapTexel(v_, skyH);
+}
+
 } // namespace
 
 void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
@@ -182,6 +211,9 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
     const double sy_ = std::sin(yaw_);
     const double focal_ =
         (static_cast<double>(width) * 0.5) / std::tan((camera.horizontalFov * 0.5) * std::numbers::pi / 180.0);
+    int skyW_ = 256;
+    int skyH_ = 128;
+    skySize(catalog, skyW_, skyH_);
 
     std::vector<Hit> rayHits_;
     for (int y_ = 0; y_ < height; ++y_) {
@@ -216,7 +248,8 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                 Render::SurfaceKind kind_ = Render::SurfaceKind::None;
                 if (tFloor_ > prevT_ + 1.0e-6 && tFloor_ < best_) {
                     best_ = tFloor_;
-                    kind_ = Render::SurfaceKind::Floor;
+                    kind_ = namesEqual(planeSector_.floorTexture, "F_SKY1") ? Render::SurfaceKind::Sky
+                                                                            : Render::SurfaceKind::Floor;
                 }
                 if (tCeil_ > prevT_ + 1.0e-6 && tCeil_ < best_) {
                     best_ = tCeil_;
@@ -230,7 +263,34 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                 result_.kind = kind_;
                 result_.linedef = -1;
                 result_.side = -1;
+                result_.sector = sectorIndex;
                 result_.light = planeSector_.lightLevel;
+                if (kind_ == Render::SurfaceKind::Sky) {
+                    skyTexel(camera, x_, y_, width, height, focal_, skyW_, skyH_, result_.texelU,
+                             result_.texelV);
+                    const double uSky_ = (camera.yaw - std::atan(((static_cast<double>(x_) + 0.5) -
+                                                                  static_cast<double>(width) * 0.5) /
+                                                                 focal_) *
+                                                            (180.0 / std::numbers::pi)) *
+                                         (4.0 * static_cast<double>(skyW_) / 360.0);
+                    const double vSky_ = (static_cast<double>(y_) + 0.5) * static_cast<double>(skyH_) /
+                                         static_cast<double>(height);
+                    if (nearTexelBoundary(uSky_) || nearTexelBoundary(vSky_)) {
+                        nearEdge_ = true;
+                    }
+                } else {
+                    const double worldX_ = camera.x + best_ * dirX_;
+                    const double worldY_ = camera.y + best_ * dirY_;
+                    result_.texelU = wrapTexel(worldX_, 64);
+                    result_.texelV = wrapTexel(-worldY_, 64);
+                    if (nearTexelBoundary(worldX_) || nearTexelBoundary(-worldY_)) {
+                        nearEdge_ = true;
+                    }
+                    if (std::abs((static_cast<double>(y_) + 0.5) - static_cast<double>(height) * 0.5) <
+                        1.0) {
+                        nearEdge_ = true;
+                    }
+                }
                 found_ = true;
                 return true;
             };
@@ -283,6 +343,7 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                     result_.kind = texture_ == nullptr ? Render::SurfaceKind::Fallback : kind;
                     result_.linedef = hit_.linedef;
                     result_.side = hit_.fromFront ? 0 : 1;
+                    result_.sector = static_cast<int>(side_.sector);
                     result_.texelU = wrapTexel(texU_, texW_);
                     result_.texelV = wrapTexel(v_, texH_);
                     result_.light = front_.lightLevel;
@@ -317,9 +378,12 @@ void renderReference(const Map::Level& level, const Graphics::Catalog& catalog,
                 if (z_ > openingTop_ && z_ <= static_cast<double>(front_.ceilingHeight) + 1.0e-6) {
                     if (sky_) {
                         result_.kind = Render::SurfaceKind::Sky;
-                        result_.linedef = hit_.linedef;
-                        result_.side = hit_.fromFront ? 0 : 1;
+                        result_.linedef = -1;
+                        result_.side = -1;
+                        result_.sector = static_cast<int>(side_.sector);
                         result_.light = front_.lightLevel;
+                        skyTexel(camera, x_, y_, width, height, focal_, skyW_, skyH_, result_.texelU,
+                                 result_.texelV);
                         found_ = true;
                     } else {
                         const bool upperUnpeg_ = (line_.flags & kUpperUnpegged) != 0;
@@ -385,6 +449,13 @@ ReferenceStats compareHits(const std::vector<Render::SurfaceHit>& rendered,
         if (a_.kind != b_.kind || a_.linedef != b_.linedef || a_.side != b_.side ||
             a_.light != b_.light) {
             ++stats_.mismatches;
+            continue;
+        }
+        if (b_.kind == Render::SurfaceKind::Floor || b_.kind == Render::SurfaceKind::Ceiling ||
+            b_.kind == Render::SurfaceKind::Sky) {
+            if (a_.sector != b_.sector || a_.texelU != b_.texelU || a_.texelV != b_.texelV) {
+                ++stats_.mismatches;
+            }
             continue;
         }
         if (b_.kind == Render::SurfaceKind::Middle || b_.kind == Render::SurfaceKind::Upper ||
