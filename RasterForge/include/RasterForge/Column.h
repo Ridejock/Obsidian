@@ -37,12 +37,17 @@ struct TextureColumnView {
                                     const TextureColumnView& column, double v, double vStep,
                                     const ColorTable& colors, Color uncovered);
 
+// Called once for each covered masked texel, in the same walk that writes it.
+using MaskedPixelFn = void (*)(void* context, int y, int texelV);
+
 // Masked vertical draw. Covered texels write colour; uncovered texels leave
 // the destination unchanged. coverage is required. Sampling matches
 // drawTextureColumn, including origin-based v so clipping cannot shift texels.
-// Returns the number of pixels written.
+// If onPixel is set, it is invoked for each written pixel with that pixel's
+// sampled texel. Returns the number of pixels written.
 [[nodiscard]] int drawMaskedTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
                                           const TextureColumnView& column, double v, double vStep,
-                                          const ColorTable& colors);
+                                          const ColorTable& colors, MaskedPixelFn onPixel = nullptr,
+                                          void* context = nullptr);
 
 } // namespace RasterForge

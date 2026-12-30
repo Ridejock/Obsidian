@@ -729,6 +729,48 @@ TEST(MirroredSpriteUsesMirroredOrigin)
     CHECK_EQ(stats_.mismatches, 0);
 }
 
+TEST(DenseGrateCorridorMatchesReference)
+{
+    Loaded loaded_ = loadWad(RenderFixture::gratedCorridor());
+    CHECK(loaded_.maps.maps()[0].usable());
+    CHECK(loaded_.maps.maps()[0].bspUsable());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    const Render::SpriteDef def_ = testSprite("TEST", "TESTA1");
+    scene_.setSpriteDefs(std::span<const Render::SpriteDef>(&def_, 1));
+    Render::SpriteInstance sprites_[24];
+    for (int i_ = 0; i_ < 24; ++i_) {
+        sprites_[i_].x = 40.0 + static_cast<double>(i_) * 8.0;
+        sprites_[i_].y = 48.0 + static_cast<double>(i_ % 5) * 8.0;
+        sprites_[i_].z = 0.0;
+        sprites_[i_].def = 0;
+    }
+    scene_.setSprites(sprites_);
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(80, 50);
+    CHECK(framebuffer_.has_value());
+    Render::Renderer renderer_;
+    const View::Camera camera_ = lookCamera(16.4, 63.6, 41.2, 4.0);
+    std::vector<Render::SurfaceHit> hits_;
+    renderer_.render(*framebuffer_, scene_, camera_, nullptr, &hits_);
+    std::vector<Render::SurfaceHit> reference_;
+    RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 80, 50,
+                                reference_, sprites_, std::span<const Render::SpriteDef>(&def_, 1));
+    const RenderTest::ReferenceStats stats_ = RenderTest::compareHits(hits_, reference_, 80, 50);
+    if (stats_.mismatches != 0) {
+        std::printf("    dense corridor compared %d excluded %d mismatches %d\n", stats_.compared,
+                    stats_.excluded, stats_.mismatches);
+    }
+    CHECK_EQ(stats_.mismatches, 0);
+    int maskedOrSprite_ = 0;
+    for (const Render::SurfaceHit& hit_ : hits_) {
+        if (hit_.kind == Render::SurfaceKind::Masked || hit_.kind == Render::SurfaceKind::Sprite) {
+            ++maskedOrSprite_;
+        }
+    }
+    CHECK(maskedOrSprite_ > 0);
+}
+
 TEST(CloseSpriteSamplingStaysFinite)
 {
     Loaded loaded_ = loadWad(RenderFixture::texturedSquare());

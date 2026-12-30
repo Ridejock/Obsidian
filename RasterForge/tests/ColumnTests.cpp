@@ -260,3 +260,38 @@ TEST(MaskedTextureColumnClippingKeepsUnclippedTexels)
     CHECK(clipped_->pixel(0, 4) == full_->pixel(0, 4));
     CHECK(clipped_->pixel(0, 1) == kClear);
 }
+
+TEST(MaskedTextureColumnReportsCoveredTexelsOnce)
+{
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(2, 4);
+    CHECK(framebuffer_.has_value());
+    framebuffer_->clear(kClear);
+    const std::uint8_t column_[] = {4, 0, 8, 1};
+    const std::uint8_t coverage_[] = {1, 0, 1, 0};
+    RasterForge::TextureColumnView view_;
+    view_.height = 4;
+    view_.indices = column_;
+    view_.coverage = coverage_;
+    const RasterForge::ColorTable colors_ = identityColors();
+    struct Seen {
+        int count = 0;
+        int y[4]{};
+        int texel[4]{};
+    } seen_;
+    auto record_ = [](void* context, int y, int texel) {
+        auto& seen_ = *static_cast<Seen*>(context);
+        if (seen_.count < 4) {
+            seen_.y[seen_.count] = y;
+            seen_.texel[seen_.count] = texel;
+            ++seen_.count;
+        }
+    };
+    CHECK_EQ(RasterForge::drawMaskedTextureColumn(*framebuffer_, 1, 0, 4, view_, 0.0, 1.0, colors_,
+                                                  record_, &seen_),
+             2);
+    CHECK_EQ(seen_.count, 2);
+    CHECK_EQ(seen_.y[0], 0);
+    CHECK_EQ(seen_.texel[0], 0);
+    CHECK_EQ(seen_.y[1], 2);
+    CHECK_EQ(seen_.texel[1], 2);
+}

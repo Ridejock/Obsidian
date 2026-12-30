@@ -170,6 +170,47 @@ inline constexpr double kOccludeEps = 1.0e-6;
     return (pegZ - worldZ) + yOffset;
 }
 
+struct MaskedVisit {
+    std::vector<std::uint8_t>* coverage = nullptr;
+    FrameStats* stats = nullptr;
+    std::vector<SurfaceHit>* hits = nullptr;
+    int width = 0;
+    int height = 0;
+    int x = 0;
+    int lightTable = 0;
+    int linedef = -1;
+    int side = -1;
+    int sector = -1;
+    int texelU = 0;
+    int light = 0;
+    int sprite = -1;
+    double depth = 0.0;
+    bool spriteFrag = false;
+    SurfaceKind kind = SurfaceKind::Masked;
+};
+
+void onMaskedPixel(void* context, int y, int texelV)
+{
+    auto& visit_ = *static_cast<MaskedVisit*>(context);
+    noteMaskedPixel(*visit_.coverage, visit_.width, visit_.height, visit_.x, y, *visit_.stats,
+                    visit_.spriteFrag);
+    if (visit_.hits == nullptr) {
+        return;
+    }
+    SurfaceHit hit_;
+    hit_.kind = visit_.kind;
+    hit_.linedef = visit_.linedef;
+    hit_.side = visit_.side;
+    hit_.sector = visit_.sector;
+    hit_.texelU = visit_.texelU;
+    hit_.texelV = texelV;
+    hit_.light = visit_.light;
+    hit_.lightTable = visit_.lightTable;
+    hit_.sprite = visit_.sprite;
+    hit_.depth = visit_.depth;
+    writeHit(visit_.hits, visit_.width, visit_.height, visit_.x, y, hit_);
+}
+
 } // namespace
 
 void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
@@ -985,18 +1026,9 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
         m_nearDepth.assign(static_cast<std::size_t>(height_),
                            std::numeric_limits<double>::infinity());
     }
-
-    auto spriteTexelV_ = [](const MaskedFragment& frag, int y, int& texelV) {
-        if (frag.image == nullptr || !std::isfinite(frag.v0) || !std::isfinite(frag.vStep)) {
-            return false;
-        }
-        const double v_ = frag.v0 + static_cast<double>(y - frag.y0) * frag.vStep;
-        if (!std::isfinite(v_) || v_ < 0.0 || v_ >= static_cast<double>(frag.image->height)) {
-            return false;
-        }
-        texelV = static_cast<int>(v_);
-        return texelV >= 0 && texelV < frag.image->height;
-    };
+    if (m_visibleRuns.capacity() < static_cast<std::size_t>(height_) * 2u) {
+        m_visibleRuns.reserve(static_cast<std::size_t>(height_) * 2u);
+    }
 
     for (int x_ = 0; x_ < width_; ++x_) {
         std::vector<int>& column_ = m_columnFragments[static_cast<std::size_t>(x_)];
@@ -1050,6 +1082,24 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
             const RasterForge::ColorTable& colors_ = scene.litColors(table_);
             int y0_ = std::max(frag_.y0, 0);
             int y1_ = std::min(frag_.y1, height_);
+            if (frag_.spriteFrag) {
+                auto valid_ = [&](int y) {
+                    if (frag_.image == nullptr || !std::isfinite(frag_.v0) ||
+                        !std::isfinite(frag_.vStep)) {
+                        return false;
+                    }
+                    const double v_ = frag_.v0 + static_cast<double>(y - frag_.y0) * frag_.vStep;
+                    return std::isfinite(v_) && v_ >= 0.0 &&
+                           v_ < static_cast<double>(frag_.image->height);
+                };
+                while (y0_ < y1_ && !valid_(y0_)) {
+                    ++y0_;
+                }
+                while (y1_ > y0_ && !valid_(y1_ - 1)) {
+                    --y1_;
+                }
+            }
+            m_visibleRuns.clear();
             int y_ = y0_;
             while (y_ < y1_) {
                 if (m_nearDepth[static_cast<std::size_t>(y_)] + kOccludeEps < frag_.depth) {
@@ -1062,103 +1112,70 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                        !(m_nearDepth[static_cast<std::size_t>(y_)] + kOccludeEps < frag_.depth)) {
                     ++y_;
                 }
-                const int run1_ = y_;
-                RasterForge::TextureColumnView columnView_;
+                m_visibleRuns.push_back(run0_);
+                m_visibleRuns.push_back(y_);
+            }
+            RasterForge::TextureColumnView columnView_;
+            double vStep_ = 0.0;
+            if (frag_.spriteFrag && frag_.image != nullptr) {
+                columnView_.height = frag_.image->height;
+                columnView_.indices =
+                    frag_.image->pixels.data() + static_cast<std::size_t>(frag_.uIndex) *
+                                                     static_cast<std::size_t>(frag_.image->height);
+                columnView_.coverage = frag_.image->coverage.data() +
+                                       static_cast<std::size_t>(frag_.uIndex) *
+                                           static_cast<std::size_t>(frag_.image->height);
+                vStep_ = frag_.vStep;
+            } else if (frag_.wall != nullptr && frag_.wall->height() > 0) {
+                const int texH_ = frag_.wall->height();
+                columnView_.height = texH_;
+                columnView_.indices =
+                    frag_.wall->pixels().data() +
+                    static_cast<std::size_t>(frag_.uIndex) * static_cast<std::size_t>(texH_);
+                columnView_.coverage =
+                    frag_.wall->coverage().data() +
+                    static_cast<std::size_t>(frag_.uIndex) * static_cast<std::size_t>(texH_);
+                vStep_ = frag_.depth / focal_;
+            } else {
+                continue;
+            }
+            MaskedVisit visit_;
+            visit_.coverage = &m_coverage;
+            visit_.stats = &stats_;
+            visit_.hits = hits;
+            visit_.width = width_;
+            visit_.height = height_;
+            visit_.x = x_;
+            visit_.lightTable = table_;
+            visit_.linedef = frag_.linedef;
+            visit_.side = frag_.side;
+            visit_.sector = frag_.sector;
+            visit_.texelU = frag_.uIndex;
+            visit_.light = frag_.light;
+            visit_.sprite = frag_.sprite;
+            visit_.depth = frag_.depth;
+            visit_.spriteFrag = frag_.spriteFrag;
+            visit_.kind = frag_.kind;
+            for (std::size_t run_ = 0; run_ + 1 < m_visibleRuns.size(); run_ += 2) {
+                const int draw0_ = m_visibleRuns[run_];
+                const int draw1_ = m_visibleRuns[run_ + 1];
                 double v_ = 0.0;
-                double vStep_ = 0.0;
-                int draw0_ = run0_;
-                int draw1_ = run1_;
-                if (frag_.spriteFrag && frag_.image != nullptr) {
-                    while (draw0_ < draw1_) {
-                        int texelV_ = 0;
-                        if (spriteTexelV_(frag_, draw0_, texelV_)) {
-                            break;
-                        }
-                        ++draw0_;
-                    }
-                    while (draw1_ > draw0_) {
-                        int texelV_ = 0;
-                        if (spriteTexelV_(frag_, draw1_ - 1, texelV_)) {
-                            break;
-                        }
-                        --draw1_;
-                    }
-                    if (draw0_ >= draw1_) {
-                        continue;
-                    }
-                    columnView_.height = frag_.image->height;
-                    columnView_.indices = frag_.image->pixels.data() +
-                                          static_cast<std::size_t>(frag_.uIndex) *
-                                              static_cast<std::size_t>(frag_.image->height);
-                    columnView_.coverage = frag_.image->coverage.data() +
-                                           static_cast<std::size_t>(frag_.uIndex) *
-                                               static_cast<std::size_t>(frag_.image->height);
+                if (frag_.spriteFrag) {
                     v_ = frag_.v0 + static_cast<double>(draw0_ - frag_.y0) * frag_.vStep;
-                    vStep_ = frag_.vStep;
-                } else if (frag_.wall != nullptr && frag_.wall->height() > 0) {
-                    const int texH_ = frag_.wall->height();
-                    columnView_.height = texH_;
-                    columnView_.indices =
-                        frag_.wall->pixels().data() +
-                        static_cast<std::size_t>(frag_.uIndex) * static_cast<std::size_t>(texH_);
-                    columnView_.coverage =
-                        frag_.wall->coverage().data() +
-                        static_cast<std::size_t>(frag_.uIndex) * static_cast<std::size_t>(texH_);
+                } else {
                     const double zTop_ = worldZOf(static_cast<double>(draw0_) + 0.5, camera.z,
                                                   frag_.depth, height_, focal_);
-                    v_ = textureV(zTop_, frag_.pegZ, frag_.yOffset, frag_.fromBottom, texH_);
-                    vStep_ = frag_.depth / focal_;
-                } else {
-                    continue;
+                    v_ = textureV(zTop_, frag_.pegZ, frag_.yOffset, frag_.fromBottom,
+                                  columnView_.height);
                 }
                 const int wrote_ = RasterForge::drawMaskedTextureColumn(
-                    framebuffer, x_, draw0_, draw1_, columnView_, v_, vStep_, colors_);
+                    framebuffer, x_, draw0_, draw1_, columnView_, v_, vStep_, colors_,
+                    onMaskedPixel, &visit_);
                 stats_.pixelsWritten += static_cast<std::size_t>(wrote_);
                 if (frag_.spriteFrag) {
                     stats_.spritePixels += static_cast<std::size_t>(wrote_);
                 } else {
                     stats_.maskedPixels += static_cast<std::size_t>(wrote_);
-                }
-                for (int py_ = draw0_; py_ < draw1_; ++py_) {
-                    int texelV_ = 0;
-                    bool covered_ = false;
-                    if (frag_.spriteFrag) {
-                        if (!spriteTexelV_(frag_, py_, texelV_)) {
-                            continue;
-                        }
-                        const std::size_t offset_ =
-                            static_cast<std::size_t>(frag_.uIndex) *
-                                static_cast<std::size_t>(frag_.image->height) +
-                            static_cast<std::size_t>(texelV_);
-                        covered_ = offset_ < frag_.image->coverage.size() &&
-                                   frag_.image->coverage[offset_] != 0;
-                    } else if (frag_.wall != nullptr) {
-                        const int texH_ = frag_.wall->height();
-                        texelV_ = wrapIndex(v_ + static_cast<double>(py_ - draw0_) * vStep_, texH_);
-                        const std::size_t offset_ = static_cast<std::size_t>(frag_.uIndex) *
-                                                        static_cast<std::size_t>(texH_) +
-                                                    static_cast<std::size_t>(texelV_);
-                        covered_ = offset_ < frag_.wall->coverage().size() &&
-                                   frag_.wall->coverage()[offset_] != 0;
-                    }
-                    if (!covered_) {
-                        continue;
-                    }
-                    noteMaskedPixel(m_coverage, width_, height_, x_, py_, stats_, frag_.spriteFrag);
-                    if (hits != nullptr) {
-                        SurfaceHit hit_;
-                        hit_.kind = frag_.kind;
-                        hit_.linedef = frag_.linedef;
-                        hit_.side = frag_.side;
-                        hit_.sector = frag_.sector;
-                        hit_.texelU = frag_.uIndex;
-                        hit_.texelV = texelV_;
-                        hit_.light = frag_.light;
-                        hit_.lightTable = table_;
-                        hit_.sprite = frag_.sprite;
-                        hit_.depth = frag_.depth;
-                        writeHit(hits, width_, height_, x_, py_, hit_);
-                    }
                 }
             }
         }

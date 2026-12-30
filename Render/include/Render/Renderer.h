@@ -98,6 +98,7 @@ private:
     std::vector<MaskedFragment> m_fragments;
     std::vector<std::vector<int>> m_columnFragments;
     std::vector<double> m_nearDepth;
+    std::vector<int> m_visibleRuns;
     std::size_t m_planeCount = 0;
 };
 

@@ -105,7 +105,7 @@ int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
 
 int drawMaskedTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
                             const TextureColumnView& column, double v, double vStep,
-                            const ColorTable& colors)
+                            const ColorTable& colors, MaskedPixelFn onPixel, void* context)
 {
     if (dest.width() <= 0 || dest.height() <= 0 || dest.pixels() == nullptr) {
         return 0;
@@ -147,6 +147,9 @@ int drawMaskedTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
             if (column.coverage[static_cast<std::size_t>(texel_)] != 0) {
                 writePixel(row_, colors[column.indices[static_cast<std::size_t>(texel_)]]);
                 ++written_;
+                if (onPixel != nullptr) {
+                    onPixel(context, y_, texel_);
+                }
             }
         }
         if (y_ + 1 < y1_) {

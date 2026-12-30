@@ -728,4 +728,134 @@ inline std::vector<WadBytes::LumpSpec> animatedSquare()
     return withGraphics(std::move(map_));
 }
 
+inline std::vector<WadBytes::LumpSpec> gratedCorridor()
+{
+    auto line_ = [](std::uint16_t start, std::uint16_t end, std::uint16_t front,
+                    std::uint16_t back = 0xffffu, std::uint16_t flags = 0) {
+        MapBytes::LinedefSpec spec_;
+        spec_.start = start;
+        spec_.end = end;
+        spec_.front = front;
+        spec_.back = back;
+        spec_.flags = flags;
+        return spec_;
+    };
+    MapBytes::SidedefSpec wall_;
+    wall_.middle = "WALLA";
+    wall_.upper = "-";
+    wall_.lower = "-";
+    MapBytes::SidedefSpec grate_;
+    grate_.middle = "GRATE";
+    grate_.upper = "UPPER1";
+    grate_.lower = "LOWER1";
+    std::vector<MapBytes::SidedefSpec> sides_;
+    std::vector<MapBytes::LinedefSpec> lines_;
+    std::vector<MapBytes::SegSpec> segs_;
+    std::vector<MapBytes::SubsectorSpec> subs_;
+    std::vector<MapBytes::SectorSpec> sectors_;
+    std::uint16_t portalLine_ = 0;
+    const auto v_ = [](int x, int y) {
+        return std::pair<std::int16_t, std::int16_t>{static_cast<std::int16_t>(x),
+                                                     static_cast<std::int16_t>(y)};
+    };
+    std::vector<std::pair<std::int16_t, std::int16_t>> verts_ = {v_(0, 0), v_(0, 128)};
+    for (int room_ = 0; room_ < 4; ++room_) {
+        const int x1_ = (room_ + 1) * 64;
+        verts_.push_back(v_(x1_, 128));
+        verts_.push_back(v_(x1_, 0));
+        MapBytes::SectorSpec sector_;
+        sector_.floor = 0;
+        sector_.ceiling = 128;
+        sector_.light = static_cast<std::int16_t>(160 - room_ * 16);
+        sectors_.push_back(sector_);
+        MapBytes::SidedefSpec roomWall_ = wall_;
+        roomWall_.sector = static_cast<std::uint16_t>(room_);
+        const std::uint16_t west0_ = static_cast<std::uint16_t>(room_ == 0 ? 0 : room_ * 2 + 1);
+        const std::uint16_t west1_ = static_cast<std::uint16_t>(room_ == 0 ? 1 : room_ * 2);
+        const std::uint16_t east1_ = static_cast<std::uint16_t>(room_ * 2 + 2);
+        const std::uint16_t east0_ = static_cast<std::uint16_t>(room_ * 2 + 3);
+        const std::uint16_t firstSeg_ = static_cast<std::uint16_t>(segs_.size());
+        if (room_ == 0) {
+            sides_.push_back(roomWall_);
+            lines_.push_back(line_(west0_, west1_, static_cast<std::uint16_t>(sides_.size() - 1)));
+            segs_.push_back(MapBytes::SegSpec{west0_, west1_, static_cast<std::int16_t>(16384),
+                                              static_cast<std::uint16_t>(lines_.size() - 1), 0, 0});
+        } else {
+            MapBytes::SidedefSpec back_ = grate_;
+            back_.sector = static_cast<std::uint16_t>(room_);
+            sides_.push_back(back_);
+            segs_.push_back(MapBytes::SegSpec{static_cast<std::uint16_t>(west0_),
+                                              static_cast<std::uint16_t>(west1_),
+                                              static_cast<std::int16_t>(16384), portalLine_, 1, 0});
+        }
+        sides_.push_back(roomWall_);
+        lines_.push_back(line_(west1_, east1_, static_cast<std::uint16_t>(sides_.size() - 1)));
+        segs_.push_back(MapBytes::SegSpec{west1_, east1_, 0,
+                                          static_cast<std::uint16_t>(lines_.size() - 1), 0, 0});
+        if (room_ < 3) {
+            MapBytes::SidedefSpec front_ = grate_;
+            front_.sector = static_cast<std::uint16_t>(room_);
+            sides_.push_back(front_);
+            const std::uint16_t frontSide_ = static_cast<std::uint16_t>(sides_.size() - 1);
+            sides_.push_back(grate_);
+            sides_.back().sector = static_cast<std::uint16_t>(room_ + 1);
+            const std::uint16_t backSide_ = static_cast<std::uint16_t>(sides_.size() - 1);
+            lines_.push_back(line_(east1_, east0_, frontSide_, backSide_, 4));
+            portalLine_ = static_cast<std::uint16_t>(lines_.size() - 1);
+            segs_.push_back(MapBytes::SegSpec{east1_, east0_, static_cast<std::int16_t>(-16384),
+                                              portalLine_, 0, 0});
+        } else {
+            sides_.push_back(roomWall_);
+            lines_.push_back(line_(east1_, east0_, static_cast<std::uint16_t>(sides_.size() - 1)));
+            segs_.push_back(MapBytes::SegSpec{east1_, east0_, static_cast<std::int16_t>(-16384),
+                                              static_cast<std::uint16_t>(lines_.size() - 1), 0, 0});
+        }
+        sides_.push_back(roomWall_);
+        lines_.push_back(line_(east0_, west0_, static_cast<std::uint16_t>(sides_.size() - 1)));
+        segs_.push_back(MapBytes::SegSpec{east0_, west0_, static_cast<std::int16_t>(-32768),
+                                          static_cast<std::uint16_t>(lines_.size() - 1), 0, 0});
+        subs_.push_back(MapBytes::SubsectorSpec{4, firstSeg_});
+    }
+    std::vector<MapBytes::NodeSpec> nodes_;
+    for (int split_ = 0; split_ < 3; ++split_) {
+        const int x_ = (split_ + 1) * 64;
+        MapBytes::NodeSpec node_;
+        node_.x = static_cast<std::int16_t>(x_);
+        node_.y = 0;
+        node_.dx = 0;
+        node_.dy = 128;
+        node_.rightTop = 128;
+        node_.rightBottom = 0;
+        node_.rightLeft = static_cast<std::int16_t>(x_);
+        node_.rightRight = 256;
+        node_.leftTop = 128;
+        node_.leftBottom = 0;
+        node_.leftLeft = 0;
+        node_.leftRight = static_cast<std::int16_t>(x_);
+        node_.rightChild = static_cast<std::uint16_t>(MapBytes::kLeaf | (split_ + 1));
+        if (split_ == 0) {
+            node_.leftChild = static_cast<std::uint16_t>(MapBytes::kLeaf | 0);
+        } else {
+            node_.leftChild = static_cast<std::uint16_t>(split_ - 1);
+        }
+        nodes_.push_back(node_);
+    }
+    return withGraphics({
+        MapBytes::marker("MAP01"),
+        MapBytes::lump("THINGS", MapBytes::things({MapBytes::ThingSpec{
+                                     static_cast<std::int16_t>(16), static_cast<std::int16_t>(64),
+                                     static_cast<std::int16_t>(0), static_cast<std::int16_t>(1),
+                                     static_cast<std::int16_t>(7)}})),
+        MapBytes::lump("LINEDEFS", MapBytes::linedefs(lines_)),
+        MapBytes::lump("SIDEDEFS", MapBytes::sidedefs(sides_)),
+        MapBytes::lump("VERTEXES", MapBytes::vertices(verts_)),
+        MapBytes::lump("SEGS", MapBytes::segs(segs_)),
+        MapBytes::lump("SSECTORS", MapBytes::subsectors(subs_)),
+        MapBytes::lump("NODES", MapBytes::nodes(nodes_)),
+        MapBytes::lump("SECTORS", MapBytes::sectors(sectors_)),
+        MapBytes::lump("REJECT", {}),
+        MapBytes::lump("BLOCKMAP", {}),
+    });
+}
+
 } // namespace RenderFixture
