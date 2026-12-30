@@ -117,11 +117,14 @@ ClippedSegment clipToNearPlane(const CameraPoint& a, const CameraPoint& b, doubl
         result_.visible = false;
         return result_;
     }
-    const CameraPoint hit_ = lerp(a, b, t_);
+    CameraPoint hit_ = lerp(a, b, t_);
     if (!finitePoint(hit_)) {
         result_.visible = false;
         return result_;
     }
+    // Interpolation can land a few ulps below the plane. Snap so later
+    // near-plane tests keep the clipped wall.
+    hit_.depth = nearPlane;
     if (!aFront_) {
         result_.a = hit_;
         result_.clippedA = true;

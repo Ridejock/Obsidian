@@ -133,7 +133,7 @@ ctest --test-dir build/render --output-on-failure
 
 Original Obsidian, RasterForge, Resources, Graphics, Map, View, and Render code is licensed under **GPL-2.0-or-later**. Source, build, and workflow files carry `SPDX-License-Identifier: GPL-2.0-or-later` and `Copyright (C) 2026 Ervin Ashley`. The repository `LICENSE` file is the unmodified GNU General Public License, version 2.
 
-M0 through M4 incorporate **no Doom or other upstream game source**. Format layouts follow the publicly documented classic WAD structures. When later milestones do incorporate original Doom source, each derived file will keep the upstream copyright and permission notices, record the origin, and remain under the upstream license terms. Commercial game assets, including WAD files, are not part of this repository; `*.wad` is ignored in any capitalization. Tests build archive bytes in code.
+M0 through M5 incorporate **no Doom or other upstream game source**. Format layouts follow the publicly documented classic WAD structures. When later milestones do incorporate original Doom source, each derived file will keep the upstream copyright and permission notices, record the origin, and remain under the upstream license terms. Commercial game assets, including WAD files, are not part of this repository; `*.wad` is ignored in any capitalization. Tests build archive bytes in code.
 
 SDL 3.4.22 is fetched at configure time and keeps its own zlib license. It is not vendored. Audio, joystick, haptic, camera, HIDAPI, and D-Bus are disabled for this milestone.
 

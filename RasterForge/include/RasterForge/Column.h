@@ -26,9 +26,10 @@ struct TextureColumnView {
 //
 // Sampling is nearest-neighbour after wrapping v into [0, height). Wrapping
 // accepts negative coordinates and any positive texture height, including
-// non-power-of-two sizes. Uncovered texels write uncovered. Clipping never
-// changes which texel a remaining row receives: v is advanced to the first
-// visible row from the original firstY.
+// non-power-of-two sizes. Uncovered texels write uncovered. Each visible row
+// computes v from the original v and the row offset from firstY, so clipping
+// and tall columns cannot drift or change texels. Non-finite samples write
+// uncovered.
 //
 // Returns the number of pixels written. Returns 0 when the column is empty,
 // the view is invalid, x is outside the buffer, or the span misses the buffer.

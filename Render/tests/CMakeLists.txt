@@ -5,6 +5,7 @@ add_executable(RenderTests
     TestMain.cpp
     RenderTests.cpp
     Reference.cpp
+    Alloc.cpp
 )
 target_link_libraries(RenderTests PRIVATE Obsidian::Render)
 obsidian_set_warnings(RenderTests)

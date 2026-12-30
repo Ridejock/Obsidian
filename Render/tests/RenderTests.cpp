@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Ervin Ashley
 
+#include "Alloc.h"
 #include "Fixture.h"
+#include "RandomMaps.h"
 #include "Reference.h"
 #include "Test.h"
 
@@ -252,8 +254,8 @@ TEST(ReferenceRendererAgreesOnSquareAndSplitMaps)
         std::printf("    reference compared %d mismatches %d excluded %d\n", stats_.compared,
                     stats_.mismatches, stats_.excluded);
         CHECK(stats_.compared > 0);
-        CHECK(stats_.excluded * 10 < 64 * 40);
-        CHECK(stats_.mismatches * 20 <= stats_.compared);
+        CHECK(stats_.excluded * 20 < 64 * 40);
+        CHECK_EQ(stats_.mismatches, 0);
         int walls_ = 0;
         for (const Render::SurfaceHit& hit_ : rendered_) {
             if (hit_.kind == Render::SurfaceKind::Middle || hit_.kind == Render::SurfaceKind::Upper ||
@@ -268,7 +270,7 @@ TEST(ReferenceRendererAgreesOnSquareAndSplitMaps)
     checkMap_(RenderFixture::texturedSquare(), lookCamera(16.3, 63.7, 20.4, 7.0));
     checkMap_(RenderFixture::texturedSquare(), lookCamera(61.2, 58.8, 39.6, 93.0));
     checkMap_(RenderFixture::texturedSplit(), lookCamera(24.4, 63.6, 41.2, 8.0));
-    checkMap_(RenderFixture::texturedSquare(), lookCamera(10.2, 64.1, 41.0, 183.0));
+    checkMap_(RenderFixture::texturedSquare(), lookCamera(4.2, 64.1, 41.0, 183.0));
 }
 
 TEST(NearPlaneWallStillRenders)
@@ -346,4 +348,259 @@ TEST(SharedRoundingIsStable)
 {
     CHECK_EQ(Render::firstCoveredPixel(0.5), 0);
     CHECK_EQ(Render::firstCoveredPixel(0.499), 0);
+}
+
+TEST(CloseCamerasStillDrawNearWalls)
+{
+    Loaded loaded_ = loadWad(RenderFixture::texturedSquare());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 40);
+    CHECK(framebuffer_.has_value());
+    Render::Renderer renderer_;
+    const View::Camera cameras_[] = {
+        lookCamera(4.2, 64.1, 41.0, 183.0),
+        lookCamera(2.0, 64.0, 41.0, 180.0),
+        lookCamera(64.0, 4.2, 41.0, 273.0),
+    };
+    for (const View::Camera& camera_ : cameras_) {
+        Render::FrameStats stats_;
+        renderer_.render(*framebuffer_, scene_, camera_, &stats_);
+        CHECK(stats_.pixelsWritten > 0);
+        CHECK(stats_.columnsRasterized > 0);
+    }
+}
+
+TEST(MissingTextureReportsOnlyExposedSections)
+{
+    auto map_ = RenderFixture::clockwiseSplitMap();
+    auto lumps_ = RenderFixture::withGraphics(map_);
+    Loaded loaded_ = loadWad(lumps_);
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    for (const std::string& name_ : scene_.missingTextures()) {
+        CHECK(name_ != "-");
+    }
+}
+
+TEST(InvertedSectorWritesEachPixelOnce)
+{
+    Loaded loaded_ = loadWad(RenderFixture::withGraphics(RenderFixture::invertedSquareMap()));
+    CHECK(loaded_.maps.maps()[0].usable());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(48, 32);
+    CHECK(framebuffer_.has_value());
+    Render::Renderer renderer_;
+    Render::FrameStats stats_;
+    renderer_.render(*framebuffer_, scene_, lookCamera(64.0, 64.0, 40.0, 0.0), &stats_);
+    CHECK(stats_.pixelsWritten <= static_cast<std::size_t>(48 * 32));
+}
+
+TEST(ClosedDoorStopsTraversalEarly)
+{
+    Loaded loaded_ = loadWad(RenderFixture::withGraphics(RenderFixture::closedDoorMap()));
+    CHECK(loaded_.maps.maps()[0].bspUsable());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 40);
+    CHECK(framebuffer_.has_value());
+    Render::Renderer renderer_;
+    Render::FrameStats stats_;
+    std::vector<Render::SurfaceHit> hits_;
+    renderer_.render(*framebuffer_, scene_, lookCamera(24.4, 63.6, 41.2, 8.0), &stats_, &hits_);
+    CHECK(stats_.subsectorsVisited >= 1);
+    CHECK(stats_.subsectorsVisited <= 2);
+    bool blocked_ = true;
+    for (const Render::SurfaceHit& hit_ : hits_) {
+        if (hit_.kind == Render::SurfaceKind::Middle && hit_.linedef >= 4) {
+            blocked_ = false;
+        }
+    }
+    CHECK(blocked_);
+}
+
+TEST(SplitSegsMatchUnsplitWall)
+{
+    Loaded unsplit_ = loadWad(RenderFixture::texturedSquare());
+    Loaded split_ = loadWad(RenderFixture::withGraphics(RenderFixture::splitSegSquareMap()));
+    CHECK(split_.maps.maps()[0].bspUsable());
+    Render::Scene sceneA_;
+    Render::Scene sceneB_;
+    std::string error_;
+    CHECK(sceneA_.prepare(unsplit_.maps.maps()[0], unsplit_.catalog, error_));
+    CHECK(sceneB_.prepare(split_.maps.maps()[0], split_.catalog, error_));
+    auto a_ = RasterForge::Framebuffer::tryCreate(64, 40);
+    auto b_ = RasterForge::Framebuffer::tryCreate(64, 40);
+    CHECK(a_.has_value());
+    CHECK(b_.has_value());
+    Render::Renderer renderer_;
+    const View::Camera camera_ = lookCamera(64.0, 64.0, 20.0, 0.0);
+    renderer_.render(*a_, sceneA_, camera_);
+    renderer_.render(*b_, sceneB_, camera_);
+    for (int y_ = 0; y_ < 40; ++y_) {
+        for (int x_ = 0; x_ < 64; ++x_) {
+            CHECK(a_->pixel(x_, y_) == b_->pixel(x_, y_));
+        }
+    }
+}
+
+TEST(WarmedFramesDoNotAllocate)
+{
+    Loaded loaded_ = loadWad(RenderFixture::texturedSquare());
+    Render::Scene scene_;
+    std::string error_;
+    CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 40);
+    CHECK(framebuffer_.has_value());
+    Render::Renderer renderer_;
+    renderer_.render(*framebuffer_, scene_, lookCamera(16.3, 63.7, 20.4, 7.0));
+    RenderTest::beginAllocCount();
+    renderer_.render(*framebuffer_, scene_, lookCamera(16.3, 63.7, 20.4, 9.0));
+    const std::size_t allocations_ = RenderTest::endAllocCount();
+    CHECK_EQ(allocations_, static_cast<std::size_t>(0));
+}
+
+TEST(MapSwitchingStaysSafe)
+{
+    Loaded first_ = loadWad(RenderFixture::texturedSquare());
+    Loaded second_ = loadWad(RenderFixture::texturedSplit());
+    Render::Scene scene_;
+    std::string error_;
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(48, 32);
+    CHECK(framebuffer_.has_value());
+    Render::Renderer renderer_;
+    CHECK(scene_.prepare(first_.maps.maps()[0], first_.catalog, error_));
+    renderer_.render(*framebuffer_, scene_, lookCamera(16.3, 63.7, 20.4, 7.0));
+    CHECK(scene_.prepare(second_.maps.maps()[0], second_.catalog, error_));
+    renderer_.render(*framebuffer_, scene_, lookCamera(24.4, 63.6, 41.2, 8.0));
+    CHECK(framebuffer_->width() == 48);
+}
+
+TEST(PeggingOffsetsAndBackSideMatchReference)
+{
+    auto check_ = [](std::uint16_t flags, std::int16_t xOff, std::int16_t yOff, View::Camera camera) {
+        auto map_ = RenderFixture::clockwiseSplitMap();
+        MapBytes::LinedefSpec west_;
+        west_.end = 1;
+        MapBytes::LinedefSpec northW_;
+        northW_.start = 1;
+        northW_.end = 2;
+        northW_.front = 1;
+        MapBytes::LinedefSpec mid_;
+        mid_.start = 2;
+        mid_.end = 3;
+        mid_.front = 2;
+        mid_.back = 4;
+        mid_.flags = static_cast<std::uint16_t>(4u | flags);
+        MapBytes::LinedefSpec southW_;
+        southW_.start = 3;
+        southW_.end = 0;
+        southW_.front = 3;
+        MapBytes::LinedefSpec northE_;
+        northE_.start = 2;
+        northE_.end = 4;
+        northE_.front = 5;
+        MapBytes::LinedefSpec east_;
+        east_.start = 4;
+        east_.end = 5;
+        east_.front = 6;
+        MapBytes::LinedefSpec southE_;
+        southE_.start = 5;
+        southE_.end = 3;
+        southE_.front = 7;
+        map_[2] = MapBytes::lump("LINEDEFS",
+                                 MapBytes::linedefs({west_, northW_, mid_, southW_, northE_, east_, southE_}));
+        MapBytes::SidedefSpec wall_;
+        wall_.middle = "WALLA";
+        wall_.xOff = xOff;
+        wall_.yOff = yOff;
+        MapBytes::SidedefSpec eastWall_ = wall_;
+        eastWall_.sector = 1;
+        MapBytes::SidedefSpec portalFront_;
+        portalFront_.middle = "-";
+        portalFront_.upper = "UPPER1";
+        portalFront_.lower = "LOWER1";
+        portalFront_.xOff = xOff;
+        portalFront_.yOff = yOff;
+        MapBytes::SidedefSpec portalBack_ = portalFront_;
+        portalBack_.sector = 1;
+        map_[3] = MapBytes::lump("SIDEDEFS", MapBytes::sidedefs({wall_, wall_, portalFront_, wall_,
+                                                                portalBack_, eastWall_, eastWall_,
+                                                                eastWall_}));
+        Loaded loaded_ = loadWad(RenderFixture::withGraphics(map_));
+        CHECK(loaded_.maps.maps()[0].bspUsable());
+        Render::Scene scene_;
+        std::string error_;
+        CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+        auto framebuffer_ = RasterForge::Framebuffer::tryCreate(64, 48);
+        CHECK(framebuffer_.has_value());
+        Render::Renderer renderer_;
+        std::vector<Render::SurfaceHit> rendered_;
+        renderer_.render(*framebuffer_, scene_, camera, nullptr, &rendered_);
+        std::vector<Render::SurfaceHit> reference_;
+        RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera, 64, 48, reference_);
+        const RenderTest::ReferenceStats stats_ =
+            RenderTest::compareHits(rendered_, reference_, 64, 48);
+        if (stats_.mismatches != 0) {
+            std::printf("    pegging flags %u off %d,%d yaw %.1f mismatches %d\n", flags, xOff, yOff,
+                        camera.yaw, stats_.mismatches);
+        }
+        CHECK_EQ(stats_.mismatches, 0);
+    };
+
+    const View::Camera front_ = lookCamera(24.4, 63.6, 41.2, 8.0);
+    const View::Camera back_ = lookCamera(96.4, 63.6, 56.0, 188.0);
+    check_(0, 0, 0, front_);
+    check_(0x0008u, 5, -3, front_);
+    check_(0x0010u, -4, 7, front_);
+    check_(static_cast<std::uint16_t>(0x0008u | 0x0010u), 3, 3, front_);
+    check_(0, -7, -5, back_);
+    check_(0x0010u, 2, -2, back_);
+}
+
+TEST(SeededRandomMapsMatchReference)
+{
+    int compared_ = 0;
+    int excluded_ = 0;
+    int mismatched_ = 0;
+    for (std::uint32_t seed_ = 1; seed_ <= 8; ++seed_) {
+        Loaded loaded_ = loadWad(RenderFixture::randomSplit(seed_));
+        if (loaded_.maps.maps().empty() || !loaded_.maps.maps()[0].bspUsable()) {
+            std::printf("    random map seed %u unusable\n", seed_);
+            CHECK(false);
+            continue;
+        }
+        Render::Scene scene_;
+        std::string error_;
+        CHECK(scene_.prepare(loaded_.maps.maps()[0], loaded_.catalog, error_));
+        auto framebuffer_ = RasterForge::Framebuffer::tryCreate(48, 32);
+        CHECK(framebuffer_.has_value());
+        Render::Renderer renderer_;
+        const double yaw_ = static_cast<double>((seed_ * 37u) % 360u) + 0.25;
+        const View::Camera camera_ = lookCamera(24.4, 63.6, 41.2, yaw_);
+        std::vector<Render::SurfaceHit> rendered_;
+        renderer_.render(*framebuffer_, scene_, camera_, nullptr, &rendered_);
+        std::vector<Render::SurfaceHit> reference_;
+        RenderTest::renderReference(loaded_.maps.maps()[0], loaded_.catalog, camera_, 48, 32,
+                                    reference_);
+        const RenderTest::ReferenceStats stats_ =
+            RenderTest::compareHits(rendered_, reference_, 48, 32);
+        compared_ += stats_.compared;
+        excluded_ += stats_.excluded;
+        mismatched_ += stats_.mismatches;
+        if (stats_.mismatches != 0) {
+            std::printf("    random seed %u yaw %.2f compared %d excluded %d mismatches %d\n", seed_,
+                        yaw_, stats_.compared, stats_.excluded, stats_.mismatches);
+        }
+        CHECK_EQ(stats_.mismatches, 0);
+        CHECK(stats_.excluded * 10 < 48 * 32);
+    }
+    std::printf("    random maps compared %d excluded %d mismatched %d\n", compared_, excluded_,
+                mismatched_);
+    CHECK(compared_ > 0);
 }

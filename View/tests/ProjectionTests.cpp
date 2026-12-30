@@ -75,6 +75,43 @@ TEST(ClipBehindCameraAndNearPlane)
     CHECK(std::abs(clipped_.b.x - 0.0) < 1e-9);
 }
 
+TEST(ClipKeepsBothEndsOnOrInFrontOfNearPlane)
+{
+    const double depths_[][2] = {
+        {4.0, -2.0},   {-3.5, 8.0},  {1.0, -0.25}, {-0.001, 1.0}, {12.0, 0.5},
+        {0.25, 9.0},   {-8.0, 1.25}, {2.5, -7.0},  {1.0000000000002, -4.0},
+        {-1.0e-12, 3.0},
+    };
+    for (const auto& pair_ : depths_) {
+        View::CameraPoint a_{1.5, pair_[0], 2.0};
+        View::CameraPoint b_{-2.0, pair_[1], -1.0};
+        const View::ClippedSegment clipped_ = View::clipToNearPlane(a_, b_, 1.0);
+        if (!clipped_.visible) {
+            continue;
+        }
+        CHECK(clipped_.a.depth >= 1.0);
+        CHECK(clipped_.b.depth >= 1.0);
+        if (clipped_.clippedA) {
+            CHECK(clipped_.a.depth == 1.0);
+        }
+        if (clipped_.clippedB) {
+            CHECK(clipped_.b.depth == 1.0);
+        }
+    }
+
+    for (int i_ = 0; i_ < 64; ++i_) {
+        const double front_ = 1.0 + static_cast<double>(i_) * 0.37;
+        const double back_ = -0.15 - static_cast<double>(i_) * 0.21;
+        View::CameraPoint a_{0.25, front_, 0.0};
+        View::CameraPoint b_{3.5, back_, 4.0};
+        const View::ClippedSegment clipped_ = View::clipToNearPlane(a_, b_, 1.0);
+        CHECK(clipped_.visible);
+        CHECK(clipped_.a.depth >= 1.0);
+        CHECK(clipped_.b.depth >= 1.0);
+        CHECK(clipped_.b.depth == 1.0);
+    }
+}
+
 TEST(ClipAndProjectRejectExtremeCoordinates)
 {
     View::Camera camera_;

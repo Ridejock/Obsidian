@@ -96,12 +96,12 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
 
     if (!catalog.hasPalettes() || catalog.palettes() == nullptr ||
         catalog.palettes()->palette(0) == nullptr) {
-        error = "PLAYPAL is missing; textured view needs palette 0";
+        error = "PLAYPAL missing";
         return false;
     }
     if (!catalog.hasColormaps() || catalog.colormaps() == nullptr ||
         catalog.colormaps()->count() == 0) {
-        error = "COLORMAP is missing; textured view needs lighting tables";
+        error = "COLORMAP missing";
         return false;
     }
 
@@ -138,7 +138,6 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
             if (resolved_.texture == nullptr) {
                 resolved_.missing = true;
                 resolved_.texture = &m_fallback;
-                rememberMissing(m_missingTextures, name);
             }
             return resolved_;
         };
@@ -149,23 +148,27 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
 
     for (const Map::Linedef& line_ : level.linedefs()) {
         const bool twoSided_ = line_.backSidedef != Map::kNoSidedef;
-        auto noteAbsent_ = [&](std::uint16_t sideIndex, bool upper, bool lower, bool middle) {
-            if (sideIndex >= m_sides.size()) {
+        auto noteMissing_ = [&](std::uint16_t sideIndex, bool upper, bool lower, bool middle) {
+            if (sideIndex >= m_sides.size() || sideIndex >= level.sidedefs().size()) {
                 return;
             }
             const ResolvedSide& resolved_ = m_sides[sideIndex];
-            if (upper && resolved_.upper.absent) {
-                rememberMissing(m_missingTextures, "-");
+            const Map::Sidedef& side_ = level.sidedefs()[sideIndex];
+            if (upper && resolved_.upper.missing) {
+                rememberMissing(m_missingTextures,
+                                resolved_.upper.absent ? std::string_view("-") : side_.upperTexture);
             }
-            if (lower && resolved_.lower.absent) {
-                rememberMissing(m_missingTextures, "-");
+            if (lower && resolved_.lower.missing) {
+                rememberMissing(m_missingTextures,
+                                resolved_.lower.absent ? std::string_view("-") : side_.lowerTexture);
             }
-            if (middle && resolved_.middle.absent) {
-                rememberMissing(m_missingTextures, "-");
+            if (middle && resolved_.middle.missing) {
+                rememberMissing(m_missingTextures, resolved_.middle.absent ? std::string_view("-")
+                                                                          : side_.middleTexture);
             }
         };
         if (!twoSided_) {
-            noteAbsent_(line_.frontSidedef, false, false, true);
+            noteMissing_(line_.frontSidedef, false, false, true);
             continue;
         }
         if (line_.frontSidedef < level.sidedefs().size() &&
@@ -175,10 +178,14 @@ bool Scene::prepare(const Map::Level& level, const Graphics::Catalog& catalog, s
             if (front_.sector < level.sectors().size() && back_.sector < level.sectors().size()) {
                 const Map::Sector& frontSector_ = level.sectors()[front_.sector];
                 const Map::Sector& backSector_ = level.sectors()[back_.sector];
-                noteAbsent_(line_.frontSidedef, backSector_.ceilingHeight < frontSector_.ceilingHeight,
-                            backSector_.floorHeight > frontSector_.floorHeight, false);
-                noteAbsent_(line_.backSidedef, frontSector_.ceilingHeight < backSector_.ceilingHeight,
-                            frontSector_.floorHeight > backSector_.floorHeight, false);
+                const bool sky_ = namesEqualIgnoreCase(frontSector_.ceilingTexture, "F_SKY1") &&
+                                  namesEqualIgnoreCase(backSector_.ceilingTexture, "F_SKY1");
+                noteMissing_(line_.frontSidedef,
+                             backSector_.ceilingHeight < frontSector_.ceilingHeight && !sky_,
+                             backSector_.floorHeight > frontSector_.floorHeight, false);
+                noteMissing_(line_.backSidedef,
+                             frontSector_.ceilingHeight < backSector_.ceilingHeight && !sky_,
+                             frontSector_.floorHeight > backSector_.floorHeight, false);
             }
         }
     }

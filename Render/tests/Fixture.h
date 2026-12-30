@@ -73,6 +73,7 @@ inline void appendGraphics(std::vector<WadBytes::LumpSpec>& lumps)
                         GfxBytes::TextureSpec{"WALLD", 16, 16, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
                         GfxBytes::TextureSpec{"UPPER1", 16, 16, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
                         GfxBytes::TextureSpec{"LOWER1", 16, 16, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
+                        GfxBytes::TextureSpec{"NPOT", 12, 10, {GfxBytes::TexturePatchSpec{0, 0, 0}}},
                     })));
 }
 
@@ -241,6 +242,111 @@ inline std::vector<WadBytes::LumpSpec> clockwiseSplitMap()
     };
 }
 
+inline std::vector<WadBytes::LumpSpec> invertedSquareMap()
+{
+    auto lumps_ = clockwiseSquareMap("MAP01", 128);
+    MapBytes::SectorSpec sector_;
+    sector_.floor = 80;
+    sector_.ceiling = 16;
+    sector_.light = 144;
+    lumps_[8] = MapBytes::lump("SECTORS", MapBytes::sectors({sector_}));
+    return lumps_;
+}
+
+inline std::vector<WadBytes::LumpSpec> closedDoorMap()
+{
+    auto lumps_ = clockwiseSplitMap();
+    MapBytes::SectorSpec west_;
+    west_.floor = 0;
+    west_.ceiling = 128;
+    west_.light = 160;
+    MapBytes::SectorSpec door_ = west_;
+    door_.floor = 80;
+    door_.ceiling = 80;
+    door_.light = 128;
+    lumps_[8] = MapBytes::lump("SECTORS", MapBytes::sectors({west_, door_}));
+    return lumps_;
+}
+
+inline std::vector<WadBytes::LumpSpec> splitSegSquareMap()
+{
+    MapBytes::LinedefSpec west_;
+    west_.end = 1;
+    MapBytes::LinedefSpec north_;
+    north_.start = 1;
+    north_.end = 2;
+    north_.front = 1;
+    MapBytes::LinedefSpec east_;
+    east_.start = 2;
+    east_.end = 3;
+    east_.front = 2;
+    MapBytes::LinedefSpec south_;
+    south_.start = 3;
+    south_.end = 0;
+    south_.front = 3;
+    MapBytes::SidedefSpec s0_;
+    s0_.xOff = 3;
+    s0_.yOff = -2;
+    s0_.middle = "WALLA";
+    MapBytes::SidedefSpec s1_ = s0_;
+    s1_.middle = "WALLB";
+    MapBytes::SidedefSpec s2_ = s0_;
+    s2_.middle = "WALLC";
+    MapBytes::SidedefSpec s3_ = s0_;
+    s3_.middle = "WALLD";
+    MapBytes::SectorSpec sector_;
+    sector_.floor = -8;
+    sector_.ceiling = 72;
+    sector_.light = 144;
+    MapBytes::NodeSpec root_;
+    root_.x = 0;
+    root_.y = 64;
+    root_.dx = 128;
+    root_.dy = 0;
+    root_.rightTop = 64;
+    root_.rightBottom = 0;
+    root_.rightLeft = 0;
+    root_.rightRight = 128;
+    root_.leftTop = 128;
+    root_.leftBottom = 64;
+    root_.leftLeft = 0;
+    root_.leftRight = 128;
+    root_.rightChild = static_cast<std::uint16_t>(MapBytes::kLeaf | 0);
+    root_.leftChild = static_cast<std::uint16_t>(MapBytes::kLeaf | 1);
+    return {
+        MapBytes::marker("MAP01"),
+        MapBytes::lump("THINGS", MapBytes::things({MapBytes::ThingSpec{
+                                     static_cast<std::int16_t>(64), static_cast<std::int16_t>(32),
+                                     static_cast<std::int16_t>(0), static_cast<std::int16_t>(1),
+                                     static_cast<std::int16_t>(7)}})),
+        MapBytes::lump("LINEDEFS", MapBytes::linedefs({west_, north_, east_, south_})),
+        MapBytes::lump("SIDEDEFS", MapBytes::sidedefs({s0_, s1_, s2_, s3_})),
+        MapBytes::lump("VERTEXES",
+                       MapBytes::vertices({{static_cast<std::int16_t>(0), static_cast<std::int16_t>(0)},
+                                           {static_cast<std::int16_t>(0), static_cast<std::int16_t>(128)},
+                                           {static_cast<std::int16_t>(128), static_cast<std::int16_t>(128)},
+                                           {static_cast<std::int16_t>(128), static_cast<std::int16_t>(0)},
+                                           {static_cast<std::int16_t>(128), static_cast<std::int16_t>(64)},
+                                           {static_cast<std::int16_t>(0), static_cast<std::int16_t>(64)}})),
+        MapBytes::lump("SEGS", MapBytes::segs({
+                                   MapBytes::SegSpec{0, 5, static_cast<std::int16_t>(16384), 0, 0, 0},
+                                   MapBytes::SegSpec{4, 3, static_cast<std::int16_t>(-16384), 2, 0,
+                                                     static_cast<std::int16_t>(64)},
+                                   MapBytes::SegSpec{3, 0, static_cast<std::int16_t>(-32768), 3, 0, 0},
+                                   MapBytes::SegSpec{5, 1, static_cast<std::int16_t>(16384), 0, 0,
+                                                     static_cast<std::int16_t>(64)},
+                                   MapBytes::SegSpec{1, 2, 0, 1, 0, 0},
+                                   MapBytes::SegSpec{2, 4, static_cast<std::int16_t>(-16384), 2, 0, 0},
+                               })),
+        MapBytes::lump("SSECTORS",
+                       MapBytes::subsectors({MapBytes::SubsectorSpec{3, 0}, MapBytes::SubsectorSpec{3, 3}})),
+        MapBytes::lump("NODES", MapBytes::nodes({root_})),
+        MapBytes::lump("SECTORS", MapBytes::sectors({sector_})),
+        MapBytes::lump("REJECT", {}),
+        MapBytes::lump("BLOCKMAP", {}),
+    };
+}
+
 inline std::vector<WadBytes::LumpSpec> texturedSquare(std::string_view name = "MAP01")
 {
     std::vector<WadBytes::LumpSpec> lumps_;
@@ -256,6 +362,14 @@ inline std::vector<WadBytes::LumpSpec> texturedSplit()
     appendGraphics(lumps_);
     auto map_ = clockwiseSplitMap();
     lumps_.insert(lumps_.end(), map_.begin(), map_.end());
+    return lumps_;
+}
+
+inline std::vector<WadBytes::LumpSpec> withGraphics(std::vector<WadBytes::LumpSpec> map)
+{
+    std::vector<WadBytes::LumpSpec> lumps_;
+    appendGraphics(lumps_);
+    lumps_.insert(lumps_.end(), map.begin(), map.end());
     return lumps_;
 }
 

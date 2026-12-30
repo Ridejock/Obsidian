@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <limits>
 #include <numbers>
 #include <string_view>
@@ -17,8 +16,8 @@ namespace RenderTest {
 namespace {
 
 constexpr double kEps = 1.0e-8;
-constexpr double kEdgeTol = 0.05;
-constexpr double kTexelTol = 0.02;
+constexpr double kEdgeTol = 0.005;
+constexpr double kTexelTol = 0.005;
 constexpr std::uint16_t kUpperUnpegged = 0x0008u;
 constexpr std::uint16_t kLowerUnpegged = 0x0010u;
 
@@ -375,7 +374,6 @@ ReferenceStats compareHits(const std::vector<Render::SurfaceHit>& rendered,
         stats_.mismatches = static_cast<int>(count_);
         return stats_;
     }
-    int printed_ = 0;
     for (std::size_t i_ = 0; i_ < count_; ++i_) {
         if (reference[i_].linedef == -2) {
             ++stats_.excluded;
@@ -384,41 +382,16 @@ ReferenceStats compareHits(const std::vector<Render::SurfaceHit>& rendered,
         ++stats_.compared;
         const Render::SurfaceHit& a_ = rendered[i_];
         const Render::SurfaceHit& b_ = reference[i_];
-        const int before_ = stats_.mismatches;
-        const bool wallA_ = a_.kind == Render::SurfaceKind::Middle ||
-                            a_.kind == Render::SurfaceKind::Upper ||
-                            a_.kind == Render::SurfaceKind::Lower ||
-                            a_.kind == Render::SurfaceKind::Fallback;
-        const bool wallB_ = b_.kind == Render::SurfaceKind::Middle ||
-                            b_.kind == Render::SurfaceKind::Upper ||
-                            b_.kind == Render::SurfaceKind::Lower ||
-                            b_.kind == Render::SurfaceKind::Fallback;
-        if (wallA_ && wallB_) {
-            if (a_.linedef != b_.linedef || a_.side != b_.side || a_.light != b_.light) {
-                ++stats_.mismatches;
-                continue;
-            }
-        } else if (a_.kind != b_.kind || a_.linedef != b_.linedef || a_.side != b_.side ||
-                   a_.light != b_.light) {
+        if (a_.kind != b_.kind || a_.linedef != b_.linedef || a_.side != b_.side ||
+            a_.light != b_.light) {
             ++stats_.mismatches;
             continue;
         }
         if (b_.kind == Render::SurfaceKind::Middle || b_.kind == Render::SurfaceKind::Upper ||
             b_.kind == Render::SurfaceKind::Lower || b_.kind == Render::SurfaceKind::Fallback) {
-            const int du_ = a_.texelU - b_.texelU;
-            const int dv_ = a_.texelV - b_.texelV;
-            if (du_ < -1 || du_ > 1 || dv_ < -1 || dv_ > 1) {
+            if (a_.texelU != b_.texelU || a_.texelV != b_.texelV) {
                 ++stats_.mismatches;
             }
-        }
-        if (stats_.mismatches != before_ && printed_ < 8) {
-            const int x_ = static_cast<int>(i_ % static_cast<std::size_t>(width));
-            const int y_ = static_cast<int>(i_ / static_cast<std::size_t>(width));
-            std::printf("    mismatch %d,%d rend k%d ld%d s%d u%d v%d L%d ref k%d ld%d s%d u%d v%d L%d\n",
-                        x_, y_, static_cast<int>(a_.kind), a_.linedef, a_.side, a_.texelU, a_.texelV,
-                        a_.light, static_cast<int>(b_.kind), b_.linedef, b_.side, b_.texelU, b_.texelV,
-                        b_.light);
-            ++printed_;
         }
     }
     return stats_;

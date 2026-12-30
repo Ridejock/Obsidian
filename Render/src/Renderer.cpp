@@ -396,17 +396,25 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
 
                 const int ceilPix_ = firstCoveredPixel(ceilY_);
                 const int floorPix_ = firstCoveredPixel(floorY_);
+                const int spanTop_ = std::min(ceilPix_, floorPix_);
+                const int spanBot_ = std::max(ceilPix_, floorPix_);
+                const bool skyCeil_ = isSkyFlat(sector_.ceilingTexture);
                 const int fillCeil0_ = clip_.top;
-                const int fillCeil1_ = std::min(clip_.bottom, ceilPix_);
-                if (fillCeil0_ < fillCeil1_) {
-                    planeHit_.kind = SurfaceKind::Ceiling;
-                    stats_.pixelsWritten += static_cast<std::size_t>(
-                        fillSpan(framebuffer, x_, fillCeil0_, fillCeil1_, ceilingColor_, hits, planeHit_));
-                }
-                const int fillFloor0_ = std::max(clip_.top, floorPix_);
+                const int fillCeil1_ = std::min(clip_.bottom, spanTop_);
+                const int fillFloor0_ = std::max(clip_.top, spanBot_);
                 const int fillFloor1_ = clip_.bottom;
+                if (fillCeil0_ < fillCeil1_) {
+                    planeHit_.kind = skyCeil_ ? SurfaceKind::Sky : SurfaceKind::Ceiling;
+                    planeHit_.linedef = -1;
+                    planeHit_.side = -1;
+                    stats_.pixelsWritten += static_cast<std::size_t>(fillSpan(
+                        framebuffer, x_, fillCeil0_, fillCeil1_,
+                        skyCeil_ ? skyColor_ : ceilingColor_, hits, planeHit_));
+                }
                 if (fillFloor0_ < fillFloor1_) {
                     planeHit_.kind = SurfaceKind::Floor;
+                    planeHit_.linedef = -1;
+                    planeHit_.side = -1;
                     stats_.pixelsWritten += static_cast<std::size_t>(
                         fillSpan(framebuffer, x_, fillFloor0_, fillFloor1_, floorColor_, hits, planeHit_));
                 }
@@ -426,6 +434,8 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                                 int draw0_ = std::max({wallTop_, clip_.top, ceilPix_});
                                 int draw1_ = std::min({wallBot_, clip_.bottom, upperBot_});
                                 planeHit_.kind = SurfaceKind::Sky;
+                                planeHit_.linedef = static_cast<int>(seg_.linedef);
+                                planeHit_.side = seg_.direction == 0 ? 0 : 1;
                                 stats_.pixelsWritten += static_cast<std::size_t>(fillSpan(
                                     framebuffer, x_, draw0_, draw1_, skyColor_, hits, planeHit_));
                             } else {
@@ -456,6 +466,8 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
                         int draw0_ = std::max({wallTop_, clip_.top, ceilPix_});
                         int draw1_ = std::min({wallBot_, clip_.bottom, upperBot_});
                         planeHit_.kind = SurfaceKind::Sky;
+                        planeHit_.linedef = static_cast<int>(seg_.linedef);
+                        planeHit_.side = seg_.direction == 0 ? 0 : 1;
                         stats_.pixelsWritten += static_cast<std::size_t>(
                             fillSpan(framebuffer, x_, draw0_, draw1_, skyColor_, hits, planeHit_));
                     } else {
@@ -489,7 +501,6 @@ void Renderer::render(RasterForge::Framebuffer& framebuffer, const Scene& scene,
         }
     }
 
-    stats_.subsectorsVisited = std::max(stats_.subsectorsVisited, m_walk.stats().subsectorsVisited);
 }
 
 } // namespace Render

@@ -467,6 +467,9 @@ SpawnPose selectSpawn(const Level& level, double eyeHeight)
         if (pose_.yaw < 0.0) {
             pose_.yaw += 360.0;
         }
+        if (!(pose_.yaw < 360.0) || pose_.yaw == 0.0) {
+            pose_.yaw = 0.0;
+        }
         pose_.fromPlayerStart = true;
         const auto sector_ = findSector(level, pose_.x, pose_.y);
         if (sector_ && *sector_ < level.sectors().size()) {

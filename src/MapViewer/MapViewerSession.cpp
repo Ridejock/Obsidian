@@ -18,6 +18,7 @@
 #include <format>
 #include <iostream>
 #include <limits>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -691,8 +692,12 @@ void MapViewerSession::drawPerspective(RasterForge::Framebuffer& framebuffer)
 void MapViewerSession::drawTextured(RasterForge::Framebuffer& framebuffer)
 {
     if (!m_sceneReady) {
-        drawText(framebuffer, 8, 40, m_sceneError.empty() ? "textured view is unavailable" : m_sceneError,
-                 kWarn);
+        const std::string message_ =
+            m_sceneError.empty() ? "textured view is unavailable" : m_sceneError;
+        drawText(framebuffer, 8, 40, message_, kWarn);
+        if (message_.size() > 38 && framebuffer.width() < 400) {
+            drawText(framebuffer, 8, 52, "PLAYPAL and COLORMAP are required", kWarn);
+        }
         return;
     }
     if (!View::cameraParamsValid(m_camera)) {
@@ -726,13 +731,14 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
                  kInspect);
     }
     if (m_showStats && m_mode == ViewerMode::Textured) {
-        drawText(framebuffer, 8, 32,
+        const int statsY_ = m_inspectTraversal ? 44 : 32;
+        drawText(framebuffer, 8, statsY_,
                  std::format("ss {} segs {} cols {} px {} skip {}", m_stats.subsectorsVisited,
                              m_stats.segmentsConsidered, m_stats.columnsRasterized,
                              m_stats.pixelsWritten, m_stats.occludedColumnsSkipped),
                  kText);
         if (overlayRuntime) {
-            drawText(framebuffer, 8, 44, std::format("cpu {:.2f} ms", m_lastRenderMs), kText);
+            drawText(framebuffer, 8, statsY_ + 12, std::format("cpu {:.2f} ms", m_lastRenderMs), kText);
         }
     }
 }

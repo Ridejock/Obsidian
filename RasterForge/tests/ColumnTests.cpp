@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -153,6 +154,51 @@ TEST(TextureColumnDrawsUncoveredTexelsDeterministically)
     CHECK(framebuffer_->pixel(0, 0) == colors_[0]);
     CHECK(framebuffer_->pixel(0, 1) == kUncovered);
     CHECK(framebuffer_->pixel(0, 2) == colors_[2]);
+}
+
+TEST(TextureColumnComputesEachRowFromTheOriginalCoordinate)
+{
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(1, 64);
+    CHECK(framebuffer_.has_value());
+    framebuffer_->clear(kClear);
+    std::vector<std::uint8_t> column_(256);
+    for (int i_ = 0; i_ < 256; ++i_) {
+        column_[static_cast<std::size_t>(i_)] = static_cast<std::uint8_t>(i_);
+    }
+    RasterForge::TextureColumnView view_;
+    view_.height = 256;
+    view_.indices = column_.data();
+    const RasterForge::ColorTable colors_ = identityColors();
+    CHECK_EQ(RasterForge::drawTextureColumn(*framebuffer_, 0, 0, 64, view_, 0.0, 0.1, colors_,
+                                            kUncovered),
+             64);
+    for (int y_ = 0; y_ < 64; ++y_) {
+        const int texel_ = static_cast<int>(std::floor(static_cast<double>(y_) * 0.1));
+        CHECK(framebuffer_->pixel(0, y_) == colors_[static_cast<std::size_t>(texel_)]);
+    }
+}
+
+TEST(TextureColumnHandlesExtremeFirstYAndHugeCoordinates)
+{
+    auto framebuffer_ = RasterForge::Framebuffer::tryCreate(1, 4);
+    CHECK(framebuffer_.has_value());
+    framebuffer_->clear(kClear);
+    const std::uint8_t column_[] = {1, 2, 3, 4};
+    RasterForge::TextureColumnView view_;
+    view_.height = 4;
+    view_.indices = column_;
+    const RasterForge::ColorTable colors_ = identityColors();
+    CHECK_EQ(RasterForge::drawTextureColumn(*framebuffer_, 0, std::numeric_limits<int>::min(), 4, view_,
+                                            0.0, 0.0, colors_, kUncovered),
+             4);
+    CHECK(framebuffer_->pixel(0, 0) == colors_[1]);
+
+    framebuffer_->clear(kClear);
+    CHECK_EQ(RasterForge::drawTextureColumn(*framebuffer_, 0, 0, 4, view_, 1.0e308, 1.0e308, colors_,
+                                            kUncovered),
+             4);
+    CHECK(framebuffer_->pixel(0, 0) == colors_[1]);
+    CHECK(framebuffer_->pixel(0, 1) == kUncovered);
 }
 
 TEST(TextureColumnRejectsInvalidInputs)

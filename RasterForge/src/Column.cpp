@@ -20,8 +20,14 @@ void writePixel(std::uint8_t* dest, Color color)
 
 [[nodiscard]] int wrapTexel(double v, int height)
 {
+    if (!std::isfinite(v) || height <= 0) {
+        return 0;
+    }
     const double size_ = static_cast<double>(height);
     double wrapped_ = std::fmod(v, size_);
+    if (!std::isfinite(wrapped_)) {
+        return 0;
+    }
     if (wrapped_ < 0.0) {
         wrapped_ += size_;
     }
@@ -58,9 +64,7 @@ int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY, const Text
 
     int y0_ = firstY;
     int y1_ = endY;
-    double sample_ = v;
     if (y0_ < 0) {
-        sample_ += static_cast<double>(-y0_) * vStep;
         y0_ = 0;
     }
     if (y1_ > dest.height()) {
@@ -70,6 +74,7 @@ int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY, const Text
         return 0;
     }
 
+    const std::int64_t first64_ = firstY;
     const int pitchBytes_ = dest.pitchBytes();
     std::uint8_t* row_ =
         dest.pixels() + (static_cast<std::size_t>(y0_) * static_cast<std::size_t>(dest.pitchPixels()) +
@@ -77,15 +82,18 @@ int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY, const Text
                             static_cast<std::size_t>(kBytesPerPixel);
     int written_ = 0;
     for (int y_ = y0_; y_ < y1_; ++y_) {
-        const int texel_ = wrapTexel(sample_, column.height);
+        const double sample_ =
+            v + static_cast<double>(static_cast<std::int64_t>(y_) - first64_) * vStep;
         Color color_ = uncovered;
-        const bool covered_ =
-            column.coverage == nullptr || column.coverage[static_cast<std::size_t>(texel_)] != 0;
-        if (covered_) {
-            color_ = colors[column.indices[static_cast<std::size_t>(texel_)]];
+        if (std::isfinite(sample_)) {
+            const int texel_ = wrapTexel(sample_, column.height);
+            const bool covered_ =
+                column.coverage == nullptr || column.coverage[static_cast<std::size_t>(texel_)] != 0;
+            if (covered_) {
+                color_ = colors[column.indices[static_cast<std::size_t>(texel_)]];
+            }
         }
         writePixel(row_, color_);
-        sample_ += vStep;
         ++written_;
         if (y_ + 1 < y1_) {
             row_ += pitchBytes_;
