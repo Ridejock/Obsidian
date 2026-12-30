@@ -7,7 +7,6 @@
 
 #include <Graphics/Catalog.h>
 #include <Map/MapSet.h>
-#include <RasterForge/Dispatch.h>
 #include <RasterForge/Framebuffer.h>
 #include <RasterForge/Hash.h>
 #include <Render/Renderer.h>
@@ -17,12 +16,9 @@
 
 #include <algorithm>
 #include <charconv>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -46,8 +42,6 @@ struct Options {
     std::string csvPath;
     std::filesystem::path wadPath;
     std::string mapName;
-    RasterForge::RasterPath path = RasterForge::RasterPath::Auto;
-    bool pathSet = false;
 };
 
 struct Sample {
@@ -67,7 +61,6 @@ struct Result {
     std::string scene;
     int width = 0;
     int height = 0;
-    std::string path;
     double medianMs = 0.0;
     double p95Ms = 0.0;
     double medianBspMs = 0.0;
@@ -93,8 +86,6 @@ void printUsage(std::FILE* out)
     std::fprintf(out, "  --hash                print frame hashes only\n");
     std::fprintf(out, "  --json [path]         machine-readable JSON, stdout if path omitted\n");
     std::fprintf(out, "  --csv [path]          machine-readable CSV, stdout if path omitted\n");
-    std::fprintf(out, "  --path auto|scalar|fixed16|fixed32|sse2|avx2|neon\n");
-    std::fprintf(out, "  --scalar              force the scalar kernels\n");
     std::fprintf(out, "  --wad file --map NAME optional local WAD run; never required\n");
 }
 
@@ -113,39 +104,6 @@ void printUsage(std::FILE* out)
     }
     value = parsed_;
     return true;
-}
-
-[[nodiscard]] bool parsePath(std::string_view text, RasterForge::RasterPath& path)
-{
-    if (text == "auto") {
-        path = RasterForge::RasterPath::Auto;
-        return true;
-    }
-    if (text == "scalar") {
-        path = RasterForge::RasterPath::Scalar;
-        return true;
-    }
-    if (text == "fixed16") {
-        path = RasterForge::RasterPath::Fixed16;
-        return true;
-    }
-    if (text == "fixed32") {
-        path = RasterForge::RasterPath::Fixed32;
-        return true;
-    }
-    if (text == "sse2") {
-        path = RasterForge::RasterPath::Sse2;
-        return true;
-    }
-    if (text == "avx2") {
-        path = RasterForge::RasterPath::Avx2;
-        return true;
-    }
-    if (text == "neon") {
-        path = RasterForge::RasterPath::Neon;
-        return true;
-    }
-    return false;
 }
 
 [[nodiscard]] bool parseArgs(int argc, char** argv, Options& options, std::string& error)
@@ -207,16 +165,6 @@ void printUsage(std::FILE* out)
             if (i_ + 1 < argc && argv[i_ + 1][0] != '-') {
                 options.csvPath = argv[++i_];
             }
-        } else if (arg_ == "--path") {
-            const char* value_ = need_("--path");
-            if (value_ == nullptr || !parsePath(value_, options.path)) {
-                error = "invalid --path";
-                return false;
-            }
-            options.pathSet = true;
-        } else if (arg_ == "--scalar") {
-            options.path = RasterForge::RasterPath::Scalar;
-            options.pathSet = true;
         } else if (arg_ == "--wad") {
             const char* value_ = need_("--wad");
             if (value_ == nullptr) {
@@ -386,13 +334,13 @@ void writeJson(std::ostream& out, const std::vector<Result>& results)
     for (std::size_t i_ = 0; i_ < results.size(); ++i_) {
         const Result& row_ = results[i_];
         out << std::format(
-            "    {{\"scene\":\"{}\",\"width\":{},\"height\":{},\"path\":\"{}\","
+            "    {{\"scene\":\"{}\",\"width\":{},\"height\":{},"
             "\"median_ms\":{:.6f},\"p95_ms\":{:.6f},\"bsp_ms\":{:.6f},\"wall_ms\":{:.6f},"
             "\"plane_ms\":{:.6f},\"masked_ms\":{:.6f},\"sprite_ms\":{:.6f},"
             "\"pixels_per_sec\":{:.3f},\"allocations\":{},\"overdraw\":{},"
             "\"hash\":\"{:016x}\",\"cycles\":{},\"instructions\":{},"
             "\"cache_misses\":{},\"branch_misses\":{}}}{}\n",
-            row_.scene, row_.width, row_.height, row_.path, row_.medianMs, row_.p95Ms,
+            row_.scene, row_.width, row_.height, row_.medianMs, row_.p95Ms,
             row_.medianBspMs, row_.medianWallMs, row_.medianPlaneMs, row_.medianMaskedMs,
             row_.medianSpriteMs, row_.pixelsPerSec, row_.allocations, row_.overdraw, row_.hash,
             row_.counters.cycles, row_.counters.instructions, row_.counters.cacheMisses,
@@ -403,14 +351,14 @@ void writeJson(std::ostream& out, const std::vector<Result>& results)
 
 void writeCsv(std::ostream& out, const std::vector<Result>& results)
 {
-    out << "scene,width,height,path,median_ms,p95_ms,bsp_ms,wall_ms,plane_ms,masked_ms,"
+    out << "scene,width,height,median_ms,p95_ms,bsp_ms,wall_ms,plane_ms,masked_ms,"
            "sprite_ms,pixels_per_sec,allocations,overdraw,hash,cycles,instructions,"
            "cache_misses,branch_misses\n";
     for (const Result& row_ : results) {
         out << std::format(
-            "{},{},{},{},{:.6f},{:.6f},{:.6f},{:.6f},{:.6f},{:.6f},{:.6f},{:.3f},{},{},{:016x},{},{},"
+            "{},{},{},{:.6f},{:.6f},{:.6f},{:.6f},{:.6f},{:.6f},{:.6f},{:.3f},{},{},{:016x},{},{},"
             "{},{}\n",
-            row_.scene, row_.width, row_.height, row_.path, row_.medianMs, row_.p95Ms,
+            row_.scene, row_.width, row_.height, row_.medianMs, row_.p95Ms,
             row_.medianBspMs, row_.medianWallMs, row_.medianPlaneMs, row_.medianMaskedMs,
             row_.medianSpriteMs, row_.pixelsPerSec, row_.allocations, row_.overdraw, row_.hash,
             row_.counters.cycles, row_.counters.instructions, row_.counters.cacheMisses,
@@ -457,13 +405,6 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    RasterForge::applyRasterPathFromEnvironment();
-    if (options_.pathSet) {
-        RasterForge::setRasterPath(options_.path);
-    }
-    const RasterForge::RasterPath active_ = RasterForge::activeRasterPath();
-    const RasterForge::CpuFeatures cpu_ = RasterForge::detectCpuFeatures();
-
     std::vector<LoadedScene> loaded_;
     if (!options_.wadPath.empty()) {
         LoadedScene wad_;
@@ -485,9 +426,7 @@ int main(int argc, char** argv)
     BenchPerf::Session perf_;
     std::vector<Result> results_;
     if (!options_.hashOnly) {
-        std::printf("obsidian-bench path=%s sse2=%d avx2=%d neon=%d perf=%d\n",
-                    RasterForge::rasterPathName(active_), cpu_.sse2 ? 1 : 0, cpu_.avx2 ? 1 : 0,
-                    cpu_.neon ? 1 : 0, perf_.available() ? 1 : 0);
+        std::printf("obsidian-bench perf=%d\n", perf_.available() ? 1 : 0);
         std::printf("%-8s %9s %8s %8s %8s %8s %8s %8s %12s %8s %6s %16s\n", "scene", "res",
                     "med_ms", "p95_ms", "bsp", "wall", "plane", "mask+spr", "px/s", "allocs",
                     "over", "hash");
@@ -514,10 +453,10 @@ int main(int argc, char** argv)
                     renderFrame(renderer_, *framebuffer_, scene_.scene, camera_, perf_);
                 lastHash_ = sample_.hash;
                 if (options_.hashOnly) {
-                    std::printf("%s %dx%d frame %d path %s hash %016llx overdraw %zu\n",
+                    std::printf("%s %dx%d frame %d hash %016llx overdraw %zu\n",
                                 scene_.spec.name.c_str(), resolution_.first, resolution_.second,
-                                frame_, RasterForge::rasterPathName(active_),
-                                static_cast<unsigned long long>(sample_.hash), sample_.overdraw);
+                                frame_, static_cast<unsigned long long>(sample_.hash),
+                                sample_.overdraw);
                 }
                 if (frame_ >= options_.warmup) {
                     samples_.push_back(sample_);
@@ -530,7 +469,6 @@ int main(int argc, char** argv)
             result_.scene = scene_.spec.name;
             result_.width = resolution_.first;
             result_.height = resolution_.second;
-            result_.path = RasterForge::rasterPathName(active_);
             std::vector<double> cpuMs_;
             std::vector<double> bsp_;
             std::vector<double> wall_;

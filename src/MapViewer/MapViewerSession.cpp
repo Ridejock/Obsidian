@@ -1001,8 +1001,6 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
         } else if (arg_ == "--present-bench") {
             config.presentBench = true;
             config.mode = ViewerMode::Textured;
-        } else if (arg_ == "--scalar") {
-            config.forceScalar = true;
         } else if (arg_ == "--warmup") {
             const char* value_ = needValue_("--warmup");
             if (value_ == nullptr || !parseInt(value_, config.warmup) || config.warmup < 0) {

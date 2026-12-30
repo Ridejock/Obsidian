@@ -330,7 +330,7 @@ GitHub Actions builds and tests:
 | `macos-appleclang` | macOS, Apple Clang |
 | `linux-asan-ubsan` | Linux, Clang, ASan + UBSan |
 | `linux-tsan` | Linux, Clang, ThreadSanitizer |
-| `linux-arm64` | Optional ARM64 release build and NEON hash check |
+| `linux-arm64` | Optional ARM64 debug build and hash check |
 
 The engine has no threads. The TSan job still runs the existing tests.
 
@@ -340,8 +340,8 @@ The engine has no threads. The TSan job still runs the existing tests.
 
 ```bash
 ./build/release/bin/obsidian-bench
-./build/release/bin/obsidian-bench --hash --frames 2 --warmup 0 --scalar
+./build/release/bin/obsidian-bench --hash --frames 2 --warmup 0
 ./build/release/bin/obsidian --present-bench --width 1920 --height 1080 --frames 120
 ```
 
-`--path scalar|fixed16|fixed32|sse2|avx2|neon|auto` selects a raster path. Auto stays on the scalar kernels. `--scalar` and `OBSIDIAN_FORCE_SCALAR=1` force that path. See `docs/m8-optimization.md` for the baseline, the rejected experiments, and the Windows laptop procedure.
+RasterForge renders with the optimized scalar kernels only. See `docs/m8-optimization.md` for the baseline, the rejected fixed-point and SIMD experiments, and the Windows laptop procedure.

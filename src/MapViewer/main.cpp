@@ -4,7 +4,6 @@
 #include "MapViewerSession.h"
 
 #include <Obsidian/Platform.h>
-#include <RasterForge/Dispatch.h>
 #include <RasterForge/Framebuffer.h>
 #include <RasterForge/ImageWriter.h>
 #include <Render/Types.h>
@@ -29,7 +28,7 @@ void printUsage(std::FILE* out)
         "                       [--view map|perspective|textured] [--camera X Y Z] [--yaw DEG]\n");
     std::fprintf(out, "                       [--tick N] [--sprites path] [--anims path]\n");
     std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
-    std::fprintf(out, "                       [--present-bench] [--warmup N] [--scalar]\n");
+    std::fprintf(out, "                       [--present-bench] [--warmup N]\n");
     std::fprintf(out, "Controls: WASD move, Left/Right turn, PageUp/PageDown height, Tab view,\n");
     std::fprintf(out, "          [/] maps, drag or Shift+arrows pan, wheel/+/- zoom, F fit,\n");
     std::fprintf(out, "          Home map reset, R camera reset, P partitions, B boxes,\n");
@@ -82,10 +81,6 @@ int main(int argc, char** argv)
             return 1;
         }
         session_.writeDiagnostics();
-        RasterForge::applyRasterPathFromEnvironment();
-        if (config_.forceScalar) {
-            RasterForge::setRasterPath(RasterForge::RasterPath::Scalar);
-        }
 
         auto framebuffer_ = RasterForge::Framebuffer::tryCreate(config_.framebufferWidth,
                                                                 config_.framebufferHeight);
@@ -125,9 +120,8 @@ int main(int argc, char** argv)
         windowConfig_.width = config_.framebufferWidth * 2;
         windowConfig_.height = config_.framebufferHeight * 2;
         Obsidian::Window window_(windowConfig_);
-        std::printf("video %s renderer %s gpu %s path %s\n", window_.videoDriver().c_str(),
-                    window_.rendererName().c_str(), window_.gpuName().c_str(),
-                    RasterForge::rasterPathName(RasterForge::activeRasterPath()));
+        std::printf("video %s renderer %s gpu %s\n", window_.videoDriver().c_str(),
+                    window_.rendererName().c_str(), window_.gpuName().c_str());
 
         if (config_.presentBench) {
             const int frames_ = config_.frames > 0 ? config_.frames : 120;

@@ -29,25 +29,7 @@ add_library(RasterForge STATIC
     src/Line.cpp
     src/Column.cpp
     src/Span.cpp
-    src/Dispatch.cpp
-    src/Fixed.cpp
 )
-
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64|x86|X86|i[3-6]86")
-    target_sources(RasterForge PRIVATE src/Sse2.cpp src/Avx2.cpp)
-    target_compile_definitions(RasterForge PRIVATE RASTERFORGE_HAS_SSE2=1 RASTERFORGE_HAS_AVX2=1)
-    if(MSVC)
-        set_source_files_properties(src/Sse2.cpp PROPERTIES COMPILE_OPTIONS "/arch:SSE2")
-        set_source_files_properties(src/Avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
-    else()
-        set_source_files_properties(src/Sse2.cpp PROPERTIES COMPILE_OPTIONS "-msse2")
-        set_source_files_properties(src/Avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
-    endif()
-endif()
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|ARM64|arm64")
-    target_sources(RasterForge PRIVATE src/Neon.cpp)
-    target_compile_definitions(RasterForge PRIVATE RASTERFORGE_HAS_NEON=1)
-endif()
 add_library(RasterForge::RasterForge ALIAS RasterForge)
 
 target_include_directories(RasterForge

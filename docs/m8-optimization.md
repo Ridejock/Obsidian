@@ -5,6 +5,10 @@ before-and-after numbers. There is no arbitrary performance target. A path
 stays in the default build only when it is byte-identical to the M7 scalar
 sampler and the benchmarks justify it.
 
+The production rasterizer is the optimized scalar path only. Fixed-point
+and SIMD experiments live on branch `cursor/m8-simd-fixed-3fdb` and are
+not compiled into RasterForge.
+
 ## Machine and flags
 
 | Item | Value |
@@ -55,19 +59,34 @@ including the huge-coordinate cases.
 
 The default kernels remain portable scalar C++20. They keep origin-based
 sampling, clipping, and rounding. The wrap change is the optimization that
-the profiles justified.
-
-Forced scalar is `--scalar`, `--path scalar`, `OBSIDIAN_FORCE_SCALAR=1`, or
-`RASTERFORGE_FORCE_SCALAR=1`.
+the profiles justified. RasterForge reads no environment variables and
+holds no mutable global dispatch state.
 
 ## Fixed-point experiment
 
-`--path fixed16` and `--path fixed32` convert the origin and step to 16.16
-or 32.32, accumulate in fixed point, and wrap with integer arithmetic.
-Each pixel still compares that texel with the scalar wrap of the original
-double sample. A mismatch keeps the scalar texel, so the framebuffer stays
-identical. The extra compare makes the path slower than the optimized
-scalar kernels on this machine, so Auto does not select it.
+The 16.16 and 32.32 kernels converted the origin and step to fixed point,
+accumulated in integer arithmetic, and wrapped with a shift. Each pixel
+still compared that texel with the scalar wrap of the original double
+sample. A mismatch kept the scalar texel, so the framebuffer stayed
+identical. The extra compare made the path slower than the optimized
+scalar kernels, so the experiment was rejected.
+
+Reviewer measurement, Xeon, GCC 14.2 `-O3`, 1280×800, median ms:
+
+| Scene | scalar | fixed16 | fixed32 |
+| --- | --- | --- | --- |
+| planes | 8.59 | 8.71 | 8.71 |
+| masked | 13.77 | 15.03 | 14.78 |
+
+Two defects in that experiment must not be repeated:
+
+- `wrapFixed()` subtracted one after an arithmetic right shift of a
+  negative value. The shift already floors toward −∞, so the adjustment
+  was off by one. The scalar fallback hid the error because a mismatch
+  always selected the scalar texel.
+- Intermediate products such as `offset * step` overflowed signed
+  `int64_t`. UBSan reproduced this with `u=1e14`, `uStep=1e12`, and with
+  `u=1.5e9`, `uStep=1.5e9` on the 32.32 path.
 
 Power-of-two bitmasks were not used as a replacement for the sampler:
 Doom-style flats are 64×64, but wall textures in the fixtures include
@@ -75,29 +94,41 @@ non-power-of-two sizes, and the M7 rule wraps any positive size.
 
 ## SIMD experiment
 
-SSE2, AVX2, and NEON span kernels sample with the same scalar wrap, then
-store 4 or 8 pixels with unaligned vector stores. Remainder pixels stay
-scalar. Runtime dispatch uses CPUID / the ARM64 NEON baseline. Unsupported
-requests fall back to scalar.
+SSE2, AVX2, and NEON span kernels sampled with the same scalar wrap, then
+stored 4 or 8 pixels with unaligned vector stores. Remainder pixels stayed
+scalar. That is a store optimization, not vectorized sampling.
 
-On this Xeon, AVX2 1920×1080 medians were within noise of scalar, and SSE2
-was slower. Indexed lookups dominate the span. Auto therefore stays on
-scalar. The SIMD kernels remain available for measurement:
+Reviewer measurement, Xeon, GCC 14.2 `-O3`, 1280×800, median ms:
 
-```bash
-./build/release/bin/obsidian-bench --path sse2 --scalar
-./build/release/bin/obsidian-bench --path avx2
-OBSIDIAN_RASTER_PATH=avx2 ./build/release/bin/obsidian-bench --scene planes
-```
+| Scene | scalar | sse2 | avx2 |
+| --- | --- | --- | --- |
+| planes | 8.59 | 9.00 | 7.98 |
+| masked | 13.77 | 14.16 | 14.28 |
 
-`--path neon` is accepted on ARM64 builds.
+AVX2 was slightly faster on planes and slower on masked. SSE2 was slower
+on both. Indexed lookups dominate the span, so none of these kernels is a
+consistent win. They were also unsafe to ship:
+
+- AVX2 detection checked only CPUID.7 EBX bit 5. It did not require
+  OSXSAVE and AVX in CPUID.1 ECX bits 27–28, or `_xgetbv(0) & 0x6 == 0x6`.
+  A CPU that reports AVX2 while the OS does not save YMM state would
+  `SIGILL`.
+- Compiling `Avx2.cpp` with `-mavx2` emitted weak COMDAT copies of inline
+  helpers, including `std::isfinite(double)`, with VEX instructions.
+  `Sample.h` also defined external-linkage inline functions that were
+  compiled under different `-m` flags. If the linker selected the AVX2
+  copy, the scalar path could `SIGILL` on a CPU without AVX2.
+
+A future SIMD attempt would need real vectorized sampling or gathers,
+runtime detection that checks OSXSAVE, XGETBV, and the ISA bit, and
+strict ISA isolation with no shared inline code compiled under different
+target flags. Until that exists and wins the benchmarks, RasterForge
+stays scalar.
 
 ## Frame hashes
 
-`obsidian-bench --hash --frames 2 --warmup 0 --scalar` matched the M7
-hashes for every procedural scene and resolution. The same hashes were
-reproduced with `--path fixed16`, `--path fixed32`, `--path sse2`,
-`--path avx2`, and `--path auto`. Opaque overdraw stayed 0.
+`obsidian-bench --hash --frames 2 --warmup 0` matched the M7 hashes for
+every procedural scene and resolution. Opaque overdraw stayed 0.
 
 ## Baseline versus optimized scalar
 
@@ -122,14 +153,17 @@ above is the paired remeasure used for the comparison.
 
 ### Final scalar
 
+Remeasured after the experimental paths were removed. Same machine,
+Clang 18.1.3, `-O3 -DNDEBUG`, 24 frames after 4 warmup.
+
 | Scene | 320×200 | 640×400 | 1280×800 | 1920×1080 |
 | --- | --- | --- | --- | --- |
-| room | 0.405 / 0.425 | 1.606 / 2.032 | 6.473 / 6.767 | 12.739 / 13.133 |
-| portals | 0.458 / 0.539 | 1.766 / 2.032 | 7.147 / 8.131 | 13.898 / 15.712 |
-| planes | 0.618 / 0.651 | 2.431 / 2.548 | 9.652 / 9.988 | 19.045 / 20.381 |
-| sprites | 0.759 / 0.962 | 2.883 / 3.622 | 11.808 / 14.519 | 22.660 / 27.972 |
-| masked | 0.928 / 1.241 | 3.516 / 4.748 | 14.114 / 18.700 | 28.092 / 38.425 |
-| clip | 0.445 / 0.507 | 1.759 / 2.007 | 7.045 / 8.123 | 14.100 / 16.687 |
+| room | 0.420 / 0.551 | 1.620 / 1.849 | 6.644 / 7.119 | 13.300 / 14.989 |
+| portals | 0.475 / 0.823 | 1.929 / 2.727 | 7.804 / 8.759 | 14.370 / 15.939 |
+| planes | 0.621 / 0.663 | 2.360 / 2.499 | 9.530 / 9.879 | 19.254 / 30.529 |
+| sprites | 0.783 / 1.103 | 2.958 / 3.708 | 12.009 / 15.282 | 24.326 / 30.548 |
+| masked | 0.965 / 1.280 | 3.915 / 4.858 | 14.784 / 19.789 | 37.103 / 43.465 |
+| clip | 0.447 / 0.511 | 1.806 / 2.198 | 7.685 / 8.233 | 14.834 / 17.224 |
 
 ## Presentation measurement
 
@@ -154,7 +188,7 @@ Headless CPU bench, no WAD required:
 
 ```powershell
 .\build\release\bin\obsidian-bench.exe --frames 48 --warmup 8 --csv bench-cpu.csv
-.\build\release\bin\obsidian-bench.exe --hash --frames 2 --warmup 0 --scalar
+.\build\release\bin\obsidian-bench.exe --hash --frames 2 --warmup 0
 .\build\release\bin\obsidian-bench.exe --wad C:\wads\DOOM2.WAD --map MAP01 --frames 48 --warmup 8
 ```
 

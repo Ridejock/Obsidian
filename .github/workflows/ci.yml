@@ -99,10 +99,7 @@ jobs:
 
       - name: Bench hashes
         run: |
-          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --scalar --width 320 --height 200
-          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --path auto --width 320 --height 200
-          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --path sse2 --width 320 --height 200
-          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --path avx2 --width 320 --height 200
+          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --width 320 --height 200
 
   linux-clang:
     name: linux-clang
@@ -177,8 +174,7 @@ jobs:
 
       - name: Bench hashes
         run: |
-          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --scalar --width 320 --height 200
-          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --path auto --width 320 --height 200
+          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --width 320 --height 200
 
   windows-msvc:
     name: windows-msvc
@@ -247,8 +243,7 @@ jobs:
 
       - name: Bench hashes
         run: |
-          ./build/debug/bin/obsidian-bench.exe --hash --frames 1 --warmup 0 --scalar --width 320 --height 200
-          ./build/debug/bin/obsidian-bench.exe --hash --frames 1 --warmup 0 --path auto --width 320 --height 200
+          ./build/debug/bin/obsidian-bench.exe --hash --frames 1 --warmup 0 --width 320 --height 200
 
   macos-appleclang:
     name: macos-appleclang
@@ -417,6 +412,5 @@ jobs:
 
       - name: Bench hashes
         run: |
-          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --scalar --width 320 --height 200
-          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --path neon --width 320 --height 200
+          ./build/debug/bin/obsidian-bench --hash --frames 1 --warmup 0 --width 320 --height 200
 

@@ -71,7 +71,7 @@ add_test(NAME ObsidianBenchHelp
 )
 
 add_test(NAME ObsidianBenchSmoke
-    COMMAND obsidian-bench --scene room --width 320 --height 200 --frames 2 --warmup 1 --hash --scalar
+    COMMAND obsidian-bench --scene room --width 320 --height 200 --frames 2 --warmup 1 --hash
 )
 
 add_test(NAME ObsidianPresentBench

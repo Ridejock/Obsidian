@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Ervin Ashley
 
-#include <RasterForge/Dispatch.h>
 #include <RasterForge/Span.h>
 
-#include "Kernels.h"
 #include "Sample.h"
 
 #include <cmath>
@@ -12,11 +10,10 @@
 #include <cstdint>
 
 namespace RasterForge {
-namespace detail {
 
-int drawTextureSpanScalar(Framebuffer& dest, int y, int firstX, int endX,
-                          const TextureSpanView& texture, double u, double v, double uStep,
-                          double vStep, const ColorTable& colors, Color uncovered)
+int drawTextureSpan(Framebuffer& dest, int y, int firstX, int endX, const TextureSpanView& texture,
+                    double u, double v, double uStep, double vStep, const ColorTable& colors,
+                    Color uncovered)
 {
     if (dest.width() <= 0 || dest.height() <= 0 || dest.pixels() == nullptr) {
         return 0;
@@ -73,43 +70,6 @@ int drawTextureSpanScalar(Framebuffer& dest, int y, int firstX, int endX,
         }
     }
     return written_;
-}
-
-} // namespace detail
-
-int drawTextureSpan(Framebuffer& dest, int y, int firstX, int endX, const TextureSpanView& texture,
-                    double u, double v, double uStep, double vStep, const ColorTable& colors,
-                    Color uncovered)
-{
-    const RasterPath path_ = activeRasterPath();
-    if (path_ == RasterPath::Fixed16) {
-        return detail::drawTextureSpanFixed(dest, y, firstX, endX, texture, u, v, uStep, vStep,
-                                            colors, uncovered, 16);
-    }
-    if (path_ == RasterPath::Fixed32) {
-        return detail::drawTextureSpanFixed(dest, y, firstX, endX, texture, u, v, uStep, vStep,
-                                            colors, uncovered, 32);
-    }
-#if defined(RASTERFORGE_HAS_AVX2)
-    if (path_ == RasterPath::Avx2) {
-        return detail::drawTextureSpanAvx2(dest, y, firstX, endX, texture, u, v, uStep, vStep,
-                                           colors, uncovered);
-    }
-#endif
-#if defined(RASTERFORGE_HAS_SSE2)
-    if (path_ == RasterPath::Sse2) {
-        return detail::drawTextureSpanSse2(dest, y, firstX, endX, texture, u, v, uStep, vStep,
-                                           colors, uncovered);
-    }
-#endif
-#if defined(RASTERFORGE_HAS_NEON)
-    if (path_ == RasterPath::Neon) {
-        return detail::drawTextureSpanNeon(dest, y, firstX, endX, texture, u, v, uStep, vStep,
-                                           colors, uncovered);
-    }
-#endif
-    return detail::drawTextureSpanScalar(dest, y, firstX, endX, texture, u, v, uStep, vStep, colors,
-                                         uncovered);
 }
 
 } // namespace RasterForge

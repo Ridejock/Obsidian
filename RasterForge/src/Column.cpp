@@ -2,9 +2,7 @@
 // Copyright (C) 2026 Ervin Ashley
 
 #include <RasterForge/Column.h>
-#include <RasterForge/Dispatch.h>
 
-#include "Kernels.h"
 #include "Sample.h"
 
 #include <cmath>
@@ -12,11 +10,10 @@
 #include <cstdint>
 
 namespace RasterForge {
-namespace detail {
 
-int drawTextureColumnScalar(Framebuffer& dest, int x, int firstY, int endY,
-                            const TextureColumnView& column, double v, double vStep,
-                            const ColorTable& colors, Color uncovered)
+int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
+                      const TextureColumnView& column, double v, double vStep,
+                      const ColorTable& colors, Color uncovered)
 {
     if (dest.width() <= 0 || dest.height() <= 0 || dest.pixels() == nullptr) {
         return 0;
@@ -75,9 +72,9 @@ int drawTextureColumnScalar(Framebuffer& dest, int x, int firstY, int endY,
     return written_;
 }
 
-int drawMaskedTextureColumnScalar(Framebuffer& dest, int x, int firstY, int endY,
-                                  const TextureColumnView& column, double v, double vStep,
-                                  const ColorTable& colors, MaskedPixelFn onPixel, void* context)
+int drawMaskedTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
+                            const TextureColumnView& column, double v, double vStep,
+                            const ColorTable& colors, MaskedPixelFn onPixel, void* context)
 {
     if (dest.width() <= 0 || dest.height() <= 0 || dest.pixels() == nullptr) {
         return 0;
@@ -133,42 +130,6 @@ int drawMaskedTextureColumnScalar(Framebuffer& dest, int x, int firstY, int endY
         }
     }
     return written_;
-}
-
-} // namespace detail
-
-int drawTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
-                      const TextureColumnView& column, double v, double vStep,
-                      const ColorTable& colors, Color uncovered)
-{
-    const RasterPath path_ = activeRasterPath();
-    if (path_ == RasterPath::Fixed16) {
-        return detail::drawTextureColumnFixed(dest, x, firstY, endY, column, v, vStep, colors,
-                                              uncovered, 16);
-    }
-    if (path_ == RasterPath::Fixed32) {
-        return detail::drawTextureColumnFixed(dest, x, firstY, endY, column, v, vStep, colors,
-                                              uncovered, 32);
-    }
-    return detail::drawTextureColumnScalar(dest, x, firstY, endY, column, v, vStep, colors,
-                                           uncovered);
-}
-
-int drawMaskedTextureColumn(Framebuffer& dest, int x, int firstY, int endY,
-                            const TextureColumnView& column, double v, double vStep,
-                            const ColorTable& colors, MaskedPixelFn onPixel, void* context)
-{
-    const RasterPath path_ = activeRasterPath();
-    if (path_ == RasterPath::Fixed16) {
-        return detail::drawMaskedTextureColumnFixed(dest, x, firstY, endY, column, v, vStep, colors,
-                                                    onPixel, context, 16);
-    }
-    if (path_ == RasterPath::Fixed32) {
-        return detail::drawMaskedTextureColumnFixed(dest, x, firstY, endY, column, v, vStep, colors,
-                                                    onPixel, context, 32);
-    }
-    return detail::drawMaskedTextureColumnScalar(dest, x, firstY, endY, column, v, vStep, colors,
-                                                 onPixel, context);
 }
 
 } // namespace RasterForge

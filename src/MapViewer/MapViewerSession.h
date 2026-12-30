@@ -69,7 +69,6 @@ struct MapViewerConfig {
     std::filesystem::path spritesPath;
     std::filesystem::path animsPath;
     bool presentBench = false;
-    bool forceScalar = false;
     int warmup = 8;
 };
 

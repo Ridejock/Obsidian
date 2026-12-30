@@ -9,8 +9,11 @@
 #include <cstdint>
 #include <cstring>
 
+// Internal helpers for the scalar column and span kernels. The anonymous
+// namespace gives each translation unit its own copy, so these functions
+// never become shared COMDAT symbols.
 namespace RasterForge {
-namespace detail {
+namespace {
 
 #if defined(_MSC_VER)
 #define RASTERFORGE_INLINE __forceinline
@@ -94,5 +97,5 @@ RASTERFORGE_INLINE void writePixel(std::uint8_t* dest, Color color)
     return std::fabs(origin) < kSafeWrapAbs && std::fabs(step) < kSafeWrapAbs;
 }
 
-} // namespace detail
+} // namespace
 } // namespace RasterForge
