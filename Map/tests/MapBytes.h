@@ -285,12 +285,15 @@ inline std::vector<WadBytes::LumpSpec> bspSquareMap(std::string_view markerName,
     auto lumps_ = squareMap(markerName, originX, originY, size);
     const std::int16_t midX_ = static_cast<std::int16_t>(originX + size / 2);
     const std::int16_t midY_ = static_cast<std::int16_t>(originY + size / 2);
-    lumps_[1] = lump("THINGS", things({ThingSpec{midX_, midY_, 0, 1, 7}}));
+    lumps_[1] = lump("THINGS", things({ThingSpec{midX_, midY_, std::int16_t{0}, std::int16_t{1},
+                                                 std::int16_t{7}}}));
     lumps_[5] = lump("SEGS", segs({
-                                 SegSpec{0, 1, 0, 0, 0, 0},
-                                 SegSpec{1, 2, 16384, 1, 0, 0},
-                                 SegSpec{2, 3, static_cast<std::int16_t>(-32768), 2, 0, 0},
-                                 SegSpec{3, 0, static_cast<std::int16_t>(-16384), 3, 0, 0},
+                                 SegSpec{0, 1, std::int16_t{0}, 0, 0, std::int16_t{0}},
+                                 SegSpec{1, 2, std::int16_t{16384}, 1, 0, std::int16_t{0}},
+                                 SegSpec{2, 3, static_cast<std::int16_t>(-32768), 2, 0,
+                                         std::int16_t{0}},
+                                 SegSpec{3, 0, static_cast<std::int16_t>(-16384), 3, 0,
+                                         std::int16_t{0}},
                              }));
     lumps_[6] = lump("SSECTORS", subsectors({SubsectorSpec{4, 0}}));
     lumps_[7] = lump("NODES", {});
@@ -353,20 +356,26 @@ inline std::vector<WadBytes::LumpSpec> bspSplitMap(std::string_view markerName)
     root_.leftChild = static_cast<std::uint16_t>(kLeaf | 0);
     return {
         marker(markerName),
-        lump("THINGS", things({ThingSpec{8, 16, 0, 1, 7}})),
+        lump("THINGS", things({ThingSpec{std::int16_t{8}, std::int16_t{16}, std::int16_t{0},
+                                         std::int16_t{1}, std::int16_t{7}}})),
         lump("LINEDEFS", linedefs({southW_, mid_, northW_, west_, southE_, east_, northE_})),
         lump("SIDEDEFS", sidedefs({side_, side_, side_, side_, eastSide_, eastSide_, eastSide_,
                                    eastSide_})),
-        lump("VERTEXES", vertices({{0, 0}, {16, 0}, {16, 32}, {0, 32}, {32, 0}, {32, 32}})),
+        lump("VERTEXES", vertices({{std::int16_t{0}, std::int16_t{0}},
+                                   {std::int16_t{16}, std::int16_t{0}},
+                                   {std::int16_t{16}, std::int16_t{32}},
+                                   {std::int16_t{0}, std::int16_t{32}},
+                                   {std::int16_t{32}, std::int16_t{0}},
+                                   {std::int16_t{32}, std::int16_t{32}}})),
         lump("SEGS", segs({
-                         SegSpec{0, 1, 0, 0, 0, 0},
-                         SegSpec{1, 2, 16384, 1, 0, 0},
-                         SegSpec{2, 3, static_cast<std::int16_t>(-32768), 2, 0, 0},
-                         SegSpec{3, 0, static_cast<std::int16_t>(-16384), 3, 0, 0},
-                         SegSpec{1, 4, 0, 4, 0, 0},
-                         SegSpec{4, 5, 16384, 5, 0, 0},
-                         SegSpec{5, 2, static_cast<std::int16_t>(-32768), 6, 0, 0},
-                         SegSpec{2, 1, static_cast<std::int16_t>(-16384), 1, 1, 0},
+                         SegSpec{0, 1, std::int16_t{0}, 0, 0, std::int16_t{0}},
+                         SegSpec{1, 2, std::int16_t{16384}, 1, 0, std::int16_t{0}},
+                         SegSpec{2, 3, static_cast<std::int16_t>(-32768), 2, 0, std::int16_t{0}},
+                         SegSpec{3, 0, static_cast<std::int16_t>(-16384), 3, 0, std::int16_t{0}},
+                         SegSpec{1, 4, std::int16_t{0}, 4, 0, std::int16_t{0}},
+                         SegSpec{4, 5, std::int16_t{16384}, 5, 0, std::int16_t{0}},
+                         SegSpec{5, 2, static_cast<std::int16_t>(-32768), 6, 0, std::int16_t{0}},
+                         SegSpec{2, 1, static_cast<std::int16_t>(-16384), 1, 1, std::int16_t{0}},
                      })),
         lump("SSECTORS", subsectors({SubsectorSpec{4, 0}, SubsectorSpec{4, 4}})),
         lump("NODES", nodes({root_})),

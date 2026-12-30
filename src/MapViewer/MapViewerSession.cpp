@@ -9,9 +9,11 @@
 #include <View/Projection.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <format>
 #include <iostream>
 #include <limits>
@@ -82,11 +84,14 @@ bool parseDouble(const char* text, double& value)
     if (view_.empty()) {
         return false;
     }
-    double parsed_ = 0.0;
-    const char* const begin_ = view_.data();
-    const char* const end_ = begin_ + view_.size();
-    const std::from_chars_result result_ = std::from_chars(begin_, end_, parsed_);
-    if (result_.ec != std::errc() || result_.ptr != end_ || !std::isfinite(parsed_)) {
+    // libc++ on Apple Clang does not provide floating-point std::from_chars.
+    if (view_.front() == '+' || view_.front() == ' ' || view_.front() == '\t') {
+        return false;
+    }
+    errno = 0;
+    char* end_ = nullptr;
+    const double parsed_ = std::strtod(view_.data(), &end_);
+    if (end_ != view_.data() + view_.size() || errno == ERANGE || !std::isfinite(parsed_)) {
         return false;
     }
     value = parsed_;

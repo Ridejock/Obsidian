@@ -110,12 +110,14 @@ TEST(MissingSelectedSideIsAWarning)
 {
     auto lumps_ = MapBytes::bspSquareMap("MAP01", 0, 0, 32);
     lumps_[5] = MapBytes::lump("SEGS", MapBytes::segs({
-                                           MapBytes::SegSpec{0, 1, 0, 0, 1, 0},
-                                           MapBytes::SegSpec{1, 2, 16384, 1, 0, 0},
+                                           MapBytes::SegSpec{0, 1, std::int16_t{0}, 0, 1,
+                                                             std::int16_t{0}},
+                                           MapBytes::SegSpec{1, 2, std::int16_t{16384}, 1, 0,
+                                                             std::int16_t{0}},
                                            MapBytes::SegSpec{2, 3, static_cast<std::int16_t>(-32768),
-                                                             2, 0, 0},
+                                                             2, 0, std::int16_t{0}},
                                            MapBytes::SegSpec{3, 0, static_cast<std::int16_t>(-16384),
-                                                             3, 0, 0},
+                                                             3, 0, std::int16_t{0}},
                                        }));
     auto maps_ = loadLumps(std::move(lumps_));
     CHECK(maps_.maps()[0].bspUsable());
