@@ -3,8 +3,11 @@
 
 #include <Obsidian/Platform.h>
 
+#include <format>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
@@ -15,7 +18,7 @@ namespace {
 
 [[noreturn]] void throwSdl(const char* what)
 {
-    throw std::runtime_error(std::string(what) + ": " + SDL_GetError());
+    throw std::runtime_error(std::format("{}: {}", what, SDL_GetError()));
 }
 
 void checkSdl(bool ok, const char* what)
@@ -34,6 +37,7 @@ struct Window::Impl {
     int textureWidth = 0;
     int textureHeight = 0;
     bool closeRequested = false;
+    std::vector<KeyEvent> keyEvents;
 
     ~Impl()
     {
@@ -55,6 +59,53 @@ struct Window::Impl {
         }
         if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
             closeRequested = true;
+        }
+        if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
+            Key mapped_ = Key::Unknown;
+            switch (event.key.key) {
+            case SDLK_LEFT:
+                mapped_ = Key::Left;
+                break;
+            case SDLK_RIGHT:
+                mapped_ = Key::Right;
+                break;
+            case SDLK_UP:
+                mapped_ = Key::Up;
+                break;
+            case SDLK_DOWN:
+                mapped_ = Key::Down;
+                break;
+            case SDLK_P:
+                mapped_ = Key::P;
+                break;
+            case SDLK_L:
+                mapped_ = Key::L;
+                break;
+            case SDLK_T:
+                mapped_ = Key::T;
+                break;
+            case SDLK_MINUS:
+                mapped_ = Key::Minus;
+                break;
+            case SDLK_EQUALS:
+                mapped_ = Key::Equals;
+                break;
+            case SDLK_PLUS:
+                mapped_ = Key::Plus;
+                break;
+            default:
+                break;
+            }
+            if (mapped_ != Key::Unknown) {
+                KeyEvent keyEvent_;
+                keyEvent_.key = mapped_;
+                keyEvent_.pressed = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat;
+                keyEvent_.shift = (event.key.mod & SDL_KMOD_SHIFT) != 0;
+                if (event.type == SDL_EVENT_KEY_UP) {
+                    keyEvent_.pressed = false;
+                }
+                keyEvents.push_back(keyEvent_);
+            }
         }
     }
 
@@ -127,6 +178,13 @@ void Window::waitEvents(int timeoutMs)
         m_impl->handleEvent(event_);
     }
     pollEvents();
+}
+
+std::vector<KeyEvent> Window::takeKeyEvents()
+{
+    std::vector<KeyEvent> events_ = std::move(m_impl->keyEvents);
+    m_impl->keyEvents.clear();
+    return events_;
 }
 
 bool Window::shouldClose() const

@@ -4,12 +4,12 @@
 #include <Resources/Text.h>
 #include <Resources/WadArchive.h>
 
-#include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <format>
+#include <iostream>
 #include <optional>
 #include <string>
-#include <vector>
 
 namespace {
 
@@ -20,8 +20,8 @@ void printUsage()
 
 void printDiagnostic(const std::filesystem::path& path, const Resources::WadError& error)
 {
-    std::fprintf(stderr, "obsidian-wadinfo: %s: %s at offset %zu (%s)\n", path.string().c_str(),
-                 error.reason.c_str(), error.offset, Resources::wadErrorCodeName(error.code));
+    std::cerr << std::format("obsidian-wadinfo: {}: {} at offset {} ({})\n", path.string(),
+                             error.reason, error.offset, Resources::wadErrorCodeName(error.code));
 }
 
 } // namespace

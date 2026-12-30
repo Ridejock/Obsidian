@@ -32,6 +32,23 @@ add_test(NAME ObsidianHeadless
     COMMAND obsidian --headless --width 320 --height 200 --output ${CMAKE_CURRENT_BINARY_DIR}/headless.ppm
 )
 
+add_executable(ObsidianViewerTests TestMain.cpp ViewerTests.cpp)
+target_include_directories(ObsidianViewerTests PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests
+    ${PROJECT_SOURCE_DIR}/src/Viewer
+)
+target_link_libraries(ObsidianViewerTests PRIVATE ObsidianViewer)
+target_compile_definitions(ObsidianViewerTests PRIVATE
+    "OBSIDIAN_WADVIEW_PATH=\"$<TARGET_FILE:obsidian-wadview>\""
+)
+add_dependencies(ObsidianViewerTests obsidian-wadview)
+obsidian_set_warnings(ObsidianViewerTests)
+add_test(NAME ObsidianViewerTests COMMAND ObsidianViewerTests)
+
+add_test(NAME ObsidianWadviewHeadless
+    COMMAND obsidian-wadview --help
+)
+
 add_test(NAME CheckNoSdlLeak
     COMMAND ${CMAKE_COMMAND}
         -DOBSIDIAN_SOURCE_DIR=${PROJECT_SOURCE_DIR}

@@ -8,9 +8,9 @@
 #include <Resources/BinaryReader.h>
 #include <Resources/Text.h>
 
+#include <format>
 #include <fstream>
 #include <limits>
-#include <sstream>
 #include <system_error>
 #include <utility>
 
@@ -67,10 +67,8 @@ void setError(WadError& error, WadErrorCode code, std::size_t offset, std::strin
                                            std::int32_t offset, std::int32_t size,
                                            std::size_t archiveSize, std::string_view detail)
 {
-    std::ostringstream out_;
-    out_ << "lump " << index << " \"" << escapeLumpName(name) << "\" offset " << offset << " size "
-         << size << " archive size " << archiveSize << ": " << detail;
-    return out_.str();
+    return std::format("lump {} \"{}\" offset {} size {} archive size {}: {}", index,
+                       escapeLumpName(name), offset, size, archiveSize, detail);
 }
 
 } // namespace

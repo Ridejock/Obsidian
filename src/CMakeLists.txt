@@ -27,3 +27,23 @@ add_executable(obsidian
 target_include_directories(obsidian PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(obsidian PRIVATE Obsidian::Platform)
 obsidian_set_warnings(obsidian)
+
+add_library(ObsidianViewer STATIC
+    Viewer/Font.cpp
+    Viewer/ViewerSession.cpp
+)
+target_include_directories(ObsidianViewer
+    PUBLIC
+        ${PROJECT_SOURCE_DIR}/src/Viewer
+)
+target_link_libraries(ObsidianViewer
+    PUBLIC Obsidian::Graphics RasterForge::RasterForge
+)
+target_compile_features(ObsidianViewer PUBLIC cxx_std_20)
+obsidian_set_warnings(ObsidianViewer)
+
+add_executable(obsidian-wadview
+    Viewer/main.cpp
+)
+target_link_libraries(obsidian-wadview PRIVATE ObsidianViewer Obsidian::Platform)
+obsidian_set_warnings(obsidian-wadview)
