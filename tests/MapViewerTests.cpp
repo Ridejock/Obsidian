@@ -633,6 +633,30 @@ TEST(SpectatorKeepsSimulatedSectorHeights)
     CHECK(std::abs(session_.sceneFloorHeight(2) - kept_) < 1.0e-9);
 }
 
+TEST(SyntheticMapSkipsMissingAnimationsQuietly)
+{
+    const TempFile animsFile_(WadBytes::uniqueTempPath("obsidian-mapview-anims"));
+    const TempFile errFile_(WadBytes::uniqueTempPath("obsidian-mapview-anims-err"));
+    const TempFile outFile_(WadBytes::uniqueTempPath("obsidian-mapview-anims-out"));
+    const TempFile ppmFile_(WadBytes::uniqueTempPath("obsidian-mapview-anims-ppm"));
+    {
+        std::ofstream anims_(animsFile_.path);
+        CHECK(static_cast<bool>(anims_));
+        anims_ << "flat 8 NUKAGE1 NUKAGE2 NUKAGE3\n";
+        anims_ << "wall 8 BLODGR1 BLODGR2 BLODGR3 BLODGR4\n";
+    }
+
+    const std::string args_ = "--synthetic interactive --view textured --headless --anims \"" +
+                              animsFile_.path.string() + "\" --output \"" + ppmFile_.path.string() +
+                              "\"";
+    CHECK_EQ(runMapview(args_, errFile_.path, outFile_.path), 0);
+    const std::string err_ = readAll(errFile_.path);
+    CHECK(err_.find("unknown animation") == std::string::npos);
+    CHECK(err_.find("NUKAGE1") == std::string::npos);
+    CHECK(err_.find("BLODGR1") == std::string::npos);
+    CHECK(err_.find("missing sky SKY1, using procedural sky") != std::string::npos);
+}
+
 TEST(MapViewerCliRequiresWad)
 {
     Obsidian::MapViewerConfig config_;

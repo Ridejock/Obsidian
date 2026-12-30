@@ -369,9 +369,8 @@ void MapViewerSession::prepareScene()
     for (const std::string& name_ : m_scene.missingSprites()) {
         std::cerr << std::format("missing sprite {}\n", name_);
     }
-    for (const std::string& name_ : m_scene.unknownAnimations()) {
-        std::cerr << std::format("unknown animation {}\n", name_);
-    }
+    // Missing animation pictures are normal for a partial WAD and for the
+    // synthetic map. Doom skips those entries without a per-name warning.
     for (const std::string& note_ : m_spriteData.notes) {
         std::cerr << note_ << '\n';
     }

@@ -553,12 +553,20 @@ void Scene::resolveAnimations()
         resolved_.kind = sequence_.kind;
         resolved_.ticksPerFrame = sequence_.ticksPerFrame;
         resolved_.names = sequence_.frames;
+        bool missing_ = false;
         for (const std::string& frame_ : sequence_.frames) {
             if (sequence_.kind == AnimKind::Flat) {
                 resolved_.flats.push_back(resolveFlat_(frame_));
+                missing_ = missing_ || resolved_.flats.back().missing;
             } else {
                 resolved_.walls.push_back(resolveWall_(frame_));
+                missing_ = missing_ || resolved_.walls.back().missing;
             }
+        }
+        // Doom leaves an animation inactive when its pictures are absent.
+        // The names stay in unknownAnimations for callers that want a count.
+        if (missing_) {
+            continue;
         }
         m_resolvedAnims.push_back(std::move(resolved_));
     }

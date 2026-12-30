@@ -113,6 +113,8 @@ public:
     {
         return m_missingSprites;
     }
+    // Frame names from animation sequences whose pictures are absent. Those
+    // sequences stay inactive, matching Doom.
     [[nodiscard]] const std::vector<std::string>& unknownAnimations() const
     {
         return m_unknownAnimations;
