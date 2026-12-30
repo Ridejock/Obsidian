@@ -15,12 +15,19 @@ void FixedClock::reset()
 {
     m_accumulator = 0.0;
     m_lastTickCount = 0;
+    m_lastDroppedTicks = 0;
+    m_droppedTicks = 0;
 }
 
 void FixedClock::setConfig(const SimulationConfig& config)
 {
     m_config = config;
     reset();
+}
+
+void FixedClock::setMaxTicksPerFrame(int maxTicksPerFrame)
+{
+    m_config.maxTicksPerFrame = maxTicksPerFrame > 0 ? maxTicksPerFrame : 1;
 }
 
 double FixedClock::tickSeconds() const
@@ -31,6 +38,7 @@ double FixedClock::tickSeconds() const
 int FixedClock::consume(double frameSeconds)
 {
     m_lastTickCount = 0;
+    m_lastDroppedTicks = 0;
     if (!std::isfinite(frameSeconds) || frameSeconds <= 0.0) {
         return 0;
     }
@@ -44,10 +52,15 @@ int FixedClock::consume(double frameSeconds)
         m_accumulator -= tick_;
         ++m_lastTickCount;
     }
-    if (m_lastTickCount == maxTicks_ && m_accumulator >= tick_) {
-        // Drop leftover whole ticks after a stall so the next frames catch up
-        // without simulating an unbounded backlog.
-        m_accumulator = std::fmod(m_accumulator, tick_);
+    if (m_accumulator >= tick_) {
+        // Drop leftover whole ticks after a stall so the next frames cannot
+        // spiral. Simulated time falls behind wall-clock time.
+        const double dropped_ = std::floor(m_accumulator / tick_);
+        if (dropped_ > 0.0) {
+            m_lastDroppedTicks = static_cast<int>(dropped_);
+            m_droppedTicks += static_cast<std::uint64_t>(m_lastDroppedTicks);
+            m_accumulator -= dropped_ * tick_;
+        }
         if (m_accumulator < 0.0) {
             m_accumulator = 0.0;
         }

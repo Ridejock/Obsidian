@@ -45,7 +45,7 @@ TEST(SolidWallCannotBePenetrated)
     const Simulation::PlayerState& player_ = sim_.player();
     CHECK(insideRoom(player_, sim_.config().player.radius, 256.0));
     CHECK(player_.x <= 256.0 - sim_.config().player.radius + 0.05);
-    CHECK(player_.x >= 256.0 - sim_.config().player.radius - sim_.config().skin - 0.5);
+    CHECK(player_.x >= 256.0 - sim_.config().player.radius - 0.05);
 }
 
 TEST(WallSlidingPreservesTangentialMovement)
@@ -114,4 +114,127 @@ TEST(OpenPortalCanBeCrossed)
     runTicks(sim_, 300, command_);
     CHECK(sim_.player().x > 256.0);
     CHECK(sim_.player().x < 512.0 - sim_.config().player.radius + 0.05);
+}
+
+[[nodiscard]] bool noPenetration(const Simulation::World& world, const Simulation::PlayerState& player,
+                                 double radius)
+{
+    for (const Simulation::Segment& segment_ : world.segments) {
+        if (!Simulation::segmentSolid(segment_)) {
+            continue;
+        }
+        if (Simulation::distancePointSegment({player.x, player.y}, segment_) < radius - 1.0e-4) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void checkCorridor(double width, double yaw, bool shouldPass)
+{
+    Simulation::World world_ = Geom::corridor(width);
+    Simulation::Simulator sim_ = makeSim(world_);
+    CHECK(sim_.spawn(48.0, 64.0, yaw));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    runTicks(sim_, 400, command_);
+    CHECK(noPenetration(world_, sim_.player(), sim_.config().player.radius));
+    if (shouldPass) {
+        CHECK(sim_.player().x > 170.0);
+    } else {
+        CHECK(sim_.player().x < 120.0);
+    }
+}
+
+TEST(ExactFitCorridorUsesPhysicalRadius)
+{
+    const double diameter_ = 32.0;
+    checkCorridor(diameter_ - 0.01, 0.0, false);
+    checkCorridor(diameter_, 0.0, true);
+    checkCorridor(diameter_ + 0.01, 0.0, true);
+    checkCorridor(diameter_ - 0.01, 12.0, false);
+    checkCorridor(diameter_, 12.0, true);
+    checkCorridor(diameter_ + 0.01, 12.0, true);
+}
+
+TEST(ExactFitDoorwayAndPillarGap)
+{
+    const double diameter_ = 32.0;
+    {
+        Simulation::World world_ = Geom::doorway(diameter_);
+        Simulation::Simulator sim_ = makeSim(world_);
+        CHECK(sim_.spawn(64.0, 64.0, 0.0));
+        Simulation::MoveCommand command_;
+        command_.forward = 1.0;
+        runTicks(sim_, 300, command_);
+        CHECK(sim_.player().x > 140.0);
+        CHECK(noPenetration(world_, sim_.player(), sim_.config().player.radius));
+    }
+    {
+        Simulation::World world_ = Geom::pillarGap(diameter_);
+        Simulation::Simulator sim_ = makeSim(world_);
+        CHECK(sim_.spawn(64.0, 128.0, 0.0));
+        Simulation::MoveCommand command_;
+        command_.forward = 1.0;
+        runTicks(sim_, 300, command_);
+        CHECK(sim_.player().x > 140.0);
+        CHECK(noPenetration(world_, sim_.player(), sim_.config().player.radius));
+    }
+}
+
+void holdIntoCorner(Simulation::World world, double x, double y, double yaw, bool expectSlide,
+                    double slideXSign, double slideYSign)
+{
+    Simulation::Simulator sim_ = makeSim(world);
+    CHECK(sim_.spawn(x, y, yaw));
+    Simulation::MoveCommand command_;
+    command_.forward = 1.0;
+    Simulation::PlayerState prev_ = sim_.player();
+    double maxJump_ = 0.0;
+    for (int i_ = 0; i_ < 180; ++i_) {
+        sim_.tick(command_);
+        const Simulation::PlayerState& now_ = sim_.player();
+        CHECK(noPenetration(world, now_, sim_.config().player.radius));
+        const double jump_ = std::hypot(now_.x - prev_.x, now_.y - prev_.y);
+        if (jump_ > maxJump_) {
+            maxJump_ = jump_;
+        }
+        prev_ = now_;
+    }
+    CHECK(maxJump_ < 4.0);
+    const Simulation::PlayerState settled_ = sim_.player();
+    runTicks(sim_, 30, command_);
+    CHECK(std::abs(sim_.player().x - settled_.x) < 0.05);
+    CHECK(std::abs(sim_.player().y - settled_.y) < 0.05);
+    if (expectSlide) {
+        CHECK((sim_.player().x - x) * slideXSign + (sim_.player().y - y) * slideYSign > 4.0);
+    }
+}
+
+TEST(ConcaveCornersDoNotStickOrJitter)
+{
+    holdIntoCorner(Geom::concaveCorner(30.0), 80.0, 80.0, 0.0, false, 0.0, 0.0);
+    holdIntoCorner(Geom::concaveCorner(45.0), 80.0, 80.0, 0.0, false, 0.0, 0.0);
+    holdIntoCorner(Geom::concaveCorner(120.0), 80.0, 80.0, 0.0, false, 0.0, 0.0);
+    {
+        Simulation::World world_ = Geom::closedRoom();
+        Simulation::Simulator sim_ = makeSim(world_);
+        CHECK(sim_.spawn(200.0, 16.0, 0.0));
+        Simulation::MoveCommand command_;
+        command_.forward = 1.0;
+        command_.strafe = 1.0;
+        Simulation::PlayerState prev_ = sim_.player();
+        for (int i_ = 0; i_ < 180; ++i_) {
+            sim_.tick(command_);
+            CHECK(noPenetration(world_, sim_.player(), sim_.config().player.radius));
+            prev_ = sim_.player();
+        }
+        const Simulation::PlayerState settled_ = sim_.player();
+        CHECK(settled_.x > 230.0);
+        CHECK(settled_.y < 16.05);
+        runTicks(sim_, 30, command_);
+        CHECK(std::abs(sim_.player().x - settled_.x) < 0.05);
+        CHECK(std::abs(sim_.player().y - settled_.y) < 0.05);
+        (void)prev_;
+    }
 }

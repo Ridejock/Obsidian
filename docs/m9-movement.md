@@ -52,10 +52,18 @@ surface and keeps the tangential component. Endpoint circles give corners and
 wall ends a round cap, so the player can slide around a vertex instead of
 catching on it.
 
-The collision radius is `player.radius + skin`. After a hit the centre is
-pushed out by `skin` along the contact normal. A bounded depenetration pass
-repairs any leftover overlap. Iteration counts are hard caps, so a degenerate
-corner cannot loop forever.
+The configured radius is the player's physical size. Contact, depenetration,
+and fit tests use that radius. A gap, doorway, or pillar opening of exactly
+`2 * radius` is passable. A gap of `2 * radius - 0.01` is blocked. Skin is a
+numerical tolerance only. It must never change what fits. The same rule
+applies vertically: headroom of exactly the player height passes, and a step
+of exactly `maxStepHeight` climbs.
+
+When several walls constrain the player at once, the solver clips the
+remaining velocity against every contact plane. Two non-parallel planes in a
+concave corner stop the player. Parallel contacts keep the shared slide
+direction. Iteration counts are hard caps, so a degenerate corner cannot
+loop forever.
 
 A two-sided portal is passable only when all of these hold:
 
@@ -84,10 +92,16 @@ the higher sector. There is no jump command.
 ## Time and input
 
 The viewer keeps a time accumulator and runs at most `maxTicksPerFrame`
-simulation ticks after a stall. Leftover whole ticks are discarded so a long
-pause cannot spiral. Rendering interpolates the camera between the previous
-and current tick poses. Interpolation never writes back into simulation
-state.
+simulation ticks in one frame. The clamp is configurable. After a long stall
+the accumulator can hold more whole ticks than the clamp. Those extra ticks
+are dropped, and only the fractional part of one tick is kept. Simulated
+time then falls behind wall-clock time. That is intentional: catching up
+without a clamp can spiral, because a slow frame asks for more ticks and
+makes the next frame slower still. Dropped ticks are counted and shown on
+the `I` stats line. The simulation is deterministic for a given command
+stream. It is not locked to wall-clock time after a stall. Rendering
+interpolates the camera between the previous and current tick poses.
+Interpolation never writes back into simulation state.
 
 WASD builds a movement command. Diagonal input is renormalized so it has no
 speed bonus. Mouse deltas accumulate into the yaw of the next tick. Keyboard
@@ -112,7 +126,7 @@ command stream so a test can replay it.
 | Mouse | Yaw, while captured |
 | M | Release or recapture the mouse |
 | Left / Right | Turn |
-| I | Toggle statistics, including player position, floor, ceiling, grounded, and sector |
+| I | Toggle statistics, including player position, floor, ceiling, grounded, sector, and dropped ticks |
 | R | Reset to the spawn pose |
 
 Windows, from a Visual Studio developer prompt after configuring the presets:

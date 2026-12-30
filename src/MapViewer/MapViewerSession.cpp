@@ -981,9 +981,10 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
                                  ? (m_inspectTraversal ? 92 : 80)
                                  : (m_inspectTraversal ? 44 : 32);
         drawText(framebuffer, 8, playerY_,
-                 std::format("ply {:.1f},{:.1f},{:.1f} fl {:.1f} ceil {:.1f} {} sec {}", player_.x,
-                             player_.y, player_.z, player_.floorHeight, player_.ceilingHeight,
-                             player_.grounded ? "ground" : "air", player_.sector),
+                 std::format("ply {:.1f},{:.1f},{:.1f} fl {:.1f} ceil {:.1f} {} sec {} drop {}",
+                             player_.x, player_.y, player_.z, player_.floorHeight,
+                             player_.ceilingHeight, player_.grounded ? "ground" : "air",
+                             player_.sector, m_simulator.clock().droppedTicks()),
                  kText);
     }
 }

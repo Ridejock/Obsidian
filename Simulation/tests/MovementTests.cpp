@@ -8,6 +8,7 @@
 #include <Simulation/Simulator.h>
 
 #include <cmath>
+#include <cstdint>
 #include <utility>
 
 namespace {
@@ -147,6 +148,54 @@ TEST(ClockClampsTicksAfterAStall)
     const int ticks_ = clock_.consume(1.0);
     CHECK(ticks_ <= clock_.config().maxTicksPerFrame);
     CHECK_EQ(ticks_, clock_.config().maxTicksPerFrame);
+    CHECK(clock_.lastDroppedTicks() > 0);
+    CHECK(clock_.droppedTicks() == static_cast<std::uint64_t>(clock_.lastDroppedTicks()));
+
+    Simulation::SimulationConfig config_;
+    config_.maxTicksPerFrame = 3;
+    clock_.setConfig(config_);
+    CHECK_EQ(clock_.consume(1.0), 3);
+    CHECK_EQ(clock_.lastDroppedTicks(), 117);
+    CHECK_EQ(clock_.droppedTicks(), static_cast<std::uint64_t>(117));
+    clock_.setMaxTicksPerFrame(5);
+    CHECK_EQ(clock_.config().maxTicksPerFrame, 5);
+}
+
+TEST(ExactStepAndHeadroomBoundaries)
+{
+    {
+        Simulation::Simulator sim_ = makeSim(Geom::twoRooms(24.0, 160.0, false));
+        CHECK(sim_.spawn(128.0, 128.0, 0.0));
+        Simulation::MoveCommand command_;
+        command_.forward = 1.0;
+        runTicks(sim_, 300, command_);
+        CHECK(sim_.player().x > 270.0);
+        CHECK(std::abs(sim_.player().z - 24.0) < 0.05);
+    }
+    {
+        Simulation::Simulator sim_ = makeSim(Geom::twoRooms(24.01, 160.0, false));
+        CHECK(sim_.spawn(128.0, 128.0, 0.0));
+        Simulation::MoveCommand command_;
+        command_.forward = 1.0;
+        runTicks(sim_, 300, command_);
+        CHECK(sim_.player().x <= 256.0 - sim_.config().player.radius + 0.05);
+    }
+    {
+        Simulation::Simulator sim_ = makeSim(Geom::twoRooms(0.0, 56.0, false));
+        CHECK(sim_.spawn(128.0, 128.0, 0.0));
+        Simulation::MoveCommand command_;
+        command_.forward = 1.0;
+        runTicks(sim_, 300, command_);
+        CHECK(sim_.player().x > 270.0);
+    }
+    {
+        Simulation::Simulator sim_ = makeSim(Geom::twoRooms(0.0, 55.99, false));
+        CHECK(sim_.spawn(128.0, 128.0, 0.0));
+        Simulation::MoveCommand command_;
+        command_.forward = 1.0;
+        runTicks(sim_, 300, command_);
+        CHECK(sim_.player().x <= 256.0 - sim_.config().player.radius + 0.05);
+    }
 }
 
 TEST(DroppingOffALedgeFallsToTheLowerFloor)

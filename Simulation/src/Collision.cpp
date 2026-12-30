@@ -79,7 +79,16 @@ void considerCircleHit(Vec2 origin, Vec2 delta, double radius, Vec2 centre, int 
 
     if (c_ <= 0.0) {
         // Already touching or overlapping this cap. Count a hit only when the
-        // motion drives further into the circle.
+        // motion drives further into the circle. A graze within a tiny
+        // numerical band is not treated as penetration, so an exact 2r gap
+        // stays passable.
+        const double dist_ = length(oc_);
+        if (dist_ >= radius - 1.0e-6 && dist_ > kEps) {
+            const Vec2 n_ = mul(oc_, 1.0 / dist_);
+            if (dot(delta, n_) >= -1.0e-6) {
+                return;
+            }
+        }
         if (dot(delta, oc_) < -kEps) {
             SweepHit hit_;
             hit_.hit = true;
@@ -116,8 +125,8 @@ void considerCircleHit(Vec2 origin, Vec2 delta, double radius, Vec2 centre, int 
     if (lengthSq(hit_.normal) <= kEps) {
         return;
     }
-    // Ignore a grazing receding contact.
-    if (dot(delta, hit_.normal) > kEps && clampedT_ > kTimeEps) {
+    // Ignore a grazing or receding contact so an exact 2r gap stays passable.
+    if (dot(delta, hit_.normal) >= -1.0e-6) {
         return;
     }
     hit_.segment = segment;
@@ -154,7 +163,7 @@ void considerLineHit(Vec2 origin, Vec2 delta, double radius, const Segment& segm
             return;
         }
         const Vec2 normal_ = mul(left_, side);
-        if (dot(delta, normal_) > kEps && clampedT_ > kTimeEps) {
+        if (dot(delta, normal_) >= -1.0e-6) {
             return;
         }
         SweepHit hit_;
@@ -168,7 +177,7 @@ void considerLineHit(Vec2 origin, Vec2 delta, double radius, const Segment& segm
     };
 
     // Already overlapping the infinite strip: collide immediately if moving in.
-    if (std::abs(dist_) < radius - kEps) {
+    if (std::abs(dist_) < radius - 1.0e-6) {
         const double along_ = dot(sub(origin, segment.a), tangent_);
         if (along_ >= -kEps && along_ <= abLen_ + kEps) {
             const double side_ = dist_ >= 0.0 ? 1.0 : -1.0;
@@ -193,7 +202,93 @@ void considerLineHit(Vec2 origin, Vec2 delta, double radius, const Segment& segm
 
 [[nodiscard]] double collisionRadius(const SimulationConfig& config)
 {
-    return config.player.radius + config.skin;
+    // Fit and contact use the configured physical radius. Skin is only a
+    // numerical tolerance and must not change what fits.
+    return config.player.radius;
+}
+
+[[nodiscard]] double contactSlop(const SimulationConfig& config)
+{
+    const double skin_ = config.skin > 0.0 ? config.skin : 0.0;
+    // Keep the tolerance well below the 0.01 fit tests.
+    return skin_ < 1.0e-4 ? skin_ : 1.0e-4;
+}
+
+[[nodiscard]] double cross(Vec2 a, Vec2 b)
+{
+    return a.x * b.y - a.y * b.x;
+}
+
+void addPlane(Vec2* planes, int& count, int maxPlanes, Vec2 normal)
+{
+    const Vec2 n_ = normalizeOrZero(normal);
+    if (lengthSq(n_) <= kEps || count >= maxPlanes) {
+        return;
+    }
+    for (int i_ = 0; i_ < count; ++i_) {
+        if (dot(planes[i_], n_) > 0.999) {
+            return;
+        }
+    }
+    planes[count++] = n_;
+}
+
+[[nodiscard]] Vec2 clipVelocity(Vec2 velocity, const Vec2* planes, int count)
+{
+    Vec2 clipped_ = velocity;
+    for (int i_ = 0; i_ < count; ++i_) {
+        const double into_ = dot(clipped_, planes[i_]);
+        if (into_ < 0.0) {
+            clipped_ = sub(clipped_, mul(planes[i_], into_));
+        }
+    }
+    bool blocked_ = false;
+    for (int i_ = 0; i_ < count; ++i_) {
+        if (dot(clipped_, planes[i_]) < -1.0e-9) {
+            blocked_ = true;
+            break;
+        }
+    }
+    if (!blocked_ || count < 2) {
+        return clipped_;
+    }
+
+    // Two or more contacts: slide along a crease if the planes leave a free
+    // direction, otherwise stop. In 2D, non-parallel planes meet at a point.
+    for (int i_ = 0; i_ < count; ++i_) {
+        for (int j_ = i_ + 1; j_ < count; ++j_) {
+            if (std::abs(cross(planes[i_], planes[j_])) > 1.0e-6) {
+                return {};
+            }
+        }
+    }
+    return clipped_;
+}
+
+void gatherTouches(const World& world, const PlayerState& player, Vec2 position, Vec2 remaining,
+                   const SimulationConfig& config, Vec2* planes, int& count, int maxPlanes)
+{
+    const double radius_ = collisionRadius(config);
+    const double slop_ = contactSlop(config);
+    for (const Segment& segment_ : world.segments) {
+        if (!segmentBlocksPlayer(world, segment_, player, config.player)) {
+            continue;
+        }
+        const Vec2 closest_ = closestPointOnSegment(position, segment_);
+        const Vec2 away_ = sub(position, closest_);
+        const double dist_ = length(away_);
+        if (dist_ > radius_ + slop_) {
+            continue;
+        }
+        Vec2 normal_ = normalizeOrZero(away_);
+        if (lengthSq(normal_) <= kEps) {
+            const Vec2 ab_ = sub(segment_.b, segment_.a);
+            normal_ = normalizeOrZero({-ab_.y, ab_.x});
+        }
+        if (dot(remaining, normal_) < -kEps) {
+            addPlane(planes, count, maxPlanes, normal_);
+        }
+    }
 }
 
 } // namespace
@@ -253,6 +348,8 @@ SlideResult slideMove(const World& world, const PlayerState& player, Vec2 delta,
     const double radius_ = collisionRadius(config);
     const int maxIter_ = config.maxSlideIterations > 0 ? config.maxSlideIterations : 1;
     Vec2 remaining_ = delta;
+    constexpr int kMaxPlanes = 5;
+    Vec2 planes_[kMaxPlanes];
 
     for (int iter_ = 0; iter_ < maxIter_; ++iter_) {
         if (lengthSq(remaining_) <= kEps) {
@@ -278,22 +375,31 @@ SlideResult slideMove(const World& world, const PlayerState& player, Vec2 delta,
         }
 
         ++result_.hits;
+        const Vec2 origin_ = result_.position;
+        const Vec2 step_ = remaining_;
         const double travel_ = best_.t < 0.0 ? 0.0 : best_.t;
-        result_.position = add(result_.position, mul(remaining_, travel_));
-        remaining_ = mul(remaining_, 1.0 - travel_);
+        result_.position = add(origin_, mul(step_, travel_));
+        remaining_ = mul(step_, 1.0 - travel_);
 
-        const Vec2 normal_ = normalizeOrZero(best_.normal);
-        if (lengthSq(normal_) <= kEps) {
+        int planeCount_ = 0;
+        addPlane(planes_, planeCount_, kMaxPlanes, best_.normal);
+        for (std::size_t i_ = 0; i_ < world.segments.size(); ++i_) {
+            const Segment& segment_ = world.segments[i_];
+            if (!segmentBlocksPlayer(world, segment_, player, config.player)) {
+                continue;
+            }
+            SweepHit hit_ = sweepCircleSegment(origin_, step_, radius_, segment_);
+            if (hit_.hit && hit_.t <= best_.t + 1.0e-8) {
+                addPlane(planes_, planeCount_, kMaxPlanes, hit_.normal);
+            }
+        }
+        gatherTouches(world, player, result_.position, remaining_, config, planes_, planeCount_,
+                      kMaxPlanes);
+        remaining_ = clipVelocity(remaining_, planes_, planeCount_);
+        if (lengthSq(remaining_) <= kEps) {
             remaining_ = {};
             break;
         }
-        const double into_ = dot(remaining_, normal_);
-        if (into_ < 0.0) {
-            remaining_ = sub(remaining_, mul(normal_, into_));
-        }
-        // Separate from the surface so the next iteration does not immediately
-        // re-hit the same plane.
-        result_.position = add(result_.position, mul(normal_, config.skin));
     }
 
     result_.remaining = remaining_;
@@ -314,7 +420,7 @@ void depenetrate(const World& world, PlayerState& player, const SimulationConfig
             const Vec2 closest_ = closestPointOnSegment(centre_, segment_);
             Vec2 away_ = sub(centre_, closest_);
             double dist_ = length(away_);
-            if (dist_ >= radius_ - kEps) {
+            if (dist_ >= radius_ - 1.0e-6) {
                 continue;
             }
             if (dist_ <= kEps) {
