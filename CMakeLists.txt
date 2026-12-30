@@ -36,6 +36,10 @@ option(OBSIDIAN_TSAN "Build with ThreadSanitizer (GCC/Clang)" OFF)
 include(cmake/CompilerWarnings.cmake)
 include(cmake/Sanitizers.cmake)
 
+if(OBSIDIAN_BUILD_TESTS)
+    enable_testing()
+endif()
+
 set(RASTERFORGE_BUILD_TESTS ${OBSIDIAN_BUILD_TESTS} CACHE BOOL "" FORCE)
 add_subdirectory(RasterForge)
 
@@ -58,6 +62,5 @@ include(cmake/Dependencies.cmake)
 add_subdirectory(src)
 
 if(OBSIDIAN_BUILD_TESTS)
-    enable_testing()
     add_subdirectory(tests)
 endif()

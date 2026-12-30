@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to Obsidian are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.1.0] - 2026-12-30
+
+Obsidian v0.1.0 is the rendering foundation after milestones M0 through M8. Gameplay is out of scope. Commercial WADs and other commercial game assets are not included and must be supplied by the user.
+
+### Libraries
+
+- **RasterForge**: standalone CPU rasterization library with an `Rgba8888` framebuffer, indexed blits, line drawing, texture columns, texture spans, masked columns, hashing, and PPM output. The library builds on its own and does not depend on SDL, WAD parsing, or Obsidian world systems.
+- **Resources** (`Obsidian::Resources`): little-endian `BinaryReader`, IWAD and PWAD loading, and an ordered resource manager where the last matching lump wins.
+- **Graphics** (`Obsidian::Graphics`): PLAYPAL, COLORMAP, flats, patches, PNAMES, TEXTURE1, optional TEXTURE2, and wall-texture composition. Pixels stay indexed until draw time.
+- **Map** (`Obsidian::Map`): classic map discovery and decoding, including `VERTEXES`, `LINEDEFS`, `SIDEDEFS`, `SECTORS`, `SEGS`, `SSECTORS`, `NODES`, and `THINGS`, plus BSP validation and iterative front-to-back traversal.
+- **View** (`Obsidian::View`): camera, world-to-camera transform, projection, and near clipping, with no SDL or WAD dependency.
+- **Render** (`Obsidian::Render`): BSP wall projection, portal openings, visplanes, sky, masked middles, camera-facing sprites, sector and distance lighting, and tick-driven animated flats and walls.
+- **Obsidian platform**: SDL3 window, streaming-texture upload, nearest-neighbour present, resize, letterboxing, and minimized idle. SDL stays in this layer.
+
+### Tools
+
+- `obsidian`: windowed and headless test-pattern application, plus `--present-bench`.
+- `obsidian-wadinfo`: WAD inspector.
+- `obsidian-wadview`: graphical resource viewer with headless PPM output.
+- `obsidian-mapview`: top-down, wireframe, and textured map viewer with a free-moving debug camera.
+- `obsidian-bench`: headless renderer benchmark with procedural scenes, frame hashes, JSON/CSV reports, and optional local WAD runs.
+
+### Renderer
+
+- Perspective-correct opaque textured walls, portal openings, column visibility, and pegging.
+- Perspective-correct textured floors and ceilings, visplanes, and sky.
+- Masked two-sided middle textures and camera-facing sprites with directional frames and optional mirroring.
+- Sector lighting through colormap tables, distance lighting, and full-bright sky and selected sprite frames.
+- Animation sequences supplied as data; the caller sets the tick.
+- Missing textures, flats, and skies use deterministic fallbacks and diagnostics.
+
+### Testing and CI
+
+- Unit tests for RasterForge, Resources, Graphics, Map, View, and Render, including an independent ray-intersection reference renderer.
+- Viewer, map-viewer, CLI, present-path, key-repeat, and headless smoke tests. Tests build archive bytes in code.
+- `CheckNoSdlLeak` keeps SDL out of public headers and non-platform libraries.
+- GitHub Actions jobs: `linux-gcc`, `linux-clang`, `windows-msvc`, `macos-appleclang`, `linux-asan-ubsan`, `linux-tsan`, and optional `linux-arm64`. Standalone library builds run in CI.
+
+### Performance
+
+- M8 added `obsidian-bench` and presentation timings. The kept RasterForge change is a scalar wrap that stays bit-identical to the M7 `fmod` sampler.
+- Fixed-point and SIMD experiments were measured and left out of the default build. See `docs/m8-optimization.md` for the baseline, the final scalar numbers, and the Windows laptop procedure.
+- `obsidian-bench --hash` records deterministic frame hashes for the procedural scenes at 320×200, 640×400, 1280×800, and 1920×1080.

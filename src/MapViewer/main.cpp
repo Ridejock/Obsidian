@@ -8,6 +8,10 @@
 #include <RasterForge/ImageWriter.h>
 #include <Render/Types.h>
 
+#ifndef OBSIDIAN_VERSION
+#error "OBSIDIAN_VERSION must be set from the CMake project version"
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -28,7 +32,7 @@ void printUsage(std::FILE* out)
         "                       [--view map|perspective|textured] [--camera X Y Z] [--yaw DEG]\n");
     std::fprintf(out, "                       [--tick N] [--sprites path] [--anims path]\n");
     std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
-    std::fprintf(out, "                       [--present-bench] [--warmup N]\n");
+    std::fprintf(out, "                       [--present-bench] [--warmup N] [--version] [--help]\n");
     std::fprintf(out, "Controls: WASD move, Left/Right turn, PageUp/PageDown height, Tab view,\n");
     std::fprintf(out, "          [/] maps, drag or Shift+arrows pan, wheel/+/- zoom, F fit,\n");
     std::fprintf(out, "          Home map reset, R camera reset, P partitions, B boxes,\n");
@@ -58,10 +62,25 @@ struct HeldKeys {
     void clear() { *this = HeldKeys{}; }
 };
 
+[[nodiscard]] bool wantsVersion(int argc, char** argv)
+{
+    for (int i_ = 1; i_ < argc; ++i_) {
+        if (argv[i_] != nullptr && std::string(argv[i_]) == "--version") {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
 {
+    if (wantsVersion(argc, argv)) {
+        std::printf("obsidian-mapview %s\n", OBSIDIAN_VERSION);
+        return 0;
+    }
+
     Obsidian::MapViewerConfig config_;
     std::string error_;
     if (!Obsidian::parseMapViewerArgs(argc, argv, config_, error_)) {

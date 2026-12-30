@@ -32,6 +32,9 @@ add_test(NAME ObsidianHeadless
     COMMAND obsidian --headless --width 320 --height 200 --output ${CMAKE_CURRENT_BINARY_DIR}/headless.ppm
 )
 
+add_test(NAME ObsidianVersion COMMAND obsidian --version)
+set_tests_properties(ObsidianVersion PROPERTIES PASS_REGULAR_EXPRESSION "${PROJECT_VERSION}")
+
 add_executable(ObsidianViewerTests TestMain.cpp ViewerTests.cpp)
 target_include_directories(ObsidianViewerTests PRIVATE
     ${PROJECT_SOURCE_DIR}/tests
@@ -48,6 +51,9 @@ add_test(NAME ObsidianViewerTests COMMAND ObsidianViewerTests)
 add_test(NAME ObsidianWadviewHeadless
     COMMAND obsidian-wadview --help
 )
+
+add_test(NAME ObsidianWadviewVersion COMMAND obsidian-wadview --version)
+set_tests_properties(ObsidianWadviewVersion PROPERTIES PASS_REGULAR_EXPRESSION "${PROJECT_VERSION}")
 
 add_executable(ObsidianMapViewerTests TestMain.cpp MapViewerTests.cpp)
 target_include_directories(ObsidianMapViewerTests PRIVATE
@@ -66,9 +72,15 @@ add_test(NAME ObsidianMapviewHeadless
     COMMAND obsidian-mapview --help
 )
 
+add_test(NAME ObsidianMapviewVersion COMMAND obsidian-mapview --version)
+set_tests_properties(ObsidianMapviewVersion PROPERTIES PASS_REGULAR_EXPRESSION "${PROJECT_VERSION}")
+
 add_test(NAME ObsidianBenchHelp
     COMMAND obsidian-bench --help
 )
+
+add_test(NAME ObsidianBenchVersion COMMAND obsidian-bench --version)
+set_tests_properties(ObsidianBenchVersion PROPERTIES PASS_REGULAR_EXPRESSION "${PROJECT_VERSION}")
 
 add_test(NAME ObsidianBenchSmoke
     COMMAND obsidian-bench --scene room --width 320 --height 200 --frames 2 --warmup 1 --hash

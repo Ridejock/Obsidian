@@ -5,6 +5,11 @@
 
 #include <cstdio>
 #include <exception>
+#include <string>
+
+#ifndef OBSIDIAN_VERSION
+#error "OBSIDIAN_VERSION must be set from the CMake project version"
+#endif
 
 namespace {
 
@@ -14,13 +19,29 @@ void printUsage()
     std::puts("Usage: obsidian [--headless] [--width N] [--height N] [--pitch N]");
     std::puts("                [--window-width N] [--window-height N] [--frames N]");
     std::puts("                [--output path.ppm] [--present-bench] [--warmup N]");
+    std::puts("                [--version] [--help]");
     std::puts("Headless mode does not initialise SDL video.");
+}
+
+[[nodiscard]] bool wantsVersion(int argc, char** argv)
+{
+    for (int i_ = 1; i_ < argc; ++i_) {
+        if (argv[i_] != nullptr && std::string(argv[i_]) == "--version") {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
 
 int main(int argc, char** argv)
 {
+    if (wantsVersion(argc, argv)) {
+        std::printf("obsidian %s\n", OBSIDIAN_VERSION);
+        return 0;
+    }
+
     Obsidian::AppConfig config_;
     std::string error_;
     if (!Obsidian::parseArgs(argc, argv, config_, error_)) {

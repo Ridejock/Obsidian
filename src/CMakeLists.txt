@@ -26,6 +26,7 @@ add_executable(obsidian
 )
 target_include_directories(obsidian PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(obsidian PRIVATE Obsidian::Platform)
+target_compile_definitions(obsidian PRIVATE "OBSIDIAN_VERSION=\"${PROJECT_VERSION}\"")
 obsidian_set_warnings(obsidian)
 
 add_library(ObsidianViewer STATIC
@@ -46,6 +47,7 @@ add_executable(obsidian-wadview
     Viewer/main.cpp
 )
 target_link_libraries(obsidian-wadview PRIVATE ObsidianViewer Obsidian::Platform)
+target_compile_definitions(obsidian-wadview PRIVATE "OBSIDIAN_VERSION=\"${PROJECT_VERSION}\"")
 obsidian_set_warnings(obsidian-wadview)
 
 add_library(ObsidianMapViewer STATIC
@@ -68,6 +70,7 @@ add_executable(obsidian-mapview
     MapViewer/main.cpp
 )
 target_link_libraries(obsidian-mapview PRIVATE ObsidianMapViewer Obsidian::Platform)
+target_compile_definitions(obsidian-mapview PRIVATE "OBSIDIAN_VERSION=\"${PROJECT_VERSION}\"")
 obsidian_set_warnings(obsidian-mapview)
 
 add_executable(obsidian-bench
@@ -81,6 +84,7 @@ target_include_directories(obsidian-bench PRIVATE ${PROJECT_SOURCE_DIR}/src/Benc
 target_link_libraries(obsidian-bench
     PRIVATE Obsidian::Render Obsidian::Map Obsidian::Graphics Obsidian::View RasterForge::RasterForge
 )
+target_compile_definitions(obsidian-bench PRIVATE "OBSIDIAN_VERSION=\"${PROJECT_VERSION}\"")
 obsidian_set_warnings(obsidian-bench)
 add_custom_command(TARGET obsidian-mapview POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:obsidian-mapview>/data

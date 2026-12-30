@@ -1,8 +1,8 @@
 # Obsidian
 
-Obsidian is a modern C++20, software-rendered 2.5D game engine inspired by classic BSP-based rendering technology. The approach is hybrid: proven rendering algorithms combined with a modern architecture.
+Obsidian v0.1.0 is the rendering foundation. It is a modern C++20, software-rendered 2.5D game engine inspired by classic BSP-based rendering technology. The approach is hybrid: proven rendering algorithms combined with a modern architecture.
 
-M0 is project scaffolding: a window, a procedural test pattern in a CPU framebuffer, and presentation of that buffer. M1 adds an independent Resources library that reads little-endian IWAD and PWAD archives, a resource manager with last-match override, and the `obsidian-wadinfo` inspector. M2 adds indexed graphics decoding, RasterForge indexed-pixel operations, and the `obsidian-wadview` resource viewer. M3 adds classic map decoding, RasterForge line drawing, and the `obsidian-mapview` top-down viewer. M4 adds validated classic BSP decoding, iterative front-to-back traversal, a free-moving debug camera, and a first-person wireframe view. M5 adds perspective-correct opaque textured walls, portal openings, column visibility, and basic sector lighting. M6 adds perspective-correct textured floors and ceilings, sky, and span instrumentation. M7 adds masked middle textures, camera-facing sprites, distance lighting, and tick-driven animated flats and walls. M8 adds a headless `obsidian-bench`, presentation timing, and a profile-justified scalar wrap optimization. Gameplay and later renderer work remain out of scope. The M0 application is not wired to WAD files.
+The libraries load locally supplied WAD archives, decode indexed graphics and classic maps, and draw a first-person textured view with walls, planes, sky, masked surfaces, and sprites. Gameplay is out of scope. Commercial WADs are not included and must be supplied by the user. The per-milestone history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Architecture
 
@@ -20,7 +20,7 @@ obsidian-wadview             Graphical resource viewer
 obsidian-mapview             Top-down, wireframe, and textured map viewer
 ```
 
-**RasterForge** is a standalone static library. It has no SDL dependency and can be configured, built, and tested on its own:
+**RasterForge** is a standalone static library. It has no SDL dependency and can be configured, built, tested, installed, and consumed without Obsidian's world, WAD, or gameplay systems. See [RasterForge/README.md](RasterForge/README.md).
 
 ```bash
 cmake -S RasterForge -B build/rasterforge -G Ninja -DCMAKE_BUILD_TYPE=Debug
@@ -186,7 +186,7 @@ Headless frame, no display and no SDL video init:
 ./build/debug/bin/obsidian --headless --width 320 --height 200 --output frame.ppm
 ```
 
-Useful options: `--pitch N`, `--window-width N`, `--window-height N`, `--frames N`.
+Useful options: `--pitch N`, `--window-width N`, `--window-height N`, `--frames N`, `--version`.
 
 Default framebuffer size is 320×200. Default window size is 960×600.
 
