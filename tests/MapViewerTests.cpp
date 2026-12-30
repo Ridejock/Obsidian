@@ -17,6 +17,7 @@
 #include <Resources/ResourceManager.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -69,6 +70,23 @@ int decodeExit(int status)
         return 1;
     }
     return (status >> 8) & 0xff;
+#endif
+}
+
+[[nodiscard]] std::string readEnv(const char* name)
+{
+#ifdef _MSC_VER
+    char* value_ = nullptr;
+    std::size_t length_ = 0;
+    if (_dupenv_s(&value_, &length_, name) != 0 || value_ == nullptr) {
+        return {};
+    }
+    std::string result_(value_);
+    std::free(value_);
+    return result_;
+#else
+    const char* value_ = std::getenv(name);
+    return value_ == nullptr ? std::string{} : std::string(value_);
 #endif
 }
 
@@ -741,7 +759,8 @@ TEST(MappedDoomThingSpritesMatchKnownPrefixes)
 TEST(MappedSpritePrefixesExistInDoom2Wad)
 {
     std::filesystem::path wad_;
-    if (const char* env_ = std::getenv("DOOM2_WAD"); env_ != nullptr && env_[0] != '\0') {
+    const std::string env_ = readEnv("DOOM2_WAD");
+    if (!env_.empty()) {
         wad_ = env_;
     }
     if (wad_.empty() || !std::filesystem::exists(wad_)) {
