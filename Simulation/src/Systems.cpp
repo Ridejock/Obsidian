@@ -6,6 +6,8 @@
 #include <Simulation/Collision.h>
 #include <Simulation/Query.h>
 
+#include <utility>
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -53,7 +55,14 @@ void moveActor(World& world, EntityRegistry& registry, EntityId id, const Simula
     if (transform_ == nullptr) {
         return;
     }
-    if (motion_ != nullptr) {
+    if (const Health* health_ = registry.health(id); health_ != nullptr && !health_->alive) {
+        if (motion_ != nullptr) {
+            motion_->velocityX = 0.0;
+            motion_->velocityY = 0.0;
+        }
+        return;
+    }
+    if (motion_ != nullptr && registry.ai(id) == nullptr) {
         applyScript(registry, id, *transform_, *motion_, dt);
     }
 
@@ -122,9 +131,84 @@ void moveActor(World& world, EntityRegistry& registry, EntityId id, const Simula
 void updateEntityMotion(World& world, EntityRegistry& registry, const SimulationConfig& config,
                         double dt)
 {
+    std::vector<std::pair<EntityId, Transform>> preTick_;
+    preTick_.reserve(registry.liveCount());
     for (std::uint32_t index_ : registry.liveIndices()) {
         const EntityId id_ = registry.idAt(index_);
-        if (id_ == registry.player()) {
+        if (const Transform* transform_ = registry.transform(id_)) {
+            preTick_.push_back({id_, *transform_});
+        }
+    }
+
+    auto restoreOthers_ = [&](EntityId self) {
+        for (const auto& pose_ : preTick_) {
+            if (pose_.first == self || pose_.first == registry.player()) {
+                continue;
+            }
+            if (Transform* transform_ = registry.transform(pose_.first)) {
+                transform_->x = pose_.second.x;
+                transform_->y = pose_.second.y;
+                transform_->z = pose_.second.z;
+            }
+        }
+    };
+
+    // AI movers collide against pre-tick poses of other non-player bodies.
+    // Application stays in ascending EntityId order so decision order cannot
+    // change the result. Two bodies that still overlap after independent
+    // moves are separated by pushing the higher EntityId.
+    for (std::uint32_t index_ : registry.liveIndices()) {
+        const EntityId id_ = registry.idAt(index_);
+        if (id_ == registry.player() || registry.ai(id_) == nullptr) {
+            continue;
+        }
+        restoreOthers_(id_);
+        moveActor(world, registry, id_, config, dt);
+    }
+
+    for (std::uint32_t indexA_ : registry.liveIndices()) {
+        const EntityId a_ = registry.idAt(indexA_);
+        if (registry.ai(a_) == nullptr) {
+            continue;
+        }
+        const Transform* ta_ = registry.transform(a_);
+        const Collider* ca_ = registry.collider(a_);
+        if (ta_ == nullptr || ca_ == nullptr || !ca_->solid) {
+            continue;
+        }
+        for (std::uint32_t indexB_ : registry.liveIndices()) {
+            if (indexB_ <= indexA_) {
+                continue;
+            }
+            const EntityId b_ = registry.idAt(indexB_);
+            if (registry.ai(b_) == nullptr) {
+                continue;
+            }
+            Transform* tb_ = registry.transform(b_);
+            const Collider* cb_ = registry.collider(b_);
+            if (tb_ == nullptr || cb_ == nullptr || !cb_->solid) {
+                continue;
+            }
+            const double dx_ = tb_->x - ta_->x;
+            const double dy_ = tb_->y - ta_->y;
+            const double dist_ = std::sqrt(dx_ * dx_ + dy_ * dy_);
+            const double minDist_ = ca_->radius + cb_->radius;
+            if (dist_ + 1.0e-9 >= minDist_) {
+                continue;
+            }
+            if (dist_ <= 1.0e-9) {
+                tb_->x += minDist_;
+            } else {
+                const double push_ = minDist_ - dist_;
+                tb_->x += dx_ / dist_ * push_;
+                tb_->y += dy_ / dist_ * push_;
+            }
+        }
+    }
+
+    for (std::uint32_t index_ : registry.liveIndices()) {
+        const EntityId id_ = registry.idAt(index_);
+        if (id_ == registry.player() || registry.ai(id_) != nullptr) {
             continue;
         }
         moveActor(world, registry, id_, config, dt);

@@ -1,0 +1,36 @@
+{
+    "schema_version": 1,
+    "id": "ai_guard",
+    "components": {
+        "collider": {
+            "radius": 16.0,
+            "height": 56.0,
+            "solid": true
+        },
+        "motion": {
+            "gravity": true
+        },
+        "visual": {
+            "sprite": "GRD",
+            "animation": "idle",
+            "full_bright": false
+        },
+        "health": {
+            "maximum": 30.0,
+            "death_animation": "death"
+        },
+        "weapon": {
+            "id": "enemy_rifle"
+        },
+        "ai": {
+            "sight_range": 384.0,
+            "fov_degrees": 100.0,
+            "alert_duration_ticks": 240,
+            "reaction_delay_ticks": 18,
+            "move_speed": 72.0,
+            "attack_range": 220.0,
+            "eye_height": 41.0,
+            "feeler_length": 36.0
+        }
+    }
+}

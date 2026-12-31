@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "AiMap.h"
 #include "CollisionWorld.h"
 #include "CombatMap.h"
 #include "EntityMap.h"
@@ -51,6 +52,7 @@ enum class MapViewerKey {
     TogglePlayer,
     Use,
     ToggleHitscanRays,
+    ToggleAiDebug,
 };
 
 enum class ViewerMode {
@@ -86,6 +88,7 @@ struct MapViewerConfig {
     bool synthetic = false;
     bool syntheticEntities = false;
     bool syntheticCombat = false;
+    bool syntheticAi = false;
     double useReach = 64.0;
 };
 
@@ -155,6 +158,7 @@ private:
     void spawnWorldEntities();
     void drawCombatOverlay(RasterForge::Framebuffer& framebuffer);
     void drawHitscanRays(RasterForge::Framebuffer& framebuffer);
+    void drawAiDebug(RasterForge::Framebuffer& framebuffer);
     [[nodiscard]] std::filesystem::path resolveDataFile(const std::filesystem::path& requested,
                                                         std::string_view fallback) const;
 
@@ -182,6 +186,7 @@ private:
     int m_inspectIndex = 0;
     bool m_showStats = false;
     bool m_showHitscanRays = false;
+    bool m_showAiDebug = false;
     bool m_sceneReady = false;
     std::string m_sceneError;
     double m_lastRenderMs = 0.0;

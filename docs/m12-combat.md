@@ -63,10 +63,11 @@ Every 120 Hz tick runs in this order:
 3. Resolve M10 interaction requests.
 4. Update active sector movers.
 5. Resolve support, carry and obstruction.
-6. Process player movement and gravity, then other entity motion.
-7. Record M10 crossing-trigger events for the next tick.
-8. Detect overlap events from trigger volumes.
-9. Combat. Cooldowns and weapon animation advance. Fire is processed once.
+6. AI writes intent from the previous tick's world state. See `docs/m13-ai.md`.
+7. Process player movement and gravity, then other entity motion.
+8. Record M10 crossing-trigger events for the next tick.
+9. Detect overlap events from trigger volumes.
+10. Combat. Cooldowns and weapon animation advance. Fire is processed once.
    Hitscan queues `DamageEvent` values. Damage is applied in tick order,
    then source `EntityId`, then the per-source sequence number assigned
    when the event is queued, then target `EntityId`. That sequence is the
@@ -75,13 +76,13 @@ Every 120 Hz tick runs in this order:
    fires exactly once, emits a death event, and makes the collider
    non-solid in this same phase. The corpse stays as a non-solid visual.
    Further damage to a dead entity is ignored and counted.
-10. Update animation and lifetime counters.
-11. Process destruction requests.
-12. Publish the height, entity and combat snapshots.
+11. Update animation and lifetime counters.
+12. Process destruction requests.
+13. Publish the height, entity, combat and AI snapshots.
 
-Combat therefore runs after movers, movement and triggers, and before
-deferred destruction. Impact sparks queued in step 9 spawn at the next
-tick's create phase.
+Combat therefore runs after movers, AI, movement and triggers, and before
+deferred destruction. Impact sparks queued in the combat step spawn at the
+next tick's create phase.
 
 ## Hitscan
 

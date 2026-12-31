@@ -32,11 +32,12 @@ void printUsage(std::FILE* out)
         "                       [--view map|perspective|textured] [--camera X Y Z] [--yaw DEG]\n");
     std::fprintf(out, "                       [--tick N] [--sprites path] [--anims path]\n");
     std::fprintf(out, "                       [--mouse-sensitivity DEG_PER_PIXEL]\n");
-    std::fprintf(out, "                       [--synthetic interactive|entities|combat] [--use-reach N]\n");
+    std::fprintf(out, "                       [--synthetic interactive|entities|combat|ai] [--use-reach N]\n");
     std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
     std::fprintf(out, "                       [--present-bench] [--warmup N] [--version] [--help]\n");
     std::fprintf(out, "Controls: WASD move, Left/Right turn, PageUp/PageDown height, Tab view,\n");
     std::fprintf(out, "          G player/spectator, Shift run, E use, Ctrl/mouse fire, H hitscan rays,\n");
+    std::fprintf(out, "          J AI debug (sight cones, state, last known target),\n");
     std::fprintf(out, "          M mouse capture, mouse yaw,\n");
     std::fprintf(out, "          [/] maps, drag or Shift+arrows pan, wheel/+/- zoom, F fit,\n");
     std::fprintf(out, "          Home map reset, R camera reset, P partitions, B boxes,\n");
@@ -372,6 +373,9 @@ int main(int argc, char** argv)
                     break;
                 case Obsidian::Key::H:
                     session_.handle(Obsidian::MapViewerKey::ToggleHitscanRays);
+                    break;
+                case Obsidian::Key::J:
+                    session_.handle(Obsidian::MapViewerKey::ToggleAiDebug);
                     break;
                 case Obsidian::Key::M:
                     if (session_.playerMode()) {

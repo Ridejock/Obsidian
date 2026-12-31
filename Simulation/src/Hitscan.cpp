@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <span>
 #include <vector>
 
 namespace Simulation {
@@ -227,7 +228,29 @@ struct SegmentHit {
 
 } // namespace
 
-HitscanHit traceHitscan(const World& world, const EntityRegistry& registry, const HitscanQuery& query)
+void collectHitscanBodies(const EntityRegistry& registry, std::vector<HitscanBody>& bodies)
+{
+    bodies.clear();
+    bodies.reserve(registry.liveCount());
+    for (std::uint32_t index_ : registry.liveIndices()) {
+        const EntityId id_ = registry.idAt(index_);
+        const Transform* transform_ = registry.transform(id_);
+        const Collider* collider_ = registry.collider(id_);
+        if (transform_ == nullptr || collider_ == nullptr) {
+            continue;
+        }
+        HitscanBody body_;
+        body_.id = id_;
+        body_.transform = *transform_;
+        body_.collider = *collider_;
+        body_.hittable = hittableTarget(registry, id_, {});
+        body_.blocking = blockingBody(registry, id_, {});
+        bodies.push_back(body_);
+    }
+}
+
+HitscanHit traceHitscan(const World& world, std::span<const HitscanBody> bodies,
+                        const HitscanQuery& query)
 {
     HitscanHit result_;
     if (!std::isfinite(query.originX) || !std::isfinite(query.originY) ||
@@ -282,20 +305,18 @@ HitscanHit traceHitscan(const World& world, const EntityRegistry& registry, cons
     bool haveEntity_ = false;
     double entityT_ = range_;
     EntityId entityId_{};
-    for (std::uint32_t index_ : registry.liveIndices()) {
-        const EntityId id_ = registry.idAt(index_);
-        const bool target_ = hittableTarget(registry, id_, query.shooter);
-        const bool blocker_ = blockingBody(registry, id_, query.shooter);
+    for (const HitscanBody& body_ : bodies) {
+        const EntityId id_ = body_.id;
+        if (id_ == query.shooter) {
+            continue;
+        }
+        const bool target_ = body_.hittable;
+        const bool blocker_ = body_.blocking;
         if (!target_ && !blocker_) {
             continue;
         }
-        const Transform* transform_ = registry.transform(id_);
-        const Collider* collider_ = registry.collider(id_);
-        if (transform_ == nullptr || collider_ == nullptr) {
-            continue;
-        }
         double tHit_ = 0.0;
-        if (!rayHitsCylinder(origin_, dir_, range_, *transform_, *collider_, query.originZ,
+        if (!rayHitsCylinder(origin_, dir_, range_, body_.transform, body_.collider, query.originZ,
                              query.contactTolerance, tHit_)) {
             continue;
         }
@@ -319,8 +340,16 @@ HitscanHit traceHitscan(const World& world, const EntityRegistry& registry, cons
     result_.x = query.originX + dir_.x * endT_;
     result_.y = query.originY + dir_.y * endT_;
     result_.z = query.originZ;
-    if (haveEntity_ && hittableTarget(registry, entityId_, query.shooter) &&
-        (!blocked_ || entityT_ < wallT_ - kHitscanEpsilon)) {
+    bool entityHittable_ = false;
+    if (haveEntity_) {
+        for (const HitscanBody& body_ : bodies) {
+            if (body_.id == entityId_) {
+                entityHittable_ = body_.hittable;
+                break;
+            }
+        }
+    }
+    if (haveEntity_ && entityHittable_ && (!blocked_ || entityT_ < wallT_ - kHitscanEpsilon)) {
         result_.hit = true;
         result_.target = entityId_;
         result_.blocked = false;
@@ -334,6 +363,159 @@ HitscanHit traceHitscan(const World& world, const EntityRegistry& registry, cons
         }
     }
     return result_;
+}
+
+HitscanHit traceHitscan(const World& world, const EntityRegistry& registry, const HitscanQuery& query)
+{
+    std::vector<HitscanBody> bodies_;
+    collectHitscanBodies(registry, bodies_);
+    return traceHitscan(world, bodies_, query);
+}
+
+[[nodiscard]] double wrapYawDelta(double degrees)
+{
+    double delta_ = degrees;
+    while (delta_ > 180.0) {
+        delta_ -= 360.0;
+    }
+    while (delta_ < -180.0) {
+        delta_ += 360.0;
+    }
+    return delta_;
+}
+
+bool traceSight(const World& world, std::span<const HitscanBody> bodies, const SightQuery& query)
+{
+    if (!std::isfinite(query.originX) || !std::isfinite(query.originY) ||
+        !std::isfinite(query.originZ) || !std::isfinite(query.targetX) ||
+        !std::isfinite(query.targetY) || !std::isfinite(query.targetZ) ||
+        !std::isfinite(query.range) || query.range <= 0.0) {
+        return false;
+    }
+    const double dx_ = query.targetX - query.originX;
+    const double dy_ = query.targetY - query.originY;
+    const double dist_ = std::sqrt(dx_ * dx_ + dy_ * dy_);
+    if (dist_ > query.range + kHitscanEpsilon) {
+        return false;
+    }
+    if (dist_ <= kHitscanEpsilon) {
+        return true;
+    }
+    const Vec2 origin_{query.originX, query.originY};
+    const Vec2 dir_{dx_ / dist_, dy_ / dist_};
+
+    std::vector<SegmentHit> crossings_;
+    crossings_.reserve(world.segments.size());
+    for (std::size_t i_ = 0; i_ < world.segments.size(); ++i_) {
+        double tHit_ = 0.0;
+        if (rayHitsSegment(origin_, dir_, dist_, world.segments[i_], query.contactTolerance,
+                           tHit_)) {
+            crossings_.push_back(SegmentHit{static_cast<int>(i_), tHit_});
+        }
+    }
+    std::sort(crossings_.begin(), crossings_.end(), [](const SegmentHit& a, const SegmentHit& b) {
+        if (std::abs(a.t - b.t) > kHitscanEpsilon) {
+            return a.t < b.t;
+        }
+        return a.segment < b.segment;
+    });
+
+    int sector_ = -1;
+    if (const auto found_ = findSector(world, query.originX, query.originY)) {
+        sector_ = *found_;
+    }
+    for (const SegmentHit& crossing_ : crossings_) {
+        if (crossing_.t > dist_ + kHitscanEpsilon) {
+            break;
+        }
+        const double z_ = query.originZ + (query.targetZ - query.originZ) * (crossing_.t / dist_);
+        const Segment& segment_ = world.segments[static_cast<std::size_t>(crossing_.segment)];
+        if (portalBlocksRay(world, segment_, z_)) {
+            return false;
+        }
+        const int next_ = otherSector(segment_, sector_);
+        if (next_ >= 0) {
+            sector_ = next_;
+        }
+    }
+
+    for (const HitscanBody& body_ : bodies) {
+        if (body_.id == query.observer || body_.id == query.ignore) {
+            continue;
+        }
+        if (!body_.blocking) {
+            continue;
+        }
+        double tHit_ = 0.0;
+        // Hitscan cylinders are tested at a constant z. Sight interpolates z
+        // along the 3D segment, so the XY hit is reused and the height test
+        // uses the ray height at that t.
+        if (!rayHitsCylinder(origin_, dir_, dist_, body_.transform, body_.collider,
+                             body_.transform.z + body_.collider.height * 0.5,
+                             query.contactTolerance, tHit_)) {
+            continue;
+        }
+        const double z_ = query.originZ + (query.targetZ - query.originZ) * (tHit_ / dist_);
+        if (z_ + kHitscanEpsilon < body_.transform.z ||
+            z_ - kHitscanEpsilon > body_.transform.z + body_.collider.height) {
+            continue;
+        }
+        if (tHit_ < dist_ - kHitscanEpsilon) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool traceSight(const World& world, const EntityRegistry& registry, const SightQuery& query)
+{
+    std::vector<HitscanBody> bodies_;
+    collectHitscanBodies(registry, bodies_);
+    return traceSight(world, bodies_, query);
+}
+
+bool canSeeCylinder(const World& world, std::span<const HitscanBody> bodies, const SightQuery& eye,
+                    const Transform& target, const Collider& body, double fovDegrees,
+                    double observerYaw)
+{
+    if (!std::isfinite(fovDegrees) || fovDegrees <= 0.0) {
+        return false;
+    }
+    const double dx_ = target.x - eye.originX;
+    const double dy_ = target.y - eye.originY;
+    const double dist_ = std::sqrt(dx_ * dx_ + dy_ * dy_);
+    if (dist_ > eye.range + kHitscanEpsilon) {
+        return false;
+    }
+    if (dist_ > kHitscanEpsilon) {
+        const double targetYaw_ = std::atan2(dy_, dx_) * (180.0 / std::numbers::pi);
+        const double delta_ = std::abs(wrapYawDelta(targetYaw_ - observerYaw));
+        const double half_ = fovDegrees * 0.5;
+        if (delta_ > half_ + 1.0e-9) {
+            return false;
+        }
+    }
+    const double samples_[] = {target.z + 1.0e-3, target.z + body.height * 0.5,
+                               target.z + body.height - 1.0e-3};
+    for (double sampleZ_ : samples_) {
+        SightQuery query_ = eye;
+        query_.targetX = target.x;
+        query_.targetY = target.y;
+        query_.targetZ = sampleZ_;
+        if (traceSight(world, bodies, query_)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool canSeeCylinder(const World& world, const EntityRegistry& registry, const SightQuery& eye,
+                    const Transform& target, const Collider& body, double fovDegrees,
+                    double observerYaw)
+{
+    std::vector<HitscanBody> bodies_;
+    collectHitscanBodies(registry, bodies_);
+    return canSeeCylinder(world, bodies_, eye, target, body, fovDegrees, observerYaw);
 }
 
 } // namespace Simulation

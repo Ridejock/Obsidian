@@ -1,0 +1,16 @@
+{
+    "schema_version": 1,
+    "id": "ai_pillar",
+    "components": {
+        "collider": {
+            "radius": 20.0,
+            "height": 96.0,
+            "solid": true
+        },
+        "visual": {
+            "sprite": "PILR",
+            "animation": "idle",
+            "full_bright": false
+        }
+    }
+}

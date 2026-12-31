@@ -187,3 +187,55 @@ TEST(WeaponAndDamageTypeLoadsAreStrict)
     })");
     CHECK(!negative_.ok);
 }
+
+TEST(AiDefinitionsAreStrictAndTransactional)
+{
+    const Content::LoadResult ok_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "ai_guard",
+        "components": {
+            "ai": {
+                "sight_range": 256.0,
+                "fov_degrees": 90.0,
+                "alert_duration_ticks": 120,
+                "reaction_delay_ticks": 12,
+                "move_speed": 64.0,
+                "attack_range": 160.0
+            }
+        }
+    })");
+    CHECK(ok_.ok);
+    CHECK(ok_.definitions.findId("ai_guard").has_value());
+    const Content::LoadResult negative_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad",
+        "components": {
+            "ai": {
+                "sight_range": -8.0,
+                "fov_degrees": 90.0,
+                "alert_duration_ticks": 120,
+                "reaction_delay_ticks": 12,
+                "move_speed": 64.0,
+                "attack_range": 160.0
+            }
+        }
+    })");
+    CHECK(!negative_.ok);
+    CHECK_EQ(negative_.definitions.size(), 0u);
+    const Content::LoadResult unknown_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad",
+        "components": {
+            "ai": {
+                "sight_range": 256.0,
+                "fov_degrees": 90.0,
+                "alert_duration_ticks": 120,
+                "reaction_delay_ticks": 12,
+                "move_speed": 64.0,
+                "attack_range": 160.0,
+                "extra": 1
+            }
+        }
+    })");
+    CHECK(!unknown_.ok);
+}
