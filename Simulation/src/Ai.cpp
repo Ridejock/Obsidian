@@ -12,6 +12,9 @@
 #include <span>
 
 namespace Simulation {
+
+static std::uint64_t g_aiWorldViewCaptureCount = 0;
+
 namespace {
 
 constexpr double kArriveDistance = 8.0;
@@ -361,6 +364,7 @@ AiBrain brainFromDef(const AiDef& definition)
 
 void captureAiWorldView(const World& world, const EntityRegistry& registry, AiWorldView& view)
 {
+    ++g_aiWorldViewCaptureCount;
     view.world = world;
     view.actors.clear();
     view.player = registry.player();
@@ -526,6 +530,17 @@ void publishAiSnapshot(const EntityRegistry& registry, AiSnapshot& snapshot)
         snapshot.agents.push_back(agent_);
     }
     ++snapshot.version;
+}
+
+// Test-only capture counter. Declared in Simulation/tests, not the public header.
+std::uint64_t aiWorldViewCaptureCount()
+{
+    return g_aiWorldViewCaptureCount;
+}
+
+void resetAiWorldViewCaptureCount()
+{
+    g_aiWorldViewCaptureCount = 0;
 }
 
 } // namespace Simulation

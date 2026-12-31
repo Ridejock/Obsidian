@@ -96,8 +96,8 @@ Every 120 Hz tick runs in this order:
 AI therefore runs before combat and reads the previous tick's world state,
 so the order of entities never changes results. Reversing or shuffling
 the internal decision order produces the same state hashes. No random
-numbers are used. Capture of the AI snapshot is skipped when no live AI
-entity exists.
+numbers are used. Capture of the AI world view is skipped when no live AI
+entity exists. The AI debug snapshot is still published every tick.
 
 ## Navigation
 
@@ -143,5 +143,8 @@ Windows:
 
 The map is named `AI`. Press `G` for player mode. `J` toggles AI debug:
 sight cones, the current state label and the last known target position.
-`E` opens the door. The arena has three guards, a solid pillar, a closed
-door and a raised north ledge.
+`E` opens the door. The east wall of the start room is solid `WALLA`
+except for a 64-unit doorway at y 96-160. The closed door uses a
+generated red `DOORA` texture. The west-wall switch uses a generated
+`SW1A` plate. The arena has three guards, a solid pillar north of the
+spawn sight line, a closed door and a raised north ledge.

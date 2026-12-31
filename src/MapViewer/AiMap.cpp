@@ -121,7 +121,8 @@ std::vector<std::byte> flat(std::uint8_t base)
     return data_;
 }
 
-std::vector<std::byte> patch(int width, int height, std::uint8_t base, bool sprite = false)
+std::vector<std::byte> encodePatch(int width, int height, const std::vector<std::uint8_t>& pixels,
+                                  bool sprite)
 {
     std::vector<std::byte> data_;
     appendI16(data_, static_cast<std::int16_t>(width));
@@ -146,7 +147,7 @@ std::vector<std::byte> patch(int width, int height, std::uint8_t base, bool spri
         appendU8(data_, static_cast<std::uint8_t>(height));
         appendU8(data_, 0);
         for (int y_ = 0; y_ < height; ++y_) {
-            appendU8(data_, static_cast<std::uint8_t>(base + ((x_ + y_) & 31)));
+            appendU8(data_, pixels[static_cast<std::size_t>(y_ * width + x_)]);
         }
         appendU8(data_, 0);
         appendU8(data_, 255);
@@ -154,24 +155,90 @@ std::vector<std::byte> patch(int width, int height, std::uint8_t base, bool spri
     return data_;
 }
 
+std::vector<std::byte> patch(int width, int height, std::uint8_t base, bool sprite = false)
+{
+    std::vector<std::uint8_t> pixels_(static_cast<std::size_t>(width * height));
+    for (int y_ = 0; y_ < height; ++y_) {
+        for (int x_ = 0; x_ < width; ++x_) {
+            pixels_[static_cast<std::size_t>(y_ * width + x_)] =
+                static_cast<std::uint8_t>(base + ((x_ + y_) & 31));
+        }
+    }
+    return encodePatch(width, height, pixels_, sprite);
+}
+
+// Contrasting door: dark frame, red/gold vertical panels, and a mid rail.
+std::vector<std::byte> doorPatch()
+{
+    constexpr int kWidth = 64;
+    constexpr int kHeight = 128;
+    std::vector<std::uint8_t> pixels_(static_cast<std::size_t>(kWidth * kHeight));
+    for (int y_ = 0; y_ < kHeight; ++y_) {
+        for (int x_ = 0; x_ < kWidth; ++x_) {
+            const bool frame_ = x_ < 4 || x_ >= 60 || y_ < 4 || y_ >= 124;
+            const bool rail_ = y_ >= 60 && y_ < 68;
+            const bool stripe_ = ((x_ / 8) % 2) == 0;
+            std::uint8_t color_ = stripe_ ? 220 : 196;
+            if (rail_) {
+                color_ = 248;
+            }
+            if (frame_) {
+                color_ = 12;
+            }
+            pixels_[static_cast<std::size_t>(y_ * kWidth + x_)] = color_;
+        }
+    }
+    return encodePatch(kWidth, kHeight, pixels_, false);
+}
+
+// West-wall switch: green wall field with a bright plate and a dark lever.
+std::vector<std::byte> switchPatch()
+{
+    constexpr int kWidth = 64;
+    constexpr int kHeight = 128;
+    std::vector<std::uint8_t> pixels_(static_cast<std::size_t>(kWidth * kHeight));
+    for (int y_ = 0; y_ < kHeight; ++y_) {
+        for (int x_ = 0; x_ < kWidth; ++x_) {
+            std::uint8_t color_ = static_cast<std::uint8_t>(40 + ((x_ + y_) & 31));
+            const bool plate_ = x_ >= 16 && x_ < 48 && y_ >= 40 && y_ < 88;
+            const bool plateFrame_ = plate_ && (x_ < 20 || x_ >= 44 || y_ < 44 || y_ >= 84);
+            const bool lever_ = x_ >= 28 && x_ < 36 && y_ >= 52 && y_ < 76;
+            if (plate_) {
+                color_ = 250;
+            }
+            if (plateFrame_) {
+                color_ = 8;
+            }
+            if (lever_) {
+                color_ = 255;
+            }
+            pixels_[static_cast<std::size_t>(y_ * kWidth + x_)] = color_;
+        }
+    }
+    return encodePatch(kWidth, kHeight, pixels_, false);
+}
+
 std::vector<std::byte> pnames()
 {
     std::vector<std::byte> data_;
-    appendI32(data_, 1);
+    appendI32(data_, 3);
     appendName8(data_, "WALLPAT");
+    appendName8(data_, "DOORPAT");
+    appendName8(data_, "SWCHPAT");
     return data_;
 }
 
 std::vector<std::byte> textures()
 {
     std::vector<std::byte> data_;
-    appendI32(data_, 4);
+    appendI32(data_, 6);
     const std::size_t table_ = data_.size();
-    for (int i_ = 0; i_ < 4; ++i_) {
+    for (int i_ = 0; i_ < 6; ++i_) {
         appendI32(data_, 0);
     }
-    const char* names_[] = {"WALLA", "UPPER1", "LOWER1", "SKY1"};
-    for (int i_ = 0; i_ < 4; ++i_) {
+    const char* names_[] = {"WALLA", "UPPER1", "LOWER1", "SKY1", "DOORA", "SW1A"};
+    const std::uint16_t patches_[] = {0, 0, 0, 0, 1, 2};
+    for (int i_ = 0; i_ < 6; ++i_) {
         const std::int32_t offset_ = static_cast<std::int32_t>(data_.size());
         data_[table_ + static_cast<std::size_t>(i_) * 4 + 0] =
             static_cast<std::byte>(offset_ & 0xff);
@@ -189,6 +256,7 @@ std::vector<std::byte> textures()
         appendU16(data_, 1);
         appendI16(data_, 0);
         appendI16(data_, 0);
+        appendU16(data_, patches_[i_]);
         appendU16(data_, 0);
         appendU16(data_, 0);
     }
@@ -205,6 +273,8 @@ std::vector<std::byte> buildAiWad()
     lumps_.push_back(lump("PNAMES", pnames()));
     lumps_.push_back(marker("P_START"));
     lumps_.push_back(lump("WALLPAT", patch(64, 128, 40)));
+    lumps_.push_back(lump("DOORPAT", doorPatch()));
+    lumps_.push_back(lump("SWCHPAT", switchPatch()));
     lumps_.push_back(marker("P_END"));
     lumps_.push_back(lump("TEXTURE1", textures()));
     lumps_.push_back(marker("F_START"));
@@ -218,7 +288,7 @@ std::vector<std::byte> buildAiWad()
     lumps_.push_back(lump("IMPKB0", patch(12, 12, 230, true)));
     lumps_.push_back(marker("S_END"));
 
-    // AI: start room, closed door, raised lift room, raised north ledge.
+    // AI: start room, 64-wide doorway, raised lift room, raised north ledge.
     lumps_.push_back(marker("AI"));
     std::vector<std::byte> things_;
     appendI16(things_, 64);
@@ -241,18 +311,22 @@ std::vector<std::byte> buildAiWad()
     };
     std::vector<std::byte> lines_;
     addLine_(lines_, 1, 0, 1, 0, 0, 0, 0xffffu);
-    addLine_(lines_, 2, 1, 4, 1, 0, 1, 4); // DR door, tag 0 uses back sector
-    addLine_(lines_, 3, 2, 4, 0, 0, 2, 12); // portal to the raised ledge
-    addLine_(lines_, 0, 3, 1, 63, 1, 3, 0xffffu); // SR tagged door
-    addLine_(lines_, 4, 1, 1, 0, 0, 5, 0xffffu);
-    addLine_(lines_, 5, 4, 4, 88, 2, 8, 6); // WR lift
-    addLine_(lines_, 2, 5, 1, 0, 0, 7, 0xffffu);
-    addLine_(lines_, 6, 4, 1, 0, 0, 9, 0xffffu);
-    addLine_(lines_, 7, 6, 1, 0, 0, 10, 0xffffu);
-    addLine_(lines_, 5, 7, 1, 0, 0, 11, 0xffffu);
-    addLine_(lines_, 2, 9, 1, 0, 0, 13, 0xffffu);
-    addLine_(lines_, 9, 8, 1, 0, 0, 14, 0xffffu);
-    addLine_(lines_, 8, 3, 1, 0, 0, 15, 0xffffu);
+    addLine_(lines_, 2, 1, 1, 0, 0, 1, 0xffffu); // east wall south of the door
+    addLine_(lines_, 3, 2, 4, 1, 0, 2, 3); // DR door, tag 0 uses back sector
+    addLine_(lines_, 4, 3, 1, 0, 0, 4, 0xffffu); // east wall north of the door
+    addLine_(lines_, 5, 4, 4, 0, 0, 5, 6); // portal to the raised ledge
+    addLine_(lines_, 0, 5, 1, 63, 1, 7, 0xffffu); // SR tagged door
+    addLine_(lines_, 6, 2, 1, 0, 0, 8, 0xffffu); // south jamb
+    addLine_(lines_, 7, 6, 4, 88, 2, 9, 10); // WR lift on the east door face
+    addLine_(lines_, 3, 7, 1, 0, 0, 11, 0xffffu); // north jamb
+    addLine_(lines_, 9, 8, 1, 0, 0, 12, 0xffffu);
+    addLine_(lines_, 10, 9, 1, 0, 0, 13, 0xffffu);
+    addLine_(lines_, 11, 10, 1, 0, 0, 14, 0xffffu);
+    addLine_(lines_, 8, 6, 1, 0, 0, 15, 0xffffu); // east room west wall, south of door
+    addLine_(lines_, 7, 11, 1, 0, 0, 16, 0xffffu); // east room west wall, north of door
+    addLine_(lines_, 13, 4, 1, 0, 0, 17, 0xffffu);
+    addLine_(lines_, 12, 13, 1, 0, 0, 18, 0xffffu);
+    addLine_(lines_, 5, 12, 1, 0, 0, 19, 0xffffu);
     lumps_.push_back(lump("LINEDEFS", std::move(lines_)));
 
     auto addSide_ = [](std::vector<std::byte>& out, std::uint16_t sector, std::string_view upper,
@@ -266,26 +340,31 @@ std::vector<std::byte> buildAiWad()
     };
     std::vector<std::byte> sides_;
     addSide_(sides_, 0, "-", "-", "WALLA");
+    addSide_(sides_, 0, "-", "-", "WALLA");
+    addSide_(sides_, 0, "DOORA", "LOWER1", "-");
+    addSide_(sides_, 1, "DOORA", "LOWER1", "-");
+    addSide_(sides_, 0, "-", "-", "WALLA");
     addSide_(sides_, 0, "UPPER1", "LOWER1", "-");
-    addSide_(sides_, 0, "-", "-", "WALLA");
-    addSide_(sides_, 0, "-", "-", "WALLA");
-    addSide_(sides_, 1, "UPPER1", "LOWER1", "-");
-    addSide_(sides_, 1, "-", "-", "WALLA");
-    addSide_(sides_, 1, "UPPER1", "LOWER1", "-");
-    addSide_(sides_, 1, "-", "-", "WALLA");
-    addSide_(sides_, 2, "UPPER1", "LOWER1", "-");
-    addSide_(sides_, 2, "-", "-", "WALLA");
-    addSide_(sides_, 2, "-", "-", "WALLA");
-    addSide_(sides_, 2, "-", "-", "WALLA");
     addSide_(sides_, 3, "UPPER1", "LOWER1", "-");
+    addSide_(sides_, 0, "-", "-", "SW1A");
+    addSide_(sides_, 1, "-", "-", "WALLA");
+    addSide_(sides_, 2, "DOORA", "LOWER1", "-");
+    addSide_(sides_, 1, "DOORA", "LOWER1", "-");
+    addSide_(sides_, 1, "-", "-", "WALLA");
+    addSide_(sides_, 2, "-", "-", "WALLA");
+    addSide_(sides_, 2, "-", "-", "WALLA");
+    addSide_(sides_, 2, "-", "-", "WALLA");
+    addSide_(sides_, 2, "-", "-", "WALLA");
+    addSide_(sides_, 2, "-", "-", "WALLA");
     addSide_(sides_, 3, "-", "-", "WALLA");
     addSide_(sides_, 3, "-", "-", "WALLA");
     addSide_(sides_, 3, "-", "-", "WALLA");
     lumps_.push_back(lump("SIDEDEFS", std::move(sides_)));
 
     std::vector<std::byte> verts_;
-    const std::int16_t xy_[][2] = {{0, 0},     {256, 0},   {256, 256}, {0, 256},  {288, 0},
-                                   {288, 256}, {544, 0},   {544, 256}, {0, 384},  {256, 384}};
+    const std::int16_t xy_[][2] = {{0, 0},     {256, 0},   {256, 96},  {256, 160}, {256, 256},
+                                   {0, 256},   {288, 96},  {288, 160}, {288, 0},   {544, 0},
+                                   {544, 256}, {288, 256}, {0, 384},   {256, 384}};
     for (const auto& v_ : xy_) {
         appendI16(verts_, v_[0]);
         appendI16(verts_, v_[1]);
@@ -301,34 +380,47 @@ std::vector<std::byte> buildAiWad()
         appendU16(out, direction);
         appendI16(out, 0);
     };
+    constexpr std::int16_t kEast = 0;
+    constexpr std::int16_t kNorth = 16384;
+    constexpr std::int16_t kWest = static_cast<std::int16_t>(-32768);
+    constexpr std::int16_t kSouth = static_cast<std::int16_t>(-16384);
     std::vector<std::byte> segs_;
-    addSeg_(segs_, 1, 0, static_cast<std::int16_t>(-32768), 0, 0);
-    addSeg_(segs_, 2, 1, static_cast<std::int16_t>(-16384), 1, 0);
-    addSeg_(segs_, 3, 2, 0, 2, 0);
-    addSeg_(segs_, 0, 3, 16384, 3, 0);
-    addSeg_(segs_, 4, 1, static_cast<std::int16_t>(-32768), 4, 0);
-    addSeg_(segs_, 5, 4, static_cast<std::int16_t>(-16384), 5, 1);
-    addSeg_(segs_, 2, 5, 0, 6, 0);
-    addSeg_(segs_, 1, 2, 16384, 1, 1);
-    addSeg_(segs_, 6, 4, static_cast<std::int16_t>(-32768), 7, 0);
-    addSeg_(segs_, 7, 6, static_cast<std::int16_t>(-16384), 8, 0);
-    addSeg_(segs_, 5, 7, 0, 9, 0);
-    addSeg_(segs_, 5, 4, static_cast<std::int16_t>(-16384), 5, 0);
-    addSeg_(segs_, 2, 3, static_cast<std::int16_t>(-32768), 2, 1);
-    addSeg_(segs_, 2, 9, 16384, 10, 0);
-    addSeg_(segs_, 9, 8, static_cast<std::int16_t>(-32768), 11, 0);
-    addSeg_(segs_, 8, 3, static_cast<std::int16_t>(-16384), 12, 0);
+    // Subsector 0: start room.
+    addSeg_(segs_, 1, 0, kWest, 0, 0);
+    addSeg_(segs_, 2, 1, kSouth, 1, 0);
+    addSeg_(segs_, 3, 2, kSouth, 2, 0);
+    addSeg_(segs_, 4, 3, kSouth, 3, 0);
+    addSeg_(segs_, 5, 4, kEast, 4, 0);
+    addSeg_(segs_, 0, 5, kNorth, 5, 0);
+    // Subsector 1: door.
+    addSeg_(segs_, 6, 2, kWest, 6, 0);
+    addSeg_(segs_, 7, 6, kSouth, 7, 1);
+    addSeg_(segs_, 3, 7, kEast, 8, 0);
+    addSeg_(segs_, 2, 3, kNorth, 2, 1);
+    // Subsector 2: east room.
+    addSeg_(segs_, 9, 8, kWest, 9, 0);
+    addSeg_(segs_, 10, 9, kSouth, 10, 0);
+    addSeg_(segs_, 11, 10, kEast, 11, 0);
+    addSeg_(segs_, 7, 11, kNorth, 13, 0);
+    addSeg_(segs_, 6, 7, kNorth, 7, 0);
+    addSeg_(segs_, 8, 6, kNorth, 12, 0);
+    // Subsector 3: north ledge. Segs run with the interior on the right so
+    // the textured renderer keeps them when the camera is inside the ledge.
+    addSeg_(segs_, 4, 5, kWest, 4, 1);
+    addSeg_(segs_, 13, 4, kSouth, 14, 0);
+    addSeg_(segs_, 12, 13, kEast, 15, 0);
+    addSeg_(segs_, 5, 12, kNorth, 16, 0);
     lumps_.push_back(lump("SEGS", std::move(segs_)));
 
     std::vector<std::byte> subs_;
-    appendU16(subs_, 4);
+    appendU16(subs_, 6);
     appendU16(subs_, 0);
     appendU16(subs_, 4);
+    appendU16(subs_, 6);
+    appendU16(subs_, 6);
+    appendU16(subs_, 10);
     appendU16(subs_, 4);
-    appendU16(subs_, 4);
-    appendU16(subs_, 8);
-    appendU16(subs_, 4);
-    appendU16(subs_, 12);
+    appendU16(subs_, 16);
     lumps_.push_back(lump("SSECTORS", std::move(subs_)));
 
     auto addNode_ = [](std::vector<std::byte>& out, std::int16_t x, std::int16_t y, std::int16_t dx,
@@ -351,12 +443,12 @@ std::vector<std::byte> buildAiWad()
         appendU16(out, left);
     };
     std::vector<std::byte> nodes_;
-    // Child 0 is the right/front side. Partition x=256, dy>0: x<=256 chooses
-    // child 1 when dy>0, so the start room is the left child.
-    addNode_(nodes_, 288, 0, 0, 256, 256, 0, 288, 544, 256, 0, 256, 288,
-             static_cast<std::uint16_t>(0x8000u | 2), static_cast<std::uint16_t>(0x8000u | 1));
-    addNode_(nodes_, 256, 0, 0, 256, 256, 0, 256, 288, 256, 0, 0, 256, 0,
-             static_cast<std::uint16_t>(0x8000u | 0));
+    // Partition x=256, dy>0: x<=256 takes the left child (start room).
+    addNode_(nodes_, 256, 0, 0, 256, 160, 96, 256, 288, 256, 0, 0, 256,
+             static_cast<std::uint16_t>(0x8000u | 1), static_cast<std::uint16_t>(0x8000u | 0));
+    // Partition x=288, dy>0: x>288 takes the right child (east room).
+    addNode_(nodes_, 288, 0, 0, 256, 256, 0, 288, 544, 256, 0, 0, 288,
+             static_cast<std::uint16_t>(0x8000u | 2), 0);
     // Root partition y=256, dx>0. Points with y>256 take the left child (ledge).
     addNode_(nodes_, 0, 256, 256, 0, 256, 0, 0, 544, 384, 256, 0, 256, 1,
              static_cast<std::uint16_t>(0x8000u | 3));

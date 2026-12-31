@@ -953,7 +953,7 @@ void MapViewerSession::spawnWorldEntities()
         spawn_("ai_guard", 180.0, 80.0, 180.0);
         spawn_("ai_guard", 180.0, 176.0, 180.0);
         spawn_("ai_guard", 400.0, 128.0, 180.0);
-        spawn_("ai_pillar", 128.0, 128.0, 0.0);
+        spawn_("ai_pillar", 128.0, 192.0, 0.0);
         m_simulator.publishEntities();
         applyEntitySprites();
         return;

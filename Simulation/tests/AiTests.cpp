@@ -13,6 +13,12 @@
 #include <string>
 #include <vector>
 
+// Test-only hooks. Not part of the public Simulation headers.
+namespace Simulation {
+[[nodiscard]] std::uint64_t aiWorldViewCaptureCount();
+void resetAiWorldViewCaptureCount();
+}
+
 namespace {
 
 Simulation::WeaponDefinition rifle()
@@ -604,6 +610,44 @@ TEST(LostTargetWalksToLastKnownNotNewHiddenPosition)
     const double toOld_ = std::hypot(pose_->x - 320.0, pose_->y - 128.0);
     const double toNew_ = std::hypot(pose_->x - 400.0, pose_->y - 200.0);
     CHECK(toOld_ < toNew_);
+
+    // Reopen the door and put the player back in the east room at the new
+    // hidden position. Memory must update only after sight returns.
+    player_ = sim_.player();
+    player_.x = 320.0;
+    player_.y = 128.0;
+    player_.yaw = 180.0;
+    sim_.setPlayer(player_);
+    sim_.tick(open_);
+    bool reopened_ = false;
+    for (int i_ = 0; i_ < 400; ++i_) {
+        sim_.tick({});
+        if (sim_.world().sectors[1].ceilingHeight > 50.0) {
+            reopened_ = true;
+            break;
+        }
+    }
+    CHECK(reopened_);
+    player_ = sim_.player();
+    player_.x = 400.0;
+    player_.y = 200.0;
+    player_.yaw = 180.0;
+    sim_.setPlayer(player_);
+    bool reacquired_ = false;
+    for (int i_ = 0; i_ < 20; ++i_) {
+        sim_.tick({});
+        live_ = sim_.registry().ai(guard_);
+        if (live_ != nullptr && live_->seesTarget) {
+            reacquired_ = true;
+            break;
+        }
+    }
+    CHECK(reacquired_);
+    live_ = sim_.registry().ai(guard_);
+    CHECK(live_ != nullptr);
+    CHECK(live_->seesTarget);
+    CHECK(std::abs(live_->lastKnownX - 400.0) < 1.0);
+    CHECK(std::abs(live_->lastKnownY - 200.0) < 1.0);
 }
 
 TEST(ReversedAiDecisionOrderMatchesForwardHashes)
@@ -705,29 +749,57 @@ TEST(OverlapSeparationDoesNotPushThroughWalls)
 TEST(NearWallGroupMoversStayInsideRoom)
 {
     Simulation::Simulator sim_ = makeAiSim(Geom::closedRoom(512.0));
-    CHECK(sim_.spawn(64.0, 64.0, 0.0));
+    CHECK(sim_.spawn(490.0, 256.0, 180.0));
     Simulation::AiBrain brain_ = guardBrain();
     brain_.reactionDelayTicks = 0;
     brain_.attackRange = 8.0;
-    const Simulation::EntityId a_ = spawnGuard(sim_, 470.0, 240.0, 0.0, brain_);
-    const Simulation::EntityId b_ = spawnGuard(sim_, 488.0, 256.0, 0.0, brain_);
-    const Simulation::EntityId c_ = spawnGuard(sim_, 470.0, 272.0, 0.0, brain_);
-    for (int i_ = 0; i_ < 60; ++i_) {
+    brain_.sightRange = 300.0;
+    const Simulation::EntityId a_ = spawnGuard(sim_, 400.0, 200.0, 0.0, brain_);
+    const Simulation::EntityId b_ = spawnGuard(sim_, 400.0, 256.0, 0.0, brain_);
+    const Simulation::EntityId c_ = spawnGuard(sim_, 400.0, 312.0, 0.0, brain_);
+    const double startXa_ = sim_.registry().transform(a_)->x;
+    const double startXb_ = sim_.registry().transform(b_)->x;
+    const double startXc_ = sim_.registry().transform(c_)->x;
+    bool sawChase_ = false;
+    for (int i_ = 0; i_ < 120; ++i_) {
         sim_.tick({});
+        const Simulation::Health* playerHealth_ = sim_.registry().health(sim_.playerId());
+        CHECK(playerHealth_ != nullptr && playerHealth_->alive);
         for (Simulation::EntityId id_ : {a_, b_, c_}) {
             const Simulation::Transform* pose_ = sim_.registry().transform(id_);
+            const Simulation::AiBrain* live_ = sim_.registry().ai(id_);
             CHECK(pose_ != nullptr);
+            CHECK(live_ != nullptr);
             CHECK(pose_->x + 16.0 <= 512.0 + 1.0e-3);
             CHECK(pose_->x - 16.0 >= -1.0e-3);
             CHECK(pose_->y + 16.0 <= 512.0 + 1.0e-3);
             CHECK(pose_->y - 16.0 >= -1.0e-3);
+            if (live_->seesTarget && (live_->state == Simulation::AiState::Chase ||
+                                      live_->state == Simulation::AiState::Attack)) {
+                sawChase_ = true;
+            }
         }
     }
+    CHECK(sawChase_);
+    CHECK(sim_.registry().transform(a_)->x > startXa_ + 8.0);
+    CHECK(sim_.registry().transform(b_)->x > startXb_ + 8.0);
+    CHECK(sim_.registry().transform(c_)->x > startXc_ + 8.0);
 }
 
 TEST(BodyEnteringLineCancelsAiShotWithoutAmmo)
 {
-    Simulation::Simulator sim_ = makeAiSim(Geom::closedRoom(512.0));
+    Simulation::Simulator sim_;
+    Simulation::SimulationConfig config_ = sim_.config();
+    config_.playerMaxHealth = 10000.0;
+    sim_.setConfig(config_);
+    sim_.setWorld(Geom::closedRoom(512.0));
+    Simulation::DamageTypeTable types_;
+    std::string error_;
+    (void)types_.add("bullet", error_);
+    sim_.setDamageTypes(std::move(types_));
+    Simulation::WeaponTable weapons_;
+    (void)weapons_.add(rifle(), error_);
+    sim_.setWeapons(std::move(weapons_));
     CHECK(sim_.spawn(240.0, 128.0, 180.0));
     Simulation::AiBrain brain_ = guardBrain();
     brain_.reactionDelayTicks = 0;
@@ -737,12 +809,20 @@ TEST(BodyEnteringLineCancelsAiShotWithoutAmmo)
     const Simulation::Weapon* weapon_ = sim_.registry().weapon(guard_);
     CHECK(weapon_ != nullptr);
     CHECK(weapon_->ammo < 80);
+    CHECK(weapon_->ammo > 0);
+    const Simulation::Health* playerHealth_ = sim_.registry().health(sim_.playerId());
+    CHECK(playerHealth_ != nullptr);
+    CHECK(playerHealth_->alive);
 
-    // Wait until the guard is ready to fire again, then insert a blocker that
-    // starts off the line and moves into it after the AI decision.
-    while (sim_.registry().weapon(guard_)->cooldownTicks > 0) {
+    // Stop one tick before the next shot. Waiting until cooldown is already 0
+    // lets the guard fire on that same tick and drain ammo, which hid a
+    // disabled cancel check.
+    while (sim_.registry().weapon(guard_)->cooldownTicks > 1) {
         sim_.tick({});
+        playerHealth_ = sim_.registry().health(sim_.playerId());
+        CHECK(playerHealth_ != nullptr && playerHealth_->alive);
     }
+    CHECK_EQ(sim_.registry().weapon(guard_)->cooldownTicks, 1);
     Simulation::SpawnRequest blocker_;
     blocker_.transform = {160.0, 168.0, 0.0, 0.0};
     blocker_.collider = Simulation::Collider{16.0, 56.0, true, false};
@@ -754,9 +834,13 @@ TEST(BodyEnteringLineCancelsAiShotWithoutAmmo)
     blocker_.health = hp_;
     const Simulation::EntityId ally_ = sim_.spawnEntity(blocker_);
     const int ammoBefore_ = sim_.registry().weapon(guard_)->ammo;
-    const int cooldownBefore_ = sim_.registry().weapon(guard_)->cooldownTicks;
-    CHECK_EQ(cooldownBefore_, 0);
+    CHECK(ammoBefore_ > 0);
     sim_.tick({});
+    const Simulation::AiBrain* live_ = sim_.registry().ai(guard_);
+    CHECK(live_ != nullptr);
+    CHECK(live_->wantsFire);
+    playerHealth_ = sim_.registry().health(sim_.playerId());
+    CHECK(playerHealth_ != nullptr && playerHealth_->alive);
     weapon_ = sim_.registry().weapon(guard_);
     CHECK(weapon_ != nullptr);
     CHECK_EQ(weapon_->ammo, ammoBefore_);
@@ -850,12 +934,15 @@ TEST(DeadScriptedEnemyStopsPatrolling)
 
 TEST(AiCaptureSkippedWithoutLiveAi)
 {
+    Simulation::resetAiWorldViewCaptureCount();
     Simulation::Simulator sim_ = makeAiSim(Geom::closedRoom(256.0));
     CHECK(sim_.spawn(64.0, 64.0, 0.0));
     idle(sim_, 8);
-    CHECK_EQ(sim_.aiSnapshot().version, 0u);
+    CHECK_EQ(Simulation::aiWorldViewCaptureCount(), 0u);
+    CHECK(sim_.aiSnapshot().version > 0u);
     (void)spawnGuard(sim_, 120.0, 120.0, 0.0);
     idle(sim_, 2);
+    CHECK_EQ(Simulation::aiWorldViewCaptureCount(), 2u);
     CHECK(sim_.aiSnapshot().version > 0u);
 }
 
