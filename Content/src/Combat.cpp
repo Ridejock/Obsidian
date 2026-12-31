@@ -549,6 +549,21 @@ bool validateCombatReferences(const Simulation::DefinitionTable& definitions,
             addDiag(diagnostics, weapon_.id, "ammo_type",
                     "unknown ammo type '" + weapon_.ammoType + "'");
             ok_ = false;
+        } else if (!weapon_.ammoType.empty()) {
+            if (const Simulation::AmmoTypeDefinition* type_ =
+                    ammoTypes.find(*ammoTypes.findId(weapon_.ammoType))) {
+                if (weapon_.startingAmmo > type_->maximum) {
+                    addDiag(diagnostics, weapon_.id, "starting_ammo",
+                            "starting_ammo exceeds ammo type maximum");
+                    ok_ = false;
+                }
+            }
+        }
+        if (!weapon_.impactEffect.empty() && definitions.size() > 0 &&
+            !definitions.findId(weapon_.impactEffect)) {
+            addDiag(diagnostics, weapon_.id, "impact_effect",
+                    "unknown impact effect '" + weapon_.impactEffect + "'");
+            ok_ = false;
         }
     }
     for (const Simulation::EntityDefinition& definition_ : definitions.definitions()) {

@@ -7,6 +7,7 @@
 #include <Simulation/Projectile.h>
 #include <Simulation/Simulator.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -781,4 +782,139 @@ TEST(ProjectileMayLeaveAnOverlappingWall)
     fire_.fire = true;
     sim_.tick(fire_);
     CHECK(liveProjectiles(sim_) >= 1);
+}
+
+TEST(TimersAdvanceExactlyOncePerTick)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom(512.0));
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+
+    Simulation::MoveCommand fire_;
+    fire_.fire = true;
+    sim_.tick(fire_);
+    const int cooldown0_ = sim_.registry().weapon(sim_.playerId())->cooldownTicks;
+    const int anim0_ = sim_.registry().weapon(sim_.playerId())->animTicks;
+    CHECK(cooldown0_ > 0);
+    constexpr int kSteps = 3;
+    ticks(sim_, kSteps);
+    CHECK_EQ(sim_.registry().weapon(sim_.playerId())->cooldownTicks, cooldown0_ - kSteps);
+    CHECK_EQ(sim_.registry().weapon(sim_.playerId())->animTicks, std::max(0, anim0_ - kSteps));
+
+    Simulation::SpawnRequest pickup_;
+    pickup_.transform = {64.0, 128.0, 0.0, 0.0};
+    pickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    pickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup grant_;
+    grant_.kind = Simulation::PickupKind::Weapon;
+    grant_.weapon = "rocket_launcher";
+    grant_.ammoAmount = 3;
+    pickup_.pickup = grant_;
+    (void)sim_.spawnEntity(pickup_);
+    sim_.tick({});
+    Simulation::MoveCommand select_;
+    select_.weaponSlot = 2;
+    sim_.tick(select_);
+    const int switch0_ = sim_.registry().inventory(sim_.playerId())->switchRemaining;
+    CHECK(switch0_ > 0);
+    ticks(sim_, 2);
+    CHECK_EQ(sim_.registry().inventory(sim_.playerId())->switchRemaining, switch0_ - 2);
+
+    Simulation::SpawnRequest shotReq_;
+    shotReq_.transform = {80.0, 200.0, 20.0, 0.0};
+    shotReq_.collider = Simulation::Collider{4.0, 8.0, false, false};
+    Simulation::Projectile shot_;
+    shot_.owner = sim_.playerId();
+    shot_.speed = 1.0;
+    shot_.damage = 1.0;
+    shot_.radius = 4.0;
+    shot_.height = 8.0;
+    shot_.remainingTicks = 12;
+    shot_.dirX = 1.0;
+    shotReq_.projectile = shot_;
+    const Simulation::EntityId projectile_ = sim_.spawnEntity(shotReq_);
+    sim_.tick({});
+    const int life0_ = sim_.registry().projectile(projectile_)->remainingTicks;
+    ticks(sim_, 4);
+    CHECK(sim_.registry().alive(projectile_));
+    CHECK_EQ(sim_.registry().projectile(projectile_)->remainingTicks, life0_ - 4);
+
+    Simulation::SpawnRequest spark_;
+    spark_.transform = {90.0, 90.0, 0.0, 0.0};
+    spark_.lifetime = Simulation::Lifetime{10};
+    spark_.visual = Simulation::Visual{};
+    spark_.visual->sprite = "IMPK";
+    const Simulation::EntityId sparkId_ = sim_.spawnEntity(spark_);
+    sim_.tick({});
+    const int spark0_ = sim_.registry().lifetime(sparkId_)->remainingTicks;
+    ticks(sim_, 3);
+    CHECK(sim_.registry().alive(sparkId_));
+    CHECK_EQ(sim_.registry().lifetime(sparkId_)->remainingTicks, spark0_ - 3);
+}
+
+TEST(StartingAmmoAndGrantsClampToTypeMaximum)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    Simulation::WeaponDefinition fat_ = pistol();
+    fat_.startingAmmo = 80;
+    Simulation::WeaponTable weapons_;
+    std::string error_;
+    CHECK(weapons_.add(fat_, error_));
+    CHECK(weapons_.add(launcher(), error_));
+    sim_.setWeapons(std::move(weapons_));
+    sim_.setAmmoTypes(ammoTypes());
+    sim_.setPlayerWeapon("arsenal_pistol");
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    CHECK_EQ(Simulation::inventoryReserve(*sim_.registry().inventory(sim_.playerId()),
+                                          *sim_.ammoTypes().findId("bullets")),
+             50);
+
+    Simulation::Inventory* inventory_ = sim_.registry().inventory(sim_.playerId());
+    Simulation::inventorySetReserve(*inventory_, *sim_.ammoTypes().findId("rockets"), 0, 10);
+    CHECK(Simulation::inventoryGrantWeapon(*inventory_, *sim_.weapons().findId("rocket_launcher"),
+                                           2, *sim_.ammoTypes().findId("rockets"), 80, 10));
+    CHECK_EQ(Simulation::inventoryReserve(*inventory_, *sim_.ammoTypes().findId("rockets")), 10);
+
+    Simulation::inventorySetReserve(*inventory_, *sim_.ammoTypes().findId("bullets"), 0, 50);
+    Simulation::SpawnRequest ammoPickup_;
+    ammoPickup_.transform = {64.0, 128.0, 0.0, 0.0};
+    ammoPickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    ammoPickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup ammo_;
+    ammo_.kind = Simulation::PickupKind::Ammo;
+    ammo_.ammoType = "bullets";
+    ammo_.ammoAmount = 80;
+    ammoPickup_.pickup = ammo_;
+    (void)sim_.spawnEntity(ammoPickup_);
+    sim_.tick({});
+    CHECK_EQ(Simulation::inventoryReserve(*sim_.registry().inventory(sim_.playerId()),
+                                          *sim_.ammoTypes().findId("bullets")),
+             50);
+
+    Simulation::inventorySetReserve(*sim_.registry().inventory(sim_.playerId()),
+                                    *sim_.ammoTypes().findId("rockets"), 0, 10);
+    Simulation::SpawnRequest weaponPickup_;
+    weaponPickup_.transform = {64.0, 128.0, 0.0, 0.0};
+    weaponPickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    weaponPickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup withType_;
+    withType_.kind = Simulation::PickupKind::Weapon;
+    withType_.weapon = "rocket_launcher";
+    withType_.ammoType = "rockets";
+    withType_.ammoAmount = 80;
+    weaponPickup_.pickup = withType_;
+    (void)sim_.spawnEntity(weaponPickup_);
+    sim_.tick({});
+    CHECK_EQ(Simulation::inventoryReserve(*sim_.registry().inventory(sim_.playerId()),
+                                          *sim_.ammoTypes().findId("rockets")),
+             10);
+
+    Simulation::inventorySetReserve(*sim_.registry().inventory(sim_.playerId()),
+                                    *sim_.ammoTypes().findId("rockets"), 0, 10);
+    weaponPickup_.pickup->ammoType.clear();
+    weaponPickup_.pickup->ammoAmount = 80;
+    (void)sim_.spawnEntity(weaponPickup_);
+    sim_.tick({});
+    CHECK_EQ(Simulation::inventoryReserve(*sim_.registry().inventory(sim_.playerId()),
+                                          *sim_.ammoTypes().findId("rockets")),
+             10);
 }

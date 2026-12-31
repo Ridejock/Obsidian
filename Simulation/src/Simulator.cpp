@@ -219,6 +219,13 @@ void Simulator::resolveWeaponLoadout(SpawnRequest& request)
     if (const WeaponDefinition* def_ = m_weapons.find(weapon_.definition)) {
         if (weapon_.ammo <= 0) {
             weapon_.ammo = def_->startingAmmo;
+            if (def_->ammoTypeId != kInvalidAmmoType) {
+                if (const AmmoTypeDefinition* type_ = m_ammoTypes.find(def_->ammoTypeId)) {
+                    if (weapon_.ammo > type_->maximum) {
+                        weapon_.ammo = type_->maximum;
+                    }
+                }
+            }
         }
     }
     request.weapon = weapon_;
@@ -525,10 +532,15 @@ void Simulator::equipPlayerInventory()
     }
     inventory_.reserves.assign(m_ammoTypes.size(), 0);
     const int slot_ = def_->slot > 0 ? def_->slot : 1;
-    (void)inventoryGrantWeapon(inventory_, *id_, slot_, def_->ammoTypeId, def_->startingAmmo,
-                               m_ammoTypes.find(def_->ammoTypeId) != nullptr
-                                   ? m_ammoTypes.find(def_->ammoTypeId)->maximum
-                                   : 0);
+    int starting_ = def_->startingAmmo;
+    int maximum_ = 0;
+    if (const AmmoTypeDefinition* type_ = m_ammoTypes.find(def_->ammoTypeId)) {
+        maximum_ = type_->maximum;
+        if (starting_ > maximum_) {
+            starting_ = maximum_;
+        }
+    }
+    (void)inventoryGrantWeapon(inventory_, *id_, slot_, def_->ammoTypeId, starting_, maximum_);
     inventory_.current = *id_;
     inventory_.currentSlot = slot_;
     SpawnRequest attach_;

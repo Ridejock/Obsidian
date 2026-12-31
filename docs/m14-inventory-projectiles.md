@@ -33,18 +33,20 @@ Pickups are M11 trigger entities with a `pickup` component. Kinds are
 `health`, `ammo` and `weapon`. Rules live in JSON: amount, optional cap,
 `consume_when_full`, `overheal`, and for weapons the granted id plus ammo.
 
-A pickup is consumed at most once. Overlapping actors are tried in
-ascending `EntityId` order. An actor that cannot actually receive the
-pickup, for example a full-health actor when `consume_when_full` is false,
-is skipped so a later actor can take it. A health pickup requires a living
-entity with `Health`. Ammo and weapon pickups require `Inventory`. If every
-overlapping actor is at the cap and `consume_when_full` is false, the
-pickup stays. A weapon pickup grants the weapon and the configured ammo.
+A pickup is consumed at most once. The lowest eligible `EntityId` wins,
+not merely the lowest overlapping id. An overlapping actor that cannot
+actually receive the pickup, for example a full-health actor when
+`consume_when_full` is false, is not eligible. A health pickup requires a
+living entity with `Health`. Ammo and weapon pickups require `Inventory`.
+If every overlapping actor is at the cap and `consume_when_full` is false,
+the pickup stays. A weapon pickup grants the weapon and the configured ammo.
 
 Ammo grants use the type that actually receives the rounds. A weapon pickup
 without `ammo_type` uses the weapon's ammo type. The cap is the ammo-type
 maximum, or the smaller of that maximum and an explicit pickup
-`ammo_maximum`.
+`ammo_maximum`. Starting ammo, default grants, ammo pickups, weapon pickups
+and direct grants all clamp to that maximum. Content validation rejects a
+weapon whose `starting_ammo` is above its ammo type maximum.
 
 Respawn is out of scope.
 
@@ -68,6 +70,13 @@ surface or parallel to it. It is blocked at `t = 0` only when the move
 closes the gap.
 
 Lifetime expiry destroys the projectile with no damage.
+
+## Timers
+
+Every simulation timer advances exactly once per 120 Hz tick: weapon
+cooldown and fire animation, weapon switch delay, projectile lifetime,
+entity lifetime, AI alert and reaction delays, door and lift wait timers,
+door retrigger cooldown, damage flash, and periodic effect periods.
 
 ## Tick order
 
