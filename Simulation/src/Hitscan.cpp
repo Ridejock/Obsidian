@@ -23,12 +23,58 @@ struct SegmentHit {
     return yaw * (std::numbers::pi / 180.0);
 }
 
-[[nodiscard]] bool rayHitsSegment(Vec2 origin, Vec2 dir, double maxT, const Segment& segment,
-                                  double& tHit)
+[[nodiscard]] double contactBand(double contactTolerance)
+{
+    if (!(contactTolerance > 0.0) || !std::isfinite(contactTolerance)) {
+        return 0.0;
+    }
+    return contactTolerance < 0.01 ? contactTolerance : 0.01;
+}
+
+[[nodiscard]] double distancePointSegmentSq(Vec2 point, const Segment& segment)
 {
     const double sx_ = segment.b.x - segment.a.x;
     const double sy_ = segment.b.y - segment.a.y;
+    const double lenSq_ = sx_ * sx_ + sy_ * sy_;
+    if (lenSq_ <= kParallelEps) {
+        const double dx_ = point.x - segment.a.x;
+        const double dy_ = point.y - segment.a.y;
+        return dx_ * dx_ + dy_ * dy_;
+    }
+    double u_ = ((point.x - segment.a.x) * sx_ + (point.y - segment.a.y) * sy_) / lenSq_;
+    if (u_ < 0.0) {
+        u_ = 0.0;
+    } else if (u_ > 1.0) {
+        u_ = 1.0;
+    }
+    const double dx_ = point.x - (segment.a.x + sx_ * u_);
+    const double dy_ = point.y - (segment.a.y + sy_ * u_);
+    return dx_ * dx_ + dy_ * dy_;
+}
+
+[[nodiscard]] bool rayHitsSegment(Vec2 origin, Vec2 dir, double maxT, const Segment& segment,
+                                  double contactTolerance, double& tHit)
+{
+    const double band_ = contactBand(contactTolerance);
+    const double sx_ = segment.b.x - segment.a.x;
+    const double sy_ = segment.b.y - segment.a.y;
     const double denom_ = dir.x * sy_ - dir.y * sx_;
+    const double distSq_ = distancePointSegmentSq(origin, segment);
+    if (distSq_ <= band_ * band_) {
+        // Origin is on, or numerically at, the line. A shot that points into
+        // the line, or sits on it, is a t = 0 crossing. A shot that leaves
+        // the line into free space is not.
+        if (std::abs(denom_) < kParallelEps) {
+            tHit = 0.0;
+            return true;
+        }
+        const double side_ = (origin.x - segment.a.x) * sy_ - (origin.y - segment.a.y) * sx_;
+        const double toward_ = dir.x * sy_ - dir.y * sx_;
+        if (side_ * toward_ <= 0.0 || std::abs(side_) <= band_) {
+            tHit = 0.0;
+            return true;
+        }
+    }
     if (std::abs(denom_) < kParallelEps) {
         return false;
     }
@@ -36,11 +82,11 @@ struct SegmentHit {
     const double qy_ = segment.a.y - origin.y;
     const double tRay_ = (qx_ * sy_ - qy_ * sx_) / denom_;
     const double tSeg_ = (qx_ * dir.y - qy_ * dir.x) / denom_;
-    if (tRay_ <= kHitscanEpsilon || tRay_ > maxT + kHitscanEpsilon || tSeg_ < -kHitscanEpsilon ||
+    if (tRay_ < -band_ || tRay_ > maxT + kHitscanEpsilon || tSeg_ < -kHitscanEpsilon ||
         tSeg_ > 1.0 + kHitscanEpsilon) {
         return false;
     }
-    tHit = tRay_;
+    tHit = tRay_ < 0.0 ? 0.0 : tRay_;
     return true;
 }
 
@@ -119,21 +165,29 @@ struct SegmentHit {
 }
 
 [[nodiscard]] bool rayHitsCylinder(Vec2 origin, Vec2 dir, double range, const Transform& transform,
-                                   const Collider& collider, double originZ, double& tHit)
+                                   const Collider& collider, double originZ, double contactTolerance,
+                                   double& tHit)
 {
     const double ox_ = origin.x - transform.x;
     const double oy_ = origin.y - transform.y;
     const double a_ = dir.x * dir.x + dir.y * dir.y;
-    const double c_ = ox_ * ox_ + oy_ * oy_ - collider.radius * collider.radius;
+    const double distSq_ = ox_ * ox_ + oy_ * oy_;
+    const double radiusSq_ = collider.radius * collider.radius;
     double t_ = 0.0;
-    if (c_ <= 0.0) {
+    if (distSq_ < radiusSq_) {
         t_ = 0.0;
     } else if (a_ <= kParallelEps) {
         return false;
     } else {
         const double b_ = 2.0 * (ox_ * dir.x + oy_ * dir.y);
+        const double c_ = distSq_ - radiusSq_;
         const double disc_ = b_ * b_ - 4.0 * a_ * c_;
-        if (disc_ < 0.0) {
+        // Tangent contact is not overlap. Reject a graze using the solver's
+        // named contactTolerance band, converted into discriminant units for
+        // a unit aim ray: disc = 4 * (r^2 - d^2).
+        const double band_ = contactBand(contactTolerance);
+        const double grazeDisc_ = 4.0 * a_ * (2.0 * collider.radius * band_ + band_ * band_);
+        if (disc_ <= grazeDisc_) {
             return false;
         }
         t_ = (-b_ - std::sqrt(disc_)) / (2.0 * a_);
@@ -183,7 +237,8 @@ HitscanHit traceHitscan(const World& world, const EntityRegistry& registry, cons
     crossings_.reserve(world.segments.size());
     for (std::size_t i_ = 0; i_ < world.segments.size(); ++i_) {
         double tHit_ = 0.0;
-        if (rayHitsSegment(origin_, dir_, range_, world.segments[i_], tHit_)) {
+        if (rayHitsSegment(origin_, dir_, range_, world.segments[i_], query.contactTolerance,
+                           tHit_)) {
             crossings_.push_back(SegmentHit{static_cast<int>(i_), tHit_});
         }
     }
@@ -232,10 +287,16 @@ HitscanHit traceHitscan(const World& world, const EntityRegistry& registry, cons
             continue;
         }
         double tHit_ = 0.0;
-        if (!rayHitsCylinder(origin_, dir_, range_, *transform_, *collider_, query.originZ, tHit_)) {
+        if (!rayHitsCylinder(origin_, dir_, range_, *transform_, *collider_, query.originZ,
+                             query.contactTolerance, tHit_)) {
             continue;
         }
-        if (tHit_ > wallT_ + kHitscanEpsilon) {
+        // A wall or door at the same distance wins. The entity is hit only
+        // when it is strictly closer than the blocking line.
+        if (blocked_ && tHit_ >= wallT_ - kHitscanEpsilon) {
+            continue;
+        }
+        if (!blocked_ && tHit_ > wallT_ + kHitscanEpsilon) {
             continue;
         }
         if (betterEntity(tHit_, id_, entityT_, entityId_, haveEntity_)) {
@@ -251,7 +312,7 @@ HitscanHit traceHitscan(const World& world, const EntityRegistry& registry, cons
     result_.y = query.originY + dir_.y * endT_;
     result_.z = query.originZ;
     if (haveEntity_ && hittableTarget(registry, entityId_, query.shooter) &&
-        entityT_ <= wallT_ + kHitscanEpsilon) {
+        (!blocked_ || entityT_ < wallT_ - kHitscanEpsilon)) {
         result_.hit = true;
         result_.target = entityId_;
         result_.blocked = false;

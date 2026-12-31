@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <random>
 #include <vector>
 
@@ -105,8 +106,60 @@ std::uint64_t combatHash(const Simulation::Simulator& sim)
     return hash_;
 }
 
-// Independent brute-force hitscan used only by tests. Every segment and every
-// live entity is tested. Production code is not called.
+// Independent stepping caster. It does not call Simulation hitscan helpers or
+// copy the production intersection formulas. Documented tolerances:
+//   step = 0.05 map units
+//   sector membership uses an even-odd +X probe against bounding segments
+//   a cylinder is entered only when the sample is strictly inside the radius
+constexpr double kRefStep = 0.05;
+constexpr double kRefTol = 1.0e-6;
+
+bool referenceSegmentBoundsSector(const Simulation::Segment& segment, int sector)
+{
+    return segment.frontSector == sector || segment.backSector == sector;
+}
+
+bool referencePointInSector(const Simulation::World& world, int sector, double x, double y)
+{
+    bool inside_ = false;
+    for (const Simulation::Segment& segment_ : world.segments) {
+        if (!referenceSegmentBoundsSector(segment_, sector)) {
+            continue;
+        }
+        const double y0_ = segment_.a.y;
+        const double y1_ = segment_.b.y;
+        if ((y0_ > y) == (y1_ > y)) {
+            continue;
+        }
+        const double xHit_ =
+            segment_.a.x + (y - y0_) * (segment_.b.x - segment_.a.x) / (y1_ - y0_);
+        if (xHit_ > x + kRefTol) {
+            inside_ = !inside_;
+        }
+    }
+    return inside_;
+}
+
+int referenceLocateSector(const Simulation::World& world, double x, double y)
+{
+    for (std::size_t i_ = 0; i_ < world.sectors.size(); ++i_) {
+        if (referencePointInSector(world, static_cast<int>(i_), x, y)) {
+            return static_cast<int>(i_);
+        }
+    }
+    return -1;
+}
+
+bool referenceHeightOpen(const Simulation::World& world, int sector, double z)
+{
+    if (sector < 0 || static_cast<std::size_t>(sector) >= world.sectors.size()) {
+        return false;
+    }
+    const Simulation::Sector& plane_ = world.sectors[static_cast<std::size_t>(sector)];
+    return z + kRefTol >= plane_.floorHeight && z - kRefTol <= plane_.ceilingHeight &&
+           plane_.ceilingHeight - plane_.floorHeight > kRefTol;
+}
+
 Simulation::HitscanHit referenceHitscan(const Simulation::World& world,
                                         const Simulation::EntityRegistry& registry,
                                         const Simulation::HitscanQuery& query)
@@ -115,103 +168,63 @@ Simulation::HitscanHit referenceHitscan(const Simulation::World& world,
     const double rad_ = query.yaw * 3.14159265358979323846 / 180.0;
     const double dx_ = std::cos(rad_);
     const double dy_ = std::sin(rad_);
-    double wallT_ = query.range;
-    for (const Simulation::Segment& segment_ : world.segments) {
-        const double sx_ = segment_.b.x - segment_.a.x;
-        const double sy_ = segment_.b.y - segment_.a.y;
-        const double denom_ = dx_ * sy_ - dy_ * sx_;
-        if (std::abs(denom_) < 1.0e-12) {
-            continue;
-        }
-        const double qx_ = segment_.a.x - query.originX;
-        const double qy_ = segment_.a.y - query.originY;
-        const double tRay_ = (qx_ * sy_ - qy_ * sx_) / denom_;
-        const double tSeg_ = (qx_ * dy_ - qy_ * dx_) / denom_;
-        if (tRay_ <= 1.0e-9 || tRay_ > query.range + 1.0e-9 || tSeg_ < -1.0e-9 ||
-            tSeg_ > 1.0 + 1.0e-9) {
-            continue;
-        }
-        bool blocks_ = segment_.blocking || Simulation::segmentSolid(segment_);
-        if (!blocks_ && segment_.frontSector >= 0 && segment_.backSector >= 0) {
-            const Simulation::Sector& front_ =
-                world.sectors[static_cast<std::size_t>(segment_.frontSector)];
-            const Simulation::Sector& back_ =
-                world.sectors[static_cast<std::size_t>(segment_.backSector)];
-            const double openBottom_ = std::max(front_.floorHeight, back_.floorHeight);
-            const double openTop_ = std::min(front_.ceilingHeight, back_.ceilingHeight);
-            blocks_ = openTop_ - openBottom_ <= 1.0e-9 || query.originZ < openBottom_ - 1.0e-9 ||
-                      query.originZ > openTop_ + 1.0e-9;
-        } else if (!blocks_) {
-            blocks_ = true;
-        }
-        if (blocks_ && tRay_ < wallT_) {
-            wallT_ = tRay_;
-        }
-    }
-
-    bool have_ = false;
-    double entityT_ = query.range;
-    Simulation::EntityId entityId_{};
-    for (std::uint32_t index_ : registry.liveIndices()) {
-        const Simulation::EntityId id_ = registry.idAt(index_);
-        if (id_ == query.shooter) {
-            continue;
-        }
-        const Simulation::Collider* collider_ = registry.collider(id_);
-        const Simulation::Transform* transform_ = registry.transform(id_);
-        if (collider_ == nullptr || transform_ == nullptr || !collider_->solid || collider_->overlap) {
-            continue;
-        }
-        const Simulation::Health* health_ = registry.health(id_);
-        if (health_ != nullptr && !health_->alive) {
-            continue;
-        }
-        if (health_ == nullptr) {
-            continue;
-        }
-        const double ox_ = query.originX - transform_->x;
-        const double oy_ = query.originY - transform_->y;
-        const double a_ = dx_ * dx_ + dy_ * dy_;
-        const double c_ = ox_ * ox_ + oy_ * oy_ - collider_->radius * collider_->radius;
-        double t_ = 0.0;
-        if (c_ <= 0.0) {
-            t_ = 0.0;
-        } else {
-            const double b_ = 2.0 * (ox_ * dx_ + oy_ * dy_);
-            const double disc_ = b_ * b_ - 4.0 * a_ * c_;
-            if (disc_ < 0.0) {
+    const int steps_ = static_cast<int>(std::ceil(query.range / kRefStep));
+    for (int i_ = 0; i_ <= steps_; ++i_) {
+        const double t_ = std::min(query.range, static_cast<double>(i_) * kRefStep);
+        const double x_ = query.originX + dx_ * t_;
+        const double y_ = query.originY + dy_ * t_;
+        const double z_ = query.originZ;
+        const int sector_ = referenceLocateSector(world, x_, y_);
+        bool blocked_ = !referenceHeightOpen(world, sector_, z_);
+        Simulation::EntityId hitId_{};
+        bool haveTarget_ = false;
+        for (std::uint32_t index_ : registry.liveIndices()) {
+            const Simulation::EntityId id_ = registry.idAt(index_);
+            if (id_ == query.shooter) {
                 continue;
             }
-            t_ = (-b_ - std::sqrt(disc_)) / (2.0 * a_);
-            if (t_ < 0.0 || t_ > query.range) {
+            const Simulation::Collider* collider_ = registry.collider(id_);
+            const Simulation::Transform* transform_ = registry.transform(id_);
+            const Simulation::Health* health_ = registry.health(id_);
+            if (collider_ == nullptr || transform_ == nullptr || health_ == nullptr ||
+                !collider_->solid || collider_->overlap || !health_->alive) {
                 continue;
             }
+            const double ex_ = x_ - transform_->x;
+            const double ey_ = y_ - transform_->y;
+            if (!(ex_ * ex_ + ey_ * ey_ < collider_->radius * collider_->radius)) {
+                continue;
+            }
+            if (z_ < transform_->z || z_ > transform_->z + collider_->height) {
+                continue;
+            }
+            if (!haveTarget_ || id_ < hitId_) {
+                hitId_ = id_;
+                haveTarget_ = true;
+            }
         }
-        if (query.originZ < transform_->z || query.originZ > transform_->z + collider_->height) {
-            continue;
+        // Wall wins when the sample is already outside an open sector.
+        if (blocked_) {
+            best_.blocked = true;
+            best_.t = t_;
+            best_.x = x_;
+            best_.y = y_;
+            best_.z = z_;
+            return best_;
         }
-        if (t_ > wallT_ + 1.0e-9) {
-            continue;
-        }
-        if (!have_ || t_ < entityT_ - 1.0e-9 ||
-            (std::abs(t_ - entityT_) <= 1.0e-9 && id_ < entityId_)) {
-            have_ = true;
-            entityT_ = t_;
-            entityId_ = id_;
+        if (haveTarget_) {
+            best_.hit = true;
+            best_.target = hitId_;
+            best_.t = t_;
+            best_.x = x_;
+            best_.y = y_;
+            best_.z = z_;
+            return best_;
         }
     }
-    if (have_) {
-        best_.hit = true;
-        best_.target = entityId_;
-        best_.t = entityT_;
-    } else if (wallT_ < query.range) {
-        best_.blocked = true;
-        best_.t = wallT_;
-    } else {
-        best_.t = query.range;
-    }
-    best_.x = query.originX + dx_ * best_.t;
-    best_.y = query.originY + dy_ * best_.t;
+    best_.t = query.range;
+    best_.x = query.originX + dx_ * query.range;
+    best_.y = query.originY + dy_ * query.range;
     best_.z = query.originZ;
     return best_;
 }
@@ -479,6 +492,220 @@ TEST(IdenticalCommandStreamsMatchCombatHashes)
             command_.fire = (i_ % 3) == 0;
             command_.forward = (i_ % 5) == 0 ? 1.0 : 0.0;
             sim_.tick(command_, log_);
+        }
+        return combatHash(sim_);
+    };
+    CHECK_EQ(run_(), run_());
+}
+
+TEST(TangentialGrazeIsNotAHit)
+{
+    Simulation::World world_ = Geom::closedRoom();
+    Simulation::EntityRegistry registry_;
+    Simulation::SpawnRequest player_;
+    player_.player = true;
+    player_.transform = {64.0, 128.0, 0.0, 0.0};
+    const Simulation::EntityId shooter_ = registry_.create(player_);
+    Simulation::SpawnRequest dummy_;
+    dummy_.transform = {160.0, 128.0, 0.0, 0.0};
+    dummy_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    Simulation::Health hp_;
+    hp_.maximum = 20.0;
+    hp_.current = 20.0;
+    dummy_.health = hp_;
+    const Simulation::EntityId target_ = registry_.create(dummy_);
+
+    auto shoot_ = [&](double y) {
+        Simulation::HitscanQuery query_;
+        query_.originX = 64.0;
+        query_.originY = y;
+        query_.originZ = 41.0;
+        query_.yaw = 0.0;
+        query_.range = 400.0;
+        query_.shooter = shooter_;
+        return Simulation::traceHitscan(world_, registry_, query_);
+    };
+    CHECK(!shoot_(128.0 + 16.0).hit);
+    CHECK(shoot_(128.0 + 15.9).hit);
+    CHECK(shoot_(128.0 + 15.9).target == target_);
+    CHECK(!shoot_(128.0 + 16.1).hit);
+}
+
+TEST(RayStartingOnBlockingLineIsBlocked)
+{
+    Simulation::World world_ = Geom::closedRoom();
+    Simulation::EntityRegistry registry_;
+    Simulation::HitscanQuery query_;
+    query_.originX = 0.0;
+    query_.originY = 128.0;
+    query_.originZ = 41.0;
+    query_.yaw = 180.0;
+    query_.range = 64.0;
+    const Simulation::HitscanHit onLine_ = Simulation::traceHitscan(world_, registry_, query_);
+    CHECK(onLine_.blocked);
+    query_.originX = 1.0e-10;
+    const Simulation::HitscanHit nearLine_ = Simulation::traceHitscan(world_, registry_, query_);
+    CHECK(nearLine_.blocked);
+}
+
+TEST(WallWinsEqualDistanceEntityTie)
+{
+    Simulation::World world_ = Geom::twoRooms(0.0, 128.0, true);
+    Simulation::EntityRegistry registry_;
+    Simulation::SpawnRequest player_;
+    player_.player = true;
+    player_.transform = {200.0, 128.0, 0.0, 0.0};
+    const Simulation::EntityId shooter_ = registry_.create(player_);
+    Simulation::SpawnRequest dummy_;
+    dummy_.transform = {272.0, 128.0, 0.0, 0.0};
+    dummy_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    Simulation::Health hp_;
+    hp_.maximum = 20.0;
+    hp_.current = 20.0;
+    dummy_.health = hp_;
+    (void)registry_.create(dummy_);
+    Simulation::HitscanQuery query_;
+    query_.originX = 200.0;
+    query_.originY = 128.0;
+    query_.originZ = 41.0;
+    query_.yaw = 0.0;
+    query_.range = 400.0;
+    query_.shooter = shooter_;
+    const Simulation::HitscanHit hit_ = Simulation::traceHitscan(world_, registry_, query_);
+    CHECK(!hit_.hit);
+    CHECK(hit_.blocked);
+
+    Simulation::World door_ = Geom::twoRooms(0.0, 0.0, false);
+    dummy_.transform = {272.0, 128.0, 0.0, 0.0};
+    Simulation::EntityRegistry doorRegistry_;
+    const Simulation::EntityId doorShooter_ = doorRegistry_.create(player_);
+    (void)doorRegistry_.create(dummy_);
+    query_.shooter = doorShooter_;
+    const Simulation::HitscanHit doorHit_ = Simulation::traceHitscan(door_, doorRegistry_, query_);
+    CHECK(!doorHit_.hit);
+    CHECK(doorHit_.blocked);
+}
+
+TEST(InvalidDamageIsRejectedAndCounted)
+{
+    Simulation::Simulator sim_ = makeCombatSim(Geom::closedRoom());
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    const Simulation::EntityId dummy_ = spawnDummy(sim_, 160.0, 128.0, 0.0, 16.0, 56.0, 20.0);
+    Simulation::DamageEvent bad_;
+    bad_.source = sim_.playerId();
+    bad_.target = dummy_;
+    bad_.amount = -4.0;
+    sim_.queueDamage(bad_);
+    bad_.amount = std::numeric_limits<double>::quiet_NaN();
+    sim_.queueDamage(bad_);
+    sim_.tick({});
+    CHECK(sim_.registry().health(dummy_)->current == 20.0);
+    CHECK(sim_.combatSnapshot().rejectedInvalidDamage >= 2);
+}
+
+TEST(SameSourceDamageOrderKillsOnce)
+{
+    Simulation::Simulator sim_ = makeCombatSim(Geom::closedRoom());
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    const Simulation::EntityId dummy_ = spawnDummy(sim_, 160.0, 128.0, 0.0, 16.0, 56.0, 10.0);
+    Simulation::DamageEvent first_;
+    first_.source = sim_.playerId();
+    first_.target = dummy_;
+    first_.amount = 10.0;
+    first_.tick = 1;
+    Simulation::DamageEvent second_ = first_;
+    second_.amount = 4.0;
+    sim_.queueDamage(first_);
+    sim_.queueDamage(second_);
+    sim_.tick({});
+    CHECK(!sim_.registry().health(dummy_)->alive);
+    CHECK(sim_.registry().health(dummy_)->deathFired);
+    CHECK(sim_.combatSnapshot().ignoredDeadDamage >= 1);
+}
+
+TEST(ShuffledMultiSourceDamageIsDeterministic)
+{
+    auto run_ = [](bool shuffle) {
+        Simulation::Simulator sim_ = makeCombatSim(Geom::closedRoom());
+        CHECK(sim_.spawn(64.0, 128.0, 0.0));
+        const Simulation::EntityId a_ = spawnDummy(sim_, 160.0, 100.0, 0.0, 12.0, 56.0, 30.0);
+        const Simulation::EntityId b_ = spawnDummy(sim_, 160.0, 156.0, 0.0, 12.0, 56.0, 30.0);
+        Simulation::DamageEvent one_;
+        one_.source = a_;
+        one_.target = b_;
+        one_.amount = 3.0;
+        one_.tick = 1;
+        Simulation::DamageEvent two_;
+        two_.source = b_;
+        two_.target = a_;
+        two_.amount = 5.0;
+        two_.tick = 1;
+        Simulation::DamageEvent three_;
+        three_.source = a_;
+        three_.target = a_;
+        three_.amount = 2.0;
+        three_.tick = 1;
+        if (shuffle) {
+            sim_.queueDamage(two_);
+            sim_.queueDamage(three_);
+            sim_.queueDamage(one_);
+        } else {
+            sim_.queueDamage(one_);
+            sim_.queueDamage(two_);
+            sim_.queueDamage(three_);
+        }
+        sim_.tick({});
+        return combatHash(sim_);
+    };
+    CHECK_EQ(run_(false), run_(true));
+}
+
+TEST(MovingDoorAndLiftStressMatchesReferenceAndReplay)
+{
+    auto run_ = []() {
+        Simulation::World world_ = Geom::twoRooms(0.0, 0.0, false);
+        world_.sectors[1].tag = 1;
+        Simulation::Trigger trigger_;
+        trigger_.segment = 2;
+        trigger_.kind = Simulation::TriggerKind::Use;
+        trigger_.repeat = Simulation::RepeatMode::Repeatable;
+        trigger_.action.kind = Simulation::ActionKind::DoorOpenStay;
+        trigger_.action.tag = 1;
+        trigger_.action.speed = 70.0;
+        trigger_.action.manual = true;
+        world_.triggers.push_back(trigger_);
+        Simulation::Simulator sim_ = makeCombatSim(std::move(world_));
+        CHECK(sim_.spawn(200.0, 128.0, 0.0));
+        (void)spawnDummy(sim_, 320.0, 128.0, 0.0, 16.0, 56.0, 80.0);
+        std::mt19937 rng_(21);
+        std::uniform_int_distribution<int> coin_(0, 4);
+        std::uniform_real_distribution<double> lift_(0.0, 48.0);
+        Simulation::CommandLog log_;
+        for (int i_ = 0; i_ < 180; ++i_) {
+            Simulation::MoveCommand command_;
+            command_.use = coin_(rng_) == 0;
+            command_.fire = coin_(rng_) <= 1;
+            sim_.tick(command_, log_);
+            Simulation::World lifted_ = sim_.world();
+            lifted_.sectors[1].floorHeight = lift_(rng_);
+            if (lifted_.sectors[1].ceilingHeight < lifted_.sectors[1].floorHeight + 8.0) {
+                lifted_.sectors[1].ceilingHeight = lifted_.sectors[1].floorHeight + 8.0;
+            }
+            Simulation::HitscanQuery query_;
+            query_.originX = sim_.player().x;
+            query_.originY = sim_.player().y;
+            query_.originZ = sim_.player().z + 41.0;
+            query_.yaw = sim_.player().yaw;
+            query_.range = 512.0;
+            query_.shooter = sim_.playerId();
+            const Simulation::HitscanHit production_ =
+                Simulation::traceHitscan(lifted_, sim_.registry(), query_);
+            const Simulation::HitscanHit reference_ =
+                referenceHitscan(lifted_, sim_.registry(), query_);
+            CHECK(production_.hit == reference_.hit);
+            if (production_.hit && reference_.hit) {
+                CHECK(production_.target == reference_.target);
+            }
         }
         return combatHash(sim_);
     };

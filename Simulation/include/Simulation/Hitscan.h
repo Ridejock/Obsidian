@@ -16,6 +16,9 @@ struct HitscanQuery {
     double yaw = 0.0;
     double range = 0.0;
     EntityId shooter;
+    // Same named contact band as SimulationConfig::contactTolerance. A
+    // tangential graze within this band is not a hit.
+    double contactTolerance = 1.0e-4;
 };
 
 struct HitscanHit {
@@ -31,9 +34,11 @@ struct HitscanHit {
 
 // Analytic hitscan along a horizontal aim ray. Walls and closed or partly
 // open portals block using the current World heights. Entities are vertical
-// cylinders. The nearest hit wins. Equal t within kHitscanEpsilon breaks
-// ties by lower EntityId. The shooter is never a target. Corpses, non-solid
-// entities and trigger volumes are ignored.
+// cylinders. Tangent contact is not a hit, matching the M9/M10 overlap rule.
+// A ray that starts on, or numerically at, a blocking line and points into
+// it is blocked at t = 0. The nearest hit wins. Equal t within
+// kHitscanEpsilon breaks ties by lower EntityId. The shooter is never a
+// target. Corpses, non-solid entities and trigger volumes are ignored.
 [[nodiscard]] HitscanHit traceHitscan(const World& world, const EntityRegistry& registry,
                                       const HitscanQuery& query);
 

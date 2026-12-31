@@ -133,10 +133,12 @@ void Simulator::setWorld(World world)
     m_entitySnapshot = {};
     m_combatSnapshot = {};
     m_pendingDamage.clear();
+    m_damageSequence.clear();
     m_combatEvents.clear();
     m_lastRay = {};
     m_damageFlashTicks = 0;
     m_ignoredDeadDamage = 0;
+    m_rejectedInvalidDamage = 0;
     m_simTick = 0;
     m_effects.clear();
     m_player = {};
@@ -168,6 +170,19 @@ void Simulator::setPlayerWeapon(std::string_view contentId)
 
 void Simulator::queueDamage(DamageEvent event)
 {
+    if (!std::isfinite(event.amount) || event.amount < 0.0) {
+        ++m_rejectedInvalidDamage;
+        return;
+    }
+    if (event.tick == 0) {
+        event.tick = m_simTick;
+    }
+    const std::uint32_t sourceIndex_ = event.source.index;
+    if (sourceIndex_ >= m_damageSequence.size()) {
+        m_damageSequence.resize(static_cast<std::size_t>(sourceIndex_) + 1u, 0);
+    }
+    event.sequence = m_damageSequence[sourceIndex_];
+    ++m_damageSequence[sourceIndex_];
     m_pendingDamage.push_back(event);
 }
 
@@ -498,6 +513,7 @@ HitscanQuery Simulator::playerHitscanQuery(double range) const
     query_.yaw = pose_.yaw;
     query_.range = range;
     query_.shooter = m_registry.player();
+    query_.contactTolerance = m_config.contactTolerance;
     return query_;
 }
 
@@ -518,16 +534,22 @@ void Simulator::applyDamageQueue()
     std::vector<DamageEvent> pending_ = std::move(m_pendingDamage);
     m_pendingDamage.clear();
     std::sort(pending_.begin(), pending_.end(), [](const DamageEvent& a, const DamageEvent& b) {
-        if (a.target.index != b.target.index) {
-            return a.target.index < b.target.index;
-        }
-        if (a.target.generation != b.target.generation) {
-            return a.target.generation < b.target.generation;
+        if (a.tick != b.tick) {
+            return a.tick < b.tick;
         }
         if (a.source.index != b.source.index) {
             return a.source.index < b.source.index;
         }
-        return a.source.generation < b.source.generation;
+        if (a.source.generation != b.source.generation) {
+            return a.source.generation < b.source.generation;
+        }
+        if (a.sequence != b.sequence) {
+            return a.sequence < b.sequence;
+        }
+        if (a.target.index != b.target.index) {
+            return a.target.index < b.target.index;
+        }
+        return a.target.generation < b.target.generation;
     });
     for (const DamageEvent& event_ : pending_) {
         Health* health_ = m_registry.health(event_.target);
@@ -659,7 +681,7 @@ void Simulator::runCombat(const MoveCommand& command)
                 damage_.hitY = hit_.y;
                 damage_.hitZ = hit_.z;
                 damage_.tick = m_simTick;
-                m_pendingDamage.push_back(damage_);
+                queueDamage(damage_);
                 if (!def_->impactEffect.empty()) {
                     if (const auto effectId_ = m_definitions.findId(def_->impactEffect)) {
                         if (const EntityDefinition* effect_ = m_definitions.find(*effectId_)) {
@@ -684,6 +706,7 @@ void Simulator::runCombat(const MoveCommand& command)
     }
 
     applyDamageQueue();
+    m_damageSequence.clear();
 }
 
 void Simulator::publishCombat()
@@ -693,6 +716,7 @@ void Simulator::publishCombat()
     snapshot_.lastRay = m_lastRay;
     snapshot_.recentEvents = m_combatEvents;
     snapshot_.ignoredDeadDamage = m_ignoredDeadDamage;
+    snapshot_.rejectedInvalidDamage = m_rejectedInvalidDamage;
     const EntityId player_ = m_registry.player();
     if (const Health* health_ = m_registry.health(player_)) {
         snapshot_.playerHealth = health_->current;

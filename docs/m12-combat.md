@@ -67,8 +67,10 @@ Every 120 Hz tick runs in this order:
 7. Record M10 crossing-trigger events for the next tick.
 8. Detect overlap events from trigger volumes.
 9. Combat. Cooldowns and weapon animation advance. Fire is processed once.
-   Hitscan queues `DamageEvent` values. Damage is applied in target
-   `EntityId` order, then source `EntityId`. Health clamps at 0. Death
+   Hitscan queues `DamageEvent` values. Damage is applied in tick order,
+   then source `EntityId`, then the per-source sequence number assigned
+   when the event is queued, then target `EntityId`. Insertion order
+   across systems is never used. Health clamps at 0. Death
    fires exactly once, emits a death event, and makes the collider
    non-solid in this same phase. The corpse stays as a non-solid visual.
    Further damage to a dead entity is ignored and counted.
@@ -89,10 +91,17 @@ when the ray height lies inside the vertical opening between the higher
 floor and the lower ceiling.
 
 Entities are vertical cylinders. The ray hits a cylinder only when the hit
-point's `z` is inside `[z, z+height]`. The nearest hit along the ray wins.
-Equal `t` within `1e-9` breaks ties by lower `EntityId` (index, then
+point's `z` is inside `[z, z+height]`. Tangent contact is not a hit; a
+graze is rejected with the solver `contactTolerance` band. A ray that
+starts on, or numerically at, a blocking line and points into it is
+blocked at `t = 0`. The nearest hit along the ray wins. When a wall or
+door and an entity meet at the same distance within `1e-9`, the wall
+wins. Equal entity `t` values break ties by lower `EntityId` (index, then
 generation). The shooter never hits itself. Corpses, non-solid entities
 and trigger volumes are not targets.
+
+Non-finite or negative queued damage is rejected and counted. Weapon
+damage is validated at load.
 
 Firing uses held or edge input processed once per tick. A shot requires
 `cooldown <= 0` and enough ammunition. Input spam inside one tick cannot

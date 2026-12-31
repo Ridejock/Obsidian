@@ -110,7 +110,9 @@ private:
     HitscanDebug m_lastRay;
     int m_damageFlashTicks = 0;
     std::uint64_t m_ignoredDeadDamage = 0;
+    std::uint64_t m_rejectedInvalidDamage = 0;
     std::uint64_t m_simTick = 0;
+    std::vector<std::uint32_t> m_damageSequence;
     struct PeriodicEffect {
         DefinitionId definition = kInvalidDefinition;
         Transform transform;

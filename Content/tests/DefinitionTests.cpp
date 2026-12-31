@@ -176,4 +176,14 @@ TEST(WeaponAndDamageTypeLoadsAreStrict)
         "components": { "health": { "maximum": 20.0 }, "weapon": { "id": "test_pistol" } }
     })");
     CHECK(health_.ok);
+    const Content::WeaponLoadResult negative_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "bad_damage",
+        "damage": -1.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 40,
+        "damage_type": "bullet"
+    })");
+    CHECK(!negative_.ok);
 }

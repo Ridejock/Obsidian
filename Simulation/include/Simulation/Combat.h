@@ -47,6 +47,8 @@ struct DamageEvent {
     double hitY = 0.0;
     double hitZ = 0.0;
     std::uint64_t tick = 0;
+    // Assigned when the event is queued. Orders events from the same source.
+    std::uint32_t sequence = 0;
 };
 
 enum class CombatEventKind {
@@ -102,6 +104,7 @@ struct CombatSnapshot {
     bool aimedAlive = false;
     std::vector<CombatEvent> recentEvents;
     std::uint64_t ignoredDeadDamage = 0;
+    std::uint64_t rejectedInvalidDamage = 0;
     std::uint64_t version = 0;
 };
 

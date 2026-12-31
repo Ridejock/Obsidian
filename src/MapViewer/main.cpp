@@ -58,12 +58,16 @@ struct HeldKeys {
     bool panDown = false;
     bool run = false;
     bool use = false;
-    bool fire = false;
+    bool fireLeftCtrl = false;
+    bool fireRightCtrl = false;
+    bool fireMouse = false;
+
+    [[nodiscard]] bool fire() const { return fireLeftCtrl || fireRightCtrl || fireMouse; }
 
     [[nodiscard]] bool moving() const
     {
         return forward || back || strafeLeft || strafeRight || turnLeft || turnRight || up ||
-               down || panLeft || panRight || panUp || panDown || use || fire;
+               down || panLeft || panRight || panUp || panDown || use || fire();
     }
 
     void clear() { *this = HeldKeys{}; }
@@ -357,8 +361,10 @@ int main(int argc, char** argv)
                     held_.use = down_;
                     break;
                 case Obsidian::Key::LeftCtrl:
+                    held_.fireLeftCtrl = down_;
+                    break;
                 case Obsidian::Key::RightCtrl:
-                    held_.fire = down_;
+                    held_.fireRightCtrl = down_;
                     break;
                 case Obsidian::Key::H:
                     session_.handle(Obsidian::MapViewerKey::ToggleHitscanRays);
@@ -380,10 +386,10 @@ int main(int argc, char** argv)
                 dirty_ = true;
                 if (event_.kind == Obsidian::PointerKind::ButtonDown && event_.button == 1 &&
                     session_.playerMode()) {
-                    held_.fire = true;
+                    held_.fireMouse = true;
                 } else if (event_.kind == Obsidian::PointerKind::ButtonUp && event_.button == 1 &&
                            session_.playerMode()) {
-                    held_.fire = false;
+                    held_.fireMouse = false;
                 } else if (event_.kind == Obsidian::PointerKind::ButtonDown && event_.button == 1) {
                     dragging_ = true;
                     lastX_ = fbX_;
@@ -413,7 +419,7 @@ int main(int argc, char** argv)
             if (session_.playerMode()) {
                 session_.tickPlayer(dt_, held_.forward, held_.back, held_.strafeLeft,
                                     held_.strafeRight, held_.turnLeft, held_.turnRight, held_.run,
-                                    held_.use, held_.fire);
+                                    held_.use, held_.fire());
                 dirty_ = true;
             } else if (held_.moving()) {
                 session_.tick(dt_, held_.forward, held_.back, held_.strafeLeft, held_.strafeRight,
