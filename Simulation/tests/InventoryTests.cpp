@@ -407,6 +407,28 @@ TEST(OwnerAndDeadEntitiesAreNotHit)
     ticks(sim_, 4);
     CHECK_EQ(sim_.registry().health(sim_.playerId())->current, healthBefore_);
 
+    const Simulation::Transform* ownerPose_ = sim_.registry().transform(sim_.playerId());
+    CHECK(ownerPose_ != nullptr);
+    if (ownerPose_ == nullptr) {
+        return;
+    }
+    Simulation::SpawnRequest selfShot_;
+    selfShot_.transform = {ownerPose_->x, ownerPose_->y, 20.0, 0.0};
+    selfShot_.collider = Simulation::Collider{4.0, 8.0, false, false};
+    Simulation::Projectile self_;
+    self_.owner = sim_.playerId();
+    self_.speed = 240.0;
+    self_.damage = 10.0;
+    self_.radius = 4.0;
+    self_.height = 8.0;
+    self_.remainingTicks = 8;
+    self_.dirX = 1.0;
+    selfShot_.projectile = self_;
+    const Simulation::EntityId selfId_ = sim_.spawnEntity(selfShot_);
+    sim_.tick({});
+    CHECK(sim_.registry().alive(selfId_));
+    CHECK_EQ(sim_.registry().health(sim_.playerId())->current, healthBefore_);
+
     const Simulation::EntityId corpse_ = spawnDummy(sim_, 160.0, 128.0, 10.0);
     sim_.registry().health(corpse_)->alive = false;
     sim_.registry().health(corpse_)->current = 0.0;
@@ -812,6 +834,15 @@ TEST(ProjectileMayLeaveAnOverlappingWall)
 TEST(TimersAdvanceExactlyOncePerTick)
 {
     Simulation::Simulator sim_ = makeSim(Geom::closedRoom(512.0));
+    Simulation::WeaponDefinition timed_ = pistol();
+    timed_.cooldownTicks = 8;
+    timed_.fireTicks = 8;
+    Simulation::WeaponTable weapons_;
+    std::string weaponError_;
+    CHECK(weapons_.add(timed_, weaponError_));
+    CHECK(weapons_.add(launcher(), weaponError_));
+    sim_.setWeapons(std::move(weapons_));
+    sim_.setPlayerWeapon("arsenal_pistol");
     CHECK(sim_.spawn(64.0, 128.0, 0.0));
 
     Simulation::MoveCommand fire_;
@@ -819,11 +850,14 @@ TEST(TimersAdvanceExactlyOncePerTick)
     sim_.tick(fire_);
     const int cooldown0_ = sim_.registry().weapon(sim_.playerId())->cooldownTicks;
     const int anim0_ = sim_.registry().weapon(sim_.playerId())->animTicks;
-    CHECK(cooldown0_ > 0);
+    CHECK(cooldown0_ > 3);
+    CHECK(anim0_ > 3);
     constexpr int kSteps = 3;
-    ticks(sim_, kSteps);
-    CHECK_EQ(sim_.registry().weapon(sim_.playerId())->cooldownTicks, cooldown0_ - kSteps);
-    CHECK_EQ(sim_.registry().weapon(sim_.playerId())->animTicks, std::max(0, anim0_ - kSteps));
+    for (int step_ = 1; step_ <= kSteps; ++step_) {
+        sim_.tick({});
+        CHECK_EQ(sim_.registry().weapon(sim_.playerId())->cooldownTicks, cooldown0_ - step_);
+        CHECK_EQ(sim_.registry().weapon(sim_.playerId())->animTicks, anim0_ - step_);
+    }
 
     Simulation::SpawnRequest pickup_;
     pickup_.transform = {64.0, 128.0, 0.0, 0.0};
@@ -878,10 +912,12 @@ TEST(TimersAdvanceExactlyOncePerTick)
 
 TEST(NearWallClosingShotDoesNotTunnel)
 {
-    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    Simulation::World world_ = Geom::twoRooms(0.0, 128.0, true);
+    Simulation::Simulator sim_ = makeSim(std::move(world_));
     CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    const Simulation::EntityId target_ = spawnDummy(sim_, 270.0, 200.0, 40.0);
     Simulation::SpawnRequest request_;
-    request_.transform = {0.001, 128.0, 20.0, 0.0};
+    request_.transform = {255.999, 128.0, 20.0, 0.0};
     request_.collider = Simulation::Collider{4.0, 8.0, false, false};
     Simulation::Projectile shot_;
     shot_.owner = sim_.playerId();
@@ -891,15 +927,14 @@ TEST(NearWallClosingShotDoesNotTunnel)
     shot_.height = 8.0;
     shot_.remainingTicks = 8;
     const double len_ = std::sqrt(0.00005 * 0.00005 + 1.0);
-    shot_.dirX = -0.00005 / len_;
+    shot_.dirX = 0.00005 / len_;
     shot_.dirY = 1.0 / len_;
     request_.projectile = shot_;
     const Simulation::EntityId id_ = sim_.spawnEntity(request_);
     sim_.tick({});
     CHECK(!sim_.registry().alive(id_));
-    if (const Simulation::Transform* pose_ = sim_.registry().transform(id_)) {
-        CHECK(pose_->x >= 0.0);
-    }
+    CHECK_EQ(sim_.registry().health(target_)->current, 40.0);
+    CHECK_EQ(liveProjectiles(sim_), 0);
 }
 
 TEST(ContactBandUsesDirectionalRule)
@@ -923,6 +958,9 @@ TEST(ContactBandUsesDirectionalRule)
     const Simulation::EntityId wallAway_ = sim_.spawnEntity(away_);
     sim_.tick({});
     CHECK(sim_.registry().alive(wallAway_));
+    if (!sim_.registry().alive(wallAway_)) {
+        return;
+    }
     CHECK(sim_.registry().transform(wallAway_)->x > 4.0);
 
     const Simulation::EntityId body_ = spawnDummy(sim_, 128.0, 128.0, 40.0);
@@ -935,8 +973,35 @@ TEST(ContactBandUsesDirectionalRule)
     const Simulation::EntityId cylinderParallel_ = sim_.spawnEntity(parallel_);
     sim_.tick({});
     CHECK(sim_.registry().alive(cylinderParallel_));
+    if (!sim_.registry().alive(cylinderParallel_)) {
+        return;
+    }
     CHECK(sim_.registry().transform(cylinderParallel_)->x > 128.0);
     CHECK_EQ(sim_.registry().health(body_)->current, 40.0);
+}
+
+TEST(ProjectileCenteredOnEntityHitsImmediately)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom(512.0));
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    const Simulation::EntityId body_ = spawnDummy(sim_, 200.0, 200.0, 40.0);
+    Simulation::SpawnRequest request_;
+    request_.transform = {200.0, 200.0, 20.0, 0.0};
+    request_.collider = Simulation::Collider{4.0, 8.0, false, false};
+    Simulation::Projectile shot_;
+    shot_.owner = sim_.playerId();
+    shot_.speed = 240.0;
+    shot_.damage = 10.0;
+    shot_.radius = 4.0;
+    shot_.height = 8.0;
+    shot_.remainingTicks = 8;
+    shot_.dirX = 1.0;
+    shot_.dirY = 0.0;
+    request_.projectile = shot_;
+    const Simulation::EntityId id_ = sim_.spawnEntity(request_);
+    sim_.tick({});
+    CHECK(!sim_.registry().alive(id_));
+    CHECK(sim_.registry().health(body_)->current < 40.0);
 }
 
 TEST(EnemyAndPlayerStartingAmmoClampToTypeMaximum)
@@ -960,6 +1025,15 @@ TEST(EnemyAndPlayerStartingAmmoClampToTypeMaximum)
     enemy_.weapon->definition = *sim_.weapons().findId("arsenal_pistol");
     const Simulation::EntityId guard_ = sim_.spawnEntity(enemy_);
     CHECK_EQ(sim_.registry().weapon(guard_)->ammo, 50);
+
+    Simulation::SpawnRequest explicitAmmo_;
+    explicitAmmo_.transform = {160.0, 128.0, 0.0, 0.0};
+    explicitAmmo_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    explicitAmmo_.weapon = Simulation::Weapon{};
+    explicitAmmo_.weapon->definition = *sim_.weapons().findId("arsenal_pistol");
+    explicitAmmo_.weapon->ammo = 80;
+    const Simulation::EntityId capped_ = sim_.spawnEntity(explicitAmmo_);
+    CHECK_EQ(sim_.registry().weapon(capped_)->ammo, 50);
 }
 
 TEST(StartingAmmoAndGrantsClampToTypeMaximum)

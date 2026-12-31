@@ -199,9 +199,11 @@ struct SegmentHit {
     const double dist_ = std::sqrt(distSq_);
     if (dist_ <= combined_ + band_) {
         // Same directional rule as walls, including exact tangency: block
-        // only when the motion points toward the cylinder center.
+        // only when the motion points toward the cylinder center. A
+        // projectile at the exact center has no outward direction, so an
+        // overlapping vertical range is an immediate hit.
         const double outward_ = ox_ * dir.x + oy_ * dir.y;
-        if (outward_ < 0.0) {
+        if (dist_ <= kParallelEps || outward_ < 0.0) {
             t_ = 0.0;
         } else {
             return false;

@@ -237,6 +237,19 @@ void drawProjectedVertical(RasterForge::Framebuffer& framebuffer, const View::Ca
 
 bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
 {
+    const std::filesystem::path previousDataDir_ = m_dataDir;
+    m_dataDir = config.dataDir;
+    Simulation::DefinitionTable stagedDefs_;
+    std::unordered_map<int, std::string> stagedThings_;
+    Simulation::WeaponTable stagedWeapons_;
+    Simulation::DamageTypeTable stagedTypes_;
+    Simulation::AmmoTypeTable stagedAmmo_;
+    if (!loadEntityDefinitions(stagedDefs_, stagedThings_, error) ||
+        !loadCombatDefinitions(stagedDefs_, stagedWeapons_, stagedTypes_, stagedAmmo_, error)) {
+        m_dataDir = previousDataDir_;
+        return false;
+    }
+
     m_resources = Resources::ResourceManager{};
     Resources::WadError wadError_;
     if (config.syntheticArsenal) {
@@ -328,15 +341,17 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
     m_tickLocked = config.headless || config.tick != 0;
     m_spritesPath = config.spritesPath;
     m_animsPath = config.animsPath;
-    m_dataDir = config.dataDir;
     loadViewerData();
-    if (!loadEntityDefinitions(error) || !loadCombatDefinitions(error)) {
-        m_simulator.setWeapons({});
-        m_simulator.setDefinitions({});
-        m_simulator.setAmmoTypes({});
-        m_simulator.setDamageTypes({});
-        return false;
-    }
+    m_entityDefinitions = std::move(stagedDefs_);
+    m_doomEntityThings = std::move(stagedThings_);
+    m_weapons = std::move(stagedWeapons_);
+    m_damageTypes = std::move(stagedTypes_);
+    m_ammoTypes = std::move(stagedAmmo_);
+    m_simulator.setDamageTypes(m_damageTypes);
+    m_simulator.setAmmoTypes(m_ammoTypes);
+    m_simulator.setWeapons(m_weapons);
+    m_simulator.setDefinitions(m_entityDefinitions);
+    m_simulator.setPlayerWeapon("test_pistol");
     spawnPlayer();
     prepareScene();
     spawnWorldEntities();
@@ -838,7 +853,9 @@ void MapViewerSession::reanchorSprites()
     m_scene.setSprites(m_sprites);
 }
 
-bool MapViewerSession::loadEntityDefinitions(std::string& error)
+bool MapViewerSession::loadEntityDefinitions(Simulation::DefinitionTable& definitions,
+                                             std::unordered_map<int, std::string>& things,
+                                             std::string& error)
 {
     Simulation::DefinitionTable stagedDefs_;
     std::unordered_map<int, std::string> stagedThings_;
@@ -892,12 +909,16 @@ bool MapViewerSession::loadEntityDefinitions(std::string& error)
             }
         }
     }
-    m_entityDefinitions = std::move(stagedDefs_);
-    m_doomEntityThings = std::move(stagedThings_);
+    definitions = std::move(stagedDefs_);
+    things = std::move(stagedThings_);
     return true;
 }
 
-bool MapViewerSession::loadCombatDefinitions(std::string& error)
+bool MapViewerSession::loadCombatDefinitions(const Simulation::DefinitionTable& definitions,
+                                             Simulation::WeaponTable& weapons,
+                                             Simulation::DamageTypeTable& damageTypes,
+                                             Simulation::AmmoTypeTable& ammoTypes,
+                                             std::string& error)
 {
     Simulation::WeaponTable stagedWeapons_;
     Simulation::DamageTypeTable stagedTypes_;
@@ -944,8 +965,8 @@ bool MapViewerSession::loadCombatDefinitions(std::string& error)
     stagedWeapons_.resolveDamageTypes(stagedTypes_);
     stagedWeapons_.resolveAmmoTypes(stagedAmmo_);
     std::vector<Content::Diagnostic> references_;
-    if (!Content::validateCombatReferences(m_entityDefinitions, stagedWeapons_, stagedTypes_,
-                                           stagedAmmo_, references_)) {
+    if (!Content::validateCombatReferences(definitions, stagedWeapons_, stagedTypes_, stagedAmmo_,
+                                           references_)) {
         error = "combat content references are unresolved";
         for (const Content::Diagnostic& diagnostic_ : references_) {
             std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
@@ -953,14 +974,9 @@ bool MapViewerSession::loadCombatDefinitions(std::string& error)
         }
         return false;
     }
-    m_weapons = std::move(stagedWeapons_);
-    m_damageTypes = std::move(stagedTypes_);
-    m_ammoTypes = std::move(stagedAmmo_);
-    m_simulator.setDamageTypes(m_damageTypes);
-    m_simulator.setAmmoTypes(m_ammoTypes);
-    m_simulator.setWeapons(m_weapons);
-    m_simulator.setDefinitions(m_entityDefinitions);
-    m_simulator.setPlayerWeapon("test_pistol");
+    weapons = std::move(stagedWeapons_);
+    damageTypes = std::move(stagedTypes_);
+    ammoTypes = std::move(stagedAmmo_);
     return true;
 }
 

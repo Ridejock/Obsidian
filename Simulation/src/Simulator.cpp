@@ -219,11 +219,11 @@ void Simulator::resolveWeaponLoadout(SpawnRequest& request)
     if (const WeaponDefinition* def_ = m_weapons.find(weapon_.definition)) {
         if (weapon_.ammo <= 0) {
             weapon_.ammo = def_->startingAmmo;
-            if (def_->ammoTypeId != kInvalidAmmoType) {
-                if (const AmmoTypeDefinition* type_ = m_ammoTypes.find(def_->ammoTypeId)) {
-                    if (weapon_.ammo > type_->maximum) {
-                        weapon_.ammo = type_->maximum;
-                    }
+        }
+        if (def_->ammoTypeId != kInvalidAmmoType) {
+            if (const AmmoTypeDefinition* type_ = m_ammoTypes.find(def_->ammoTypeId)) {
+                if (weapon_.ammo > type_->maximum) {
+                    weapon_.ammo = type_->maximum;
                 }
             }
         }

@@ -166,8 +166,14 @@ private:
     void reanchorSprites();
     void applyEntitySprites();
     void loadViewerData();
-    [[nodiscard]] bool loadEntityDefinitions(std::string& error);
-    [[nodiscard]] bool loadCombatDefinitions(std::string& error);
+    [[nodiscard]] bool loadEntityDefinitions(Simulation::DefinitionTable& definitions,
+                                             std::unordered_map<int, std::string>& things,
+                                             std::string& error);
+    [[nodiscard]] bool loadCombatDefinitions(const Simulation::DefinitionTable& definitions,
+                                             Simulation::WeaponTable& weapons,
+                                             Simulation::DamageTypeTable& damageTypes,
+                                             Simulation::AmmoTypeTable& ammoTypes,
+                                             std::string& error);
     void spawnWorldEntities();
     void drawCombatOverlay(RasterForge::Framebuffer& framebuffer);
     void drawHitscanRays(RasterForge::Framebuffer& framebuffer);

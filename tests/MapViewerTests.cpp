@@ -865,9 +865,13 @@ TEST(InvalidCombatReloadKeepsPreviousState)
     Obsidian::MapViewerSession session_;
     std::string error_;
     CHECK(session_.load(config_, error_));
-    CHECK(session_.combatSnapshot().ammo > 0 || session_.liveEntityCount() >= 0);
-    const std::size_t weaponsBefore_ = 1;
-    (void)weaponsBefore_;
+    session_.setPlayerMode(true);
+    CHECK(session_.playerMode());
+    CHECK(session_.liveEntityCount() > 0);
+    session_.tickPlayer(1.0 / 120.0, false, false, false, false, false, false, false, false, false);
+    CHECK(session_.combatSnapshot().ammo > 0);
+    const std::size_t liveBefore_ = session_.liveEntityCount();
+    const int ammoBefore_ = session_.combatSnapshot().ammo;
 
     {
         std::ofstream out_(temp_ / "weapons" / "arsenal_pistol.json");
@@ -886,7 +890,36 @@ TEST(InvalidCombatReloadKeepsPreviousState)
     std::string reloadError_;
     CHECK(!session_.load(config_, reloadError_));
     CHECK(!reloadError_.empty());
-    CHECK_EQ(session_.combatSnapshot().ammo, 0);
+    session_.setPlayerMode(true);
+    CHECK(session_.playerMode());
+    CHECK_EQ(session_.liveEntityCount(), liveBefore_);
+    session_.tickPlayer(1.0 / 120.0, false, false, false, false, false, false, false, false, false);
+    CHECK_EQ(session_.combatSnapshot().ammo, ammoBefore_);
+    std::filesystem::remove_all(temp_);
+}
+
+TEST(UnknownDoomEntityMappingFailsLoad)
+{
+    const std::filesystem::path source_ = std::filesystem::path(OBSIDIAN_SOURCE_DIR) / "data";
+    const std::filesystem::path temp_ =
+        std::filesystem::temp_directory_path() / "obsidian-m14-doom-map";
+    std::filesystem::remove_all(temp_);
+    std::filesystem::copy(source_, temp_, std::filesystem::copy_options::recursive);
+    {
+        std::ofstream out_(temp_ / "doom-entity-things.txt", std::ios::app);
+        out_ << "\n9999 missing_definition\n";
+    }
+
+    Obsidian::MapViewerConfig config_;
+    config_.syntheticArsenal = true;
+    config_.framebufferWidth = 320;
+    config_.framebufferHeight = 200;
+    config_.mode = Obsidian::ViewerMode::Textured;
+    config_.dataDir = temp_;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(!session_.load(config_, error_));
+    CHECK(!error_.empty());
     std::filesystem::remove_all(temp_);
 }
 
