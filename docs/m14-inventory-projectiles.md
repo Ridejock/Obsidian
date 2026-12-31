@@ -33,12 +33,18 @@ Pickups are M11 trigger entities with a `pickup` component. Kinds are
 `health`, `ammo` and `weapon`. Rules live in JSON: amount, optional cap,
 `consume_when_full`, `overheal`, and for weapons the granted id plus ammo.
 
-A pickup is consumed at most once. When several eligible entities overlap
-the same pickup in one tick, the lowest `EntityId` receives it. A health
-pickup is eligible for a living entity with `Health`. Ammo and weapon
-pickups require `Inventory`. If the taker is already at the cap and
-`consume_when_full` is false, the pickup stays. A weapon pickup grants the
-weapon and the configured ammo.
+A pickup is consumed at most once. Overlapping actors are tried in
+ascending `EntityId` order. An actor that cannot actually receive the
+pickup, for example a full-health actor when `consume_when_full` is false,
+is skipped so a later actor can take it. A health pickup requires a living
+entity with `Health`. Ammo and weapon pickups require `Inventory`. If every
+overlapping actor is at the cap and `consume_when_full` is false, the
+pickup stays. A weapon pickup grants the weapon and the configured ammo.
+
+Ammo grants use the type that actually receives the rounds. A weapon pickup
+without `ammo_type` uses the weapon's ammo type. The cap is the ammo-type
+maximum, or the smaller of that maximum and an explicit pickup
+`ammo_maximum`.
 
 Respawn is out of scope.
 
@@ -55,6 +61,11 @@ cylinders. The earliest time of impact wins. At equal distance a wall beats
 an entity, matching M12. The owner is never hit. Dead entities and
 non-solid volumes neither hit nor block. Fast shots therefore cannot tunnel
 through a thin linedef.
+
+Tangent contact is not a hit, matching M12. A projectile whose centre
+starts closer than its radius to a wall or cylinder may move away from that
+surface or parallel to it. It is blocked at `t = 0` only when the move
+closes the gap.
 
 Lifetime expiry destroys the projectile with no damage.
 
@@ -123,7 +134,11 @@ Pickup component:
 ```
 
 Unknown keys, negative or non-finite numbers, and unknown references are
-errors. Loads stay transactional and use the M11 JSON limits.
+errors. After weapons, ammo types, damage types and entity definitions
+load, cross-references are checked. An unknown weapon `ammo_type`, pickup
+`weapon` or pickup `ammo_type` rejects the whole load. Only an omitted
+weapon `ammo_type` means legacy per-weapon ammunition. Loads stay
+transactional and use the M11 JSON limits.
 
 ## Playtesting
 

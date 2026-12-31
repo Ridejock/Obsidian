@@ -532,4 +532,47 @@ AmmoTypeLoadResult loadAmmoTypesFile(const std::filesystem::path& path, LoadLimi
     return loadAmmoTypesText(text_, path.string(), limits);
 }
 
+bool validateCombatReferences(const Simulation::DefinitionTable& definitions,
+                              const Simulation::WeaponTable& weapons,
+                              const Simulation::DamageTypeTable& damageTypes,
+                              const Simulation::AmmoTypeTable& ammoTypes,
+                              std::vector<Diagnostic>& diagnostics)
+{
+    bool ok_ = true;
+    for (const Simulation::WeaponDefinition& weapon_ : weapons.weapons()) {
+        if (!damageTypes.findId(weapon_.damageType)) {
+            addDiag(diagnostics, weapon_.id, "damage_type",
+                    "unknown damage type '" + weapon_.damageType + "'");
+            ok_ = false;
+        }
+        if (!weapon_.ammoType.empty() && !ammoTypes.findId(weapon_.ammoType)) {
+            addDiag(diagnostics, weapon_.id, "ammo_type",
+                    "unknown ammo type '" + weapon_.ammoType + "'");
+            ok_ = false;
+        }
+    }
+    for (const Simulation::EntityDefinition& definition_ : definitions.definitions()) {
+        if (definition_.weapon && !weapons.findId(definition_.weapon->id)) {
+            addDiag(diagnostics, definition_.id, "weapon.id",
+                    "unknown weapon '" + definition_.weapon->id + "'");
+            ok_ = false;
+        }
+        if (!definition_.pickup) {
+            continue;
+        }
+        if (!definition_.pickup->weapon.empty() && !weapons.findId(definition_.pickup->weapon)) {
+            addDiag(diagnostics, definition_.id, "pickup.weapon",
+                    "unknown weapon '" + definition_.pickup->weapon + "'");
+            ok_ = false;
+        }
+        if (!definition_.pickup->ammoType.empty() &&
+            !ammoTypes.findId(definition_.pickup->ammoType)) {
+            addDiag(diagnostics, definition_.id, "pickup.ammo_type",
+                    "unknown ammo type '" + definition_.pickup->ammoType + "'");
+            ok_ = false;
+        }
+    }
+    return ok_;
+}
+
 } // namespace Content

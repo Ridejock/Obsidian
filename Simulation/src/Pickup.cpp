@@ -34,15 +34,30 @@ namespace {
     return registry.inventory(id) != nullptr;
 }
 
-[[nodiscard]] int ammoCap(const Pickup& pickup, const AmmoTypeTable& ammoTypes)
+[[nodiscard]] int ammoCap(AmmoTypeId type, int pickupCap, const AmmoTypeTable& ammoTypes)
 {
-    if (pickup.ammoMaximum > 0) {
-        return pickup.ammoMaximum;
+    int typeMax_ = 0;
+    if (const AmmoTypeDefinition* definition_ = ammoTypes.find(type)) {
+        typeMax_ = definition_->maximum;
     }
-    if (const AmmoTypeDefinition* type_ = ammoTypes.find(pickup.ammoTypeId)) {
-        return type_->maximum;
+    if (typeMax_ <= 0) {
+        return pickupCap > 0 ? pickupCap : 0;
     }
-    return 0;
+    if (pickupCap > 0 && pickupCap < typeMax_) {
+        return pickupCap;
+    }
+    return typeMax_;
+}
+
+[[nodiscard]] AmmoTypeId grantAmmoType(const Pickup& pickup, const WeaponDefinition* weapon)
+{
+    if (pickup.ammoTypeId != kInvalidAmmoType) {
+        return pickup.ammoTypeId;
+    }
+    if (weapon != nullptr) {
+        return weapon->ammoTypeId;
+    }
+    return kInvalidAmmoType;
 }
 
 bool applyHealth(EntityRegistry& registry, EntityId taker, const Pickup& pickup)
@@ -51,9 +66,9 @@ bool applyHealth(EntityRegistry& registry, EntityId taker, const Pickup& pickup)
     if (health_ == nullptr || !health_->alive) {
         return false;
     }
-    const double cap_ = pickup.maximum > 0.0
-                            ? pickup.maximum
-                            : (pickup.overheal ? health_->maximum + pickup.amount : health_->maximum);
+    const double cap_ = pickup.maximum > 0.0 ? pickup.maximum
+                                             : (pickup.overheal ? health_->maximum + pickup.amount
+                                                                : health_->maximum);
     const bool full_ = health_->current >= cap_ - 1.0e-12;
     if (full_) {
         return pickup.consumeWhenFull;
@@ -75,7 +90,10 @@ bool applyAmmo(EntityRegistry& registry, EntityId taker, const Pickup& pickup,
     if (inventory_ == nullptr) {
         return false;
     }
-    const int cap_ = ammoCap(pickup, ammoTypes);
+    if (pickup.ammoTypeId == kInvalidAmmoType) {
+        return false;
+    }
+    const int cap_ = ammoCap(pickup.ammoTypeId, pickup.ammoMaximum, ammoTypes);
     const int before_ = inventoryReserve(*inventory_, pickup.ammoTypeId);
     if (cap_ > 0 && before_ >= cap_) {
         return pickup.consumeWhenFull;
@@ -99,10 +117,9 @@ bool applyWeapon(EntityRegistry& registry, EntityId taker, const Pickup& pickup,
         return false;
     }
     const bool owned_ = inventoryOwns(*inventory_, pickup.weaponId);
-    const int cap_ = ammoCap(pickup, ammoTypes);
+    const AmmoTypeId type_ = grantAmmoType(pickup, def_);
+    const int cap_ = ammoCap(type_, pickup.ammoMaximum, ammoTypes);
     const int ammo_ = pickup.ammoAmount > 0 ? pickup.ammoAmount : def_->startingAmmo;
-    const AmmoTypeId type_ =
-        pickup.ammoTypeId != kInvalidAmmoType ? pickup.ammoTypeId : def_->ammoTypeId;
     if (owned_) {
         const int before_ = inventoryReserve(*inventory_, type_);
         if (type_ != kInvalidAmmoType && cap_ > 0 && before_ >= cap_ && ammo_ > 0) {
@@ -134,11 +151,15 @@ void resolvePickupReferences(EntityRegistry& registry, const WeaponTable& weapon
         if (!pickup_->weapon.empty()) {
             if (const auto id_ = weapons.findId(pickup_->weapon)) {
                 pickup_->weaponId = *id_;
+            } else {
+                pickup_->weaponId = kInvalidWeapon;
             }
         }
         if (!pickup_->ammoType.empty()) {
             if (const auto id_ = ammoTypes.findId(pickup_->ammoType)) {
                 pickup_->ammoTypeId = *id_;
+            } else {
+                pickup_->ammoTypeId = kInvalidAmmoType;
             }
         }
     }
@@ -164,8 +185,7 @@ void resolvePickups(EntityRegistry& registry, const WeaponTable& weapons,
         if (pickup_ == nullptr || pickup_->consumed) {
             continue;
         }
-        EntityId taker_{};
-        bool have_ = false;
+        std::vector<EntityId> candidates_;
         for (const auto& pair_ : overlaps_) {
             if (pair_.first != pickupId_) {
                 continue;
@@ -173,21 +193,21 @@ void resolvePickups(EntityRegistry& registry, const WeaponTable& weapons,
             if (!canReceive(registry, pair_.second, *pickup_)) {
                 continue;
             }
-            if (!have_ || pair_.second < taker_) {
-                taker_ = pair_.second;
-                have_ = true;
-            }
+            candidates_.push_back(pair_.second);
         }
-        if (!have_) {
-            continue;
-        }
+        std::sort(candidates_.begin(), candidates_.end());
         bool taken_ = false;
-        if (pickup_->kind == PickupKind::Health) {
-            taken_ = applyHealth(registry, taker_, *pickup_);
-        } else if (pickup_->kind == PickupKind::Ammo) {
-            taken_ = applyAmmo(registry, taker_, *pickup_, ammoTypes);
-        } else {
-            taken_ = applyWeapon(registry, taker_, *pickup_, weapons, ammoTypes);
+        for (EntityId taker_ : candidates_) {
+            if (pickup_->kind == PickupKind::Health) {
+                taken_ = applyHealth(registry, taker_, *pickup_);
+            } else if (pickup_->kind == PickupKind::Ammo) {
+                taken_ = applyAmmo(registry, taker_, *pickup_, ammoTypes);
+            } else {
+                taken_ = applyWeapon(registry, taker_, *pickup_, weapons, ammoTypes);
+            }
+            if (taken_) {
+                break;
+            }
         }
         if (taken_) {
             pickup_->consumed = true;

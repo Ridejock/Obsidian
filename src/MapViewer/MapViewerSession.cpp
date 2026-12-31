@@ -916,9 +916,23 @@ void MapViewerSession::loadCombatDefinitions()
     }
     m_weapons.resolveDamageTypes(m_damageTypes);
     m_weapons.resolveAmmoTypes(m_ammoTypes);
+    std::vector<Content::Diagnostic> references_;
+    if (!Content::validateCombatReferences(m_entityDefinitions, m_weapons, m_damageTypes,
+                                           m_ammoTypes, references_)) {
+        for (const Content::Diagnostic& diagnostic_ : references_) {
+            std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
+                                     diagnostic_.reason);
+        }
+        m_weapons.clear();
+        m_damageTypes.clear();
+        m_ammoTypes.clear();
+        m_entityDefinitions.clear();
+        return;
+    }
     m_simulator.setDamageTypes(m_damageTypes);
     m_simulator.setAmmoTypes(m_ammoTypes);
     m_simulator.setWeapons(m_weapons);
+    m_simulator.setDefinitions(m_entityDefinitions);
     m_simulator.setPlayerWeapon("test_pistol");
 }
 

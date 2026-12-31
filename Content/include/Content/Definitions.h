@@ -85,4 +85,12 @@ inline constexpr LoadLimits kDefaultLoadLimits{};
 [[nodiscard]] AmmoTypeLoadResult loadAmmoTypesFile(const std::filesystem::path& path,
                                                    LoadLimits limits = kDefaultLoadLimits);
 
+// Cross-check weapon, pickup and ammo references after every table has
+// loaded. A failure is transactional: callers must discard the staged tables.
+[[nodiscard]] bool validateCombatReferences(const Simulation::DefinitionTable& definitions,
+                                            const Simulation::WeaponTable& weapons,
+                                            const Simulation::DamageTypeTable& damageTypes,
+                                            const Simulation::AmmoTypeTable& ammoTypes,
+                                            std::vector<Diagnostic>& diagnostics);
+
 } // namespace Content

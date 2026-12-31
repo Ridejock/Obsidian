@@ -17,7 +17,7 @@
 namespace Simulation {
 [[nodiscard]] std::uint64_t aiWorldViewCaptureCount();
 void resetAiWorldViewCaptureCount();
-}
+} // namespace Simulation
 
 namespace {
 
@@ -266,7 +266,8 @@ TEST(EnemyCannotAttackThroughWallAndWallWinsTies)
     query_.yaw = 0.0;
     query_.range = 200.0;
     query_.shooter = guard_;
-    const Simulation::HitscanHit hit_ = Simulation::traceHitscan(sim_.world(), sim_.registry(), query_);
+    const Simulation::HitscanHit hit_ =
+        Simulation::traceHitscan(sim_.world(), sim_.registry(), query_);
     CHECK(!hit_.hit);
     CHECK(hit_.blocked);
     const Simulation::Weapon* weapon_ = sim_.registry().weapon(guard_);
@@ -986,4 +987,102 @@ TEST(AiDefinitionRejectsNegativeAndNonFiniteValues)
     def_ = Simulation::AiDef{};
     def_.moveSpeed = -4.0;
     CHECK(!Simulation::aiDefValid(def_, error_));
+}
+
+Simulation::WeaponDefinition bolt()
+{
+    Simulation::WeaponDefinition weapon_;
+    weapon_.id = "enemy_bolt";
+    weapon_.kind = Simulation::WeaponKind::Projectile;
+    weapon_.damage = 8.0;
+    weapon_.range = 512.0;
+    weapon_.cooldownTicks = 12;
+    weapon_.ammoPerShot = 1;
+    weapon_.startingAmmo = 80;
+    weapon_.damageType = "bullet";
+    weapon_.fireTicks = 2;
+    weapon_.projectile.speed = 960.0;
+    weapon_.projectile.radius = 8.0;
+    weapon_.projectile.height = 10.0;
+    weapon_.projectile.lifetimeTicks = 120;
+    weapon_.projectile.sprite = "PROJ";
+    return weapon_;
+}
+
+TEST(AiProjectileClearShotAccountsForRadius)
+{
+    Simulation::Simulator sim_;
+    sim_.setWorld(Geom::closedRoom(512.0));
+    Simulation::DamageTypeTable types_;
+    std::string error_;
+    (void)types_.add("bullet", error_);
+    sim_.setDamageTypes(std::move(types_));
+    Simulation::WeaponTable weapons_;
+    (void)weapons_.add(bolt(), error_);
+    sim_.setWeapons(std::move(weapons_));
+    CHECK(sim_.spawn(220.0, 128.0, 180.0));
+
+    Simulation::SpawnRequest guard_;
+    guard_.transform = {80.0, 128.0, 0.0, 0.0};
+    guard_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    guard_.motion = Simulation::Motion{};
+    Simulation::Health hp_;
+    hp_.maximum = 30.0;
+    hp_.current = 30.0;
+    guard_.health = hp_;
+    guard_.weapon = Simulation::Weapon{};
+    guard_.weapon->definition = *sim_.weapons().findId("enemy_bolt");
+    guard_.ai = guardBrain();
+    guard_.ai->reactionDelayTicks = 1;
+    guard_.ai->attackRange = 220.0;
+    (void)sim_.spawnEntity(guard_);
+
+    Simulation::SpawnRequest obstacle_;
+    obstacle_.transform = {140.0, 140.0, 0.0, 0.0};
+    obstacle_.collider = Simulation::Collider{8.0, 56.0, true, false};
+    (void)sim_.spawnEntity(obstacle_);
+
+    const double healthBefore_ = sim_.registry().health(sim_.playerId())->current;
+    idle(sim_, 40);
+    CHECK_EQ(sim_.registry().health(sim_.playerId())->current, healthBefore_);
+    bool fired_ = false;
+    for (const Simulation::CombatEvent& event_ : sim_.combatSnapshot().recentEvents) {
+        if (event_.kind == Simulation::CombatEventKind::Fired) {
+            fired_ = true;
+        }
+    }
+    CHECK(!fired_);
+}
+
+TEST(AiProjectileFireHitsThePlayer)
+{
+    Simulation::Simulator sim_;
+    sim_.setWorld(Geom::closedRoom(512.0));
+    Simulation::DamageTypeTable types_;
+    std::string error_;
+    (void)types_.add("bullet", error_);
+    sim_.setDamageTypes(std::move(types_));
+    Simulation::WeaponTable weapons_;
+    (void)weapons_.add(bolt(), error_);
+    sim_.setWeapons(std::move(weapons_));
+    CHECK(sim_.spawn(220.0, 128.0, 180.0));
+
+    Simulation::SpawnRequest guard_;
+    guard_.transform = {80.0, 128.0, 0.0, 0.0};
+    guard_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    guard_.motion = Simulation::Motion{};
+    Simulation::Health hp_;
+    hp_.maximum = 30.0;
+    hp_.current = 30.0;
+    guard_.health = hp_;
+    guard_.weapon = Simulation::Weapon{};
+    guard_.weapon->definition = *sim_.weapons().findId("enemy_bolt");
+    guard_.ai = guardBrain();
+    guard_.ai->reactionDelayTicks = 1;
+    guard_.ai->attackRange = 220.0;
+    (void)sim_.spawnEntity(guard_);
+
+    const double healthBefore_ = sim_.registry().health(sim_.playerId())->current;
+    idle(sim_, 80);
+    CHECK(sim_.registry().health(sim_.playerId())->current < healthBefore_);
 }

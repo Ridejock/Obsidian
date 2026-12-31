@@ -107,7 +107,6 @@ struct SegmentHit {
     const double ny_ = sx_ / len_;
     const double dist0_ = (origin.x - segment.a.x) * nx_ + (origin.y - segment.a.y) * ny_;
     const double denom_ = dir.x * nx_ + dir.y * ny_;
-    const double reach_ = radius + band_;
 
     double best_ = -1.0;
     auto consider_ = [&](double t) {
@@ -120,8 +119,30 @@ struct SegmentHit {
         }
     };
 
-    if (std::abs(dist0_) <= reach_ && distancePointSegment(origin, segment) <= reach_) {
-        consider_(0.0);
+    const double startDist_ = distancePointSegment(origin, segment);
+    if (startDist_ < radius - band_) {
+        // Already overlapping. Tangent contact is not a hit. Movement away
+        // from the wall or parallel to it is allowed; only a closing move
+        // is blocked at t = 0. Separating contact later in the tick is the
+        // projectile leaving the wall, not a new impact.
+        const Vec2 closest_ = closestPointOnSegment(origin, segment);
+        const double awayX_ = origin.x - closest_.x;
+        const double awayY_ = origin.y - closest_.y;
+        const double awayLen_ = std::sqrt(awayX_ * awayX_ + awayY_ * awayY_);
+        if (awayLen_ <= kParallelEps) {
+            consider_(0.0);
+            tHit = best_;
+            return best_ >= 0.0;
+        }
+        const double closing_ = -(dir.x * awayX_ + dir.y * awayY_) / awayLen_;
+        if (closing_ > band_) {
+            consider_(0.0);
+        }
+        if (best_ < 0.0) {
+            return false;
+        }
+        tHit = best_;
+        return true;
     }
     if (std::abs(denom_) > kParallelEps) {
         const double tPos_ = (radius - dist0_) / denom_;
@@ -180,6 +201,12 @@ struct SegmentHit {
     const double band_ = contactBand(contactTolerance);
     double t_ = 0.0;
     if (distSq_ < radiusSq_ - band_ * band_) {
+        // Same grazing rule as walls: overlap is a hit only when the move
+        // closes the gap. Moving away or parallel is allowed.
+        const double outward_ = ox_ * dir.x + oy_ * dir.y;
+        if (outward_ > band_) {
+            return false;
+        }
         t_ = 0.0;
     } else if (a_ <= kParallelEps) {
         return false;
@@ -280,8 +307,7 @@ ProjectileHit sweepProjectile(const World& world, std::span<const HitscanBody> b
 
     for (const SegmentHit& crossing_ : crossings_) {
         const Segment& segment_ = world.segments[static_cast<std::size_t>(crossing_.segment)];
-        const bool fits_ =
-            projectileFitsOpening(world, segment_, query.originZ, query.height);
+        const bool fits_ = projectileFitsOpening(world, segment_, query.originZ, query.height);
         if (!fits_) {
             if (betterHit(crossing_.t, true, {}, result_)) {
                 result_.kind = ProjectileHitKind::Wall;
@@ -333,8 +359,8 @@ ProjectileHit sweepProjectile(const World& world, std::span<const HitscanBody> b
         }
         double tHit_ = 0.0;
         if (!sweepCircleCylinder(origin_, dir_, distance_, query.radius, body_.transform,
-                                 body_.collider, query.originZ, query.height, query.contactTolerance,
-                                 tHit_)) {
+                                 body_.collider, query.originZ, query.height,
+                                 query.contactTolerance, tHit_)) {
             continue;
         }
         if (result_.kind == ProjectileHitKind::Wall && tHit_ >= result_.t - kHitscanEpsilon) {

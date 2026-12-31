@@ -16,7 +16,8 @@ namespace {
     return 0;
 }
 
-[[nodiscard]] WeaponId weaponInSlot(const Inventory& inventory, const WeaponTable& weapons, int slot)
+[[nodiscard]] WeaponId weaponInSlot(const Inventory& inventory, const WeaponTable& weapons,
+                                    int slot)
 {
     if (slot < 1 || slot > 9) {
         return kInvalidWeapon;
@@ -51,7 +52,8 @@ void beginSwitch(Inventory& inventory, const WeaponTable& weapons, WeaponId weap
 
 bool inventoryOwns(const Inventory& inventory, WeaponId weapon)
 {
-    return std::find(inventory.owned.begin(), inventory.owned.end(), weapon) != inventory.owned.end();
+    return std::find(inventory.owned.begin(), inventory.owned.end(), weapon) !=
+           inventory.owned.end();
 }
 
 int inventoryReserve(const Inventory& inventory, AmmoTypeId type)
@@ -204,6 +206,9 @@ void inventoryAutoSwitchIfEmpty(Inventory& inventory, const WeaponTable& weapons
 int weaponAmmoAvailable(const Weapon& weapon, const WeaponDefinition& definition,
                         const Inventory* inventory)
 {
+    if (!definition.ammoType.empty() && definition.ammoTypeId == kInvalidAmmoType) {
+        return 0;
+    }
     if (inventory != nullptr && definition.ammoTypeId != kInvalidAmmoType) {
         return inventoryReserve(*inventory, definition.ammoTypeId);
     }

@@ -8,6 +8,7 @@
 #include <Simulation/Simulator.h>
 
 #include <string>
+#include <vector>
 
 TEST(ValidDefinitionLoads)
 {
@@ -257,6 +258,48 @@ TEST(AmmoTypesAndProjectileWeaponsAreStrict)
         }
     })");
     CHECK(!unknownPickup_.ok);
+}
+
+TEST(UnknownCombatReferencesAreRejected)
+{
+    const Content::DamageTypeLoadResult types_ = Content::loadDamageTypesText(R"({
+        "schema_version": 1,
+        "damage_types": ["bullet"]
+    })");
+    const Content::AmmoTypeLoadResult ammo_ = Content::loadAmmoTypesText(R"({
+        "schema_version": 1,
+        "ammo_types": [ { "id": "bullets", "maximum": 50 } ]
+    })");
+    const Content::WeaponLoadResult weapons_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "typo_pistol",
+        "damage": 12.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 80,
+        "damage_type": "bullet",
+        "ammo_type": "typo"
+    })");
+    CHECK(types_.ok);
+    CHECK(ammo_.ok);
+    CHECK(weapons_.ok);
+    std::vector<Content::Diagnostic> diagnostics_;
+    CHECK(!Content::validateCombatReferences(Simulation::DefinitionTable{}, weapons_.weapons,
+                                             types_.types, ammo_.types, diagnostics_));
+    CHECK(!diagnostics_.empty());
+
+    const Content::LoadResult pickup_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad_pack",
+        "components": {
+            "trigger": { "radius": 16.0, "height": 32.0 },
+            "pickup": { "kind": "ammo", "ammo_type": "missing", "ammo_amount": 5 }
+        }
+    })");
+    CHECK(pickup_.ok);
+    diagnostics_.clear();
+    CHECK(!Content::validateCombatReferences(pickup_.definitions, weapons_.weapons, types_.types,
+                                             ammo_.types, diagnostics_));
 }
 
 TEST(AiDefinitionsAreStrictAndTransactional)

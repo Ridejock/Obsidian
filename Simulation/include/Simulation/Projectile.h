@@ -45,6 +45,9 @@ struct ProjectileSweepQuery {
 // sector floor/ceiling openings use current World heights. The earliest
 // time of impact wins. At equal distance a wall beats an entity. The owner
 // is never hit. Dead entities and non-solid volumes neither hit nor block.
+// Tangent contact is not a hit. A projectile that starts overlapping a wall
+// or cylinder may move away or parallel; it is blocked at t = 0 only when
+// the move closes the gap.
 [[nodiscard]] ProjectileHit sweepProjectile(const World& world, const EntityRegistry& registry,
                                             const ProjectileSweepQuery& query);
 [[nodiscard]] ProjectileHit sweepProjectile(const World& world, std::span<const HitscanBody> bodies,

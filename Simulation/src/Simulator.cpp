@@ -755,6 +755,12 @@ void Simulator::fireWeapon(EntityId shooter, double originX, double originY, dou
     if (inventory_ != nullptr && inventory_->switchRemaining > 0) {
         return;
     }
+    if (inventory_ != nullptr && !inventoryOwns(*inventory_, weapon_->definition)) {
+        return;
+    }
+    if (!def_->ammoType.empty() && def_->ammoTypeId == kInvalidAmmoType) {
+        return;
+    }
     if (weaponAmmoAvailable(*weapon_, *def_, inventory_) < def_->ammoPerShot) {
         return;
     }
@@ -903,7 +909,6 @@ void Simulator::runCombat(const MoveCommand& command)
             weapon_->anim = weapon_->cooldownTicks > 0 ? WeaponAnim::Cooldown : WeaponAnim::Idle;
         }
         if (Inventory* inventory_ = m_registry.inventory(id_)) {
-            inventoryTickSwitch(*inventory_, weapon_);
             inventoryAutoSwitchIfEmpty(*inventory_, m_weapons);
             inventoryTickSwitch(*inventory_, weapon_);
         }
@@ -1163,6 +1168,12 @@ void Simulator::runProjectiles()
                 if (next_.kind == ProjectileHitKind::None) {
                     transform_->x = resume_.transform.x + impact_.dirX * impact_.remain;
                     transform_->y = resume_.transform.y + impact_.dirY * impact_.remain;
+                    if (Projectile* shot_ = m_registry.projectile(impact_.projectile)) {
+                        shot_->remainingTicks -= 1;
+                        if (shot_->remainingTicks <= 0) {
+                            m_registry.queueDestroy(impact_.projectile);
+                        }
+                    }
                     continue;
                 }
             }
