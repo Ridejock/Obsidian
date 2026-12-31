@@ -194,6 +194,67 @@ struct WeaponDefRef {
     std::string id;
 };
 
+enum class PickupKind {
+    Health,
+    Ammo,
+    Weapon,
+};
+
+// Runtime pickup volume. Pickups are trigger entities. consumed is set when
+// the pickup is taken so a second overlap in the same tick cannot grant it.
+struct Pickup {
+    PickupKind kind = PickupKind::Health;
+    double amount = 0.0;
+    int ammoAmount = 0;
+    double maximum = 0.0;
+    int ammoMaximum = 0;
+    bool consumeWhenFull = false;
+    bool overheal = false;
+    std::string weapon;
+    std::string ammoType;
+    std::uint32_t weaponId = 0xffffffffu;
+    std::uint32_t ammoTypeId = 0xffffffffu;
+    bool consumed = false;
+};
+
+struct PickupDef {
+    PickupKind kind = PickupKind::Health;
+    double amount = 0.0;
+    int ammoAmount = 0;
+    double maximum = 0.0;
+    int ammoMaximum = 0;
+    bool consumeWhenFull = false;
+    bool overheal = false;
+    std::string weapon;
+    std::string ammoType;
+};
+
+// Shared ammunition and owned weapons. Reserves are indexed by AmmoTypeId.
+struct Inventory {
+    std::vector<std::uint32_t> owned;
+    std::vector<int> reserves;
+    int currentSlot = 0;
+    std::uint32_t current = 0xffffffffu;
+    int switchRemaining = 0;
+    std::uint32_t pending = 0xffffffffu;
+    int pendingSlot = 0;
+};
+
+struct Projectile {
+    EntityId owner;
+    std::uint32_t weapon = 0xffffffffu;
+    double speed = 0.0;
+    double damage = 0.0;
+    std::uint32_t damageType = 0xffffffffu;
+    double radius = 4.0;
+    double height = 8.0;
+    int remainingTicks = 0;
+    std::uint32_t spawnSequence = 0;
+    std::string impactEffect;
+    double dirX = 1.0;
+    double dirY = 0.0;
+};
+
 // Immutable after load. Copied onto each spawned brain.
 struct AiDef {
     double sightRange = 256.0;
@@ -221,6 +282,7 @@ struct EntityDefinition {
     std::optional<HealthDef> health;
     std::optional<WeaponDefRef> weapon;
     std::optional<AiDef> ai;
+    std::optional<PickupDef> pickup;
 };
 
 struct SpawnRequest {
@@ -236,6 +298,9 @@ struct SpawnRequest {
     std::optional<Health> health;
     std::optional<Weapon> weapon;
     std::optional<AiBrain> ai;
+    std::optional<Inventory> inventory;
+    std::optional<Pickup> pickup;
+    std::optional<Projectile> projectile;
     bool player = false;
 };
 

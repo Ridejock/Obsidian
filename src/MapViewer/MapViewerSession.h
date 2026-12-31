@@ -4,6 +4,7 @@
 #pragma once
 
 #include "AiMap.h"
+#include "ArsenalMap.h"
 #include "CollisionWorld.h"
 #include "CombatMap.h"
 #include "EntityMap.h"
@@ -53,6 +54,16 @@ enum class MapViewerKey {
     Use,
     ToggleHitscanRays,
     ToggleAiDebug,
+    SelectWeapon1,
+    SelectWeapon2,
+    SelectWeapon3,
+    SelectWeapon4,
+    SelectWeapon5,
+    SelectWeapon6,
+    SelectWeapon7,
+    SelectWeapon8,
+    SelectWeapon9,
+    CycleWeapon,
 };
 
 enum class ViewerMode {
@@ -89,7 +100,9 @@ struct MapViewerConfig {
     bool syntheticEntities = false;
     bool syntheticCombat = false;
     bool syntheticAi = false;
+    bool syntheticArsenal = false;
     double useReach = 64.0;
+    std::filesystem::path dataDir;
 };
 
 class MapViewerSession {
@@ -130,6 +143,15 @@ public:
     {
         return m_simulator.combatSnapshot();
     }
+    [[nodiscard]] const Simulation::WeaponTable& weapons() const { return m_simulator.weapons(); }
+    [[nodiscard]] const Simulation::AmmoTypeTable& ammoTypes() const
+    {
+        return m_simulator.ammoTypes();
+    }
+    [[nodiscard]] const Simulation::DefinitionTable& definitions() const
+    {
+        return m_simulator.definitions();
+    }
     [[nodiscard]] std::vector<Simulation::EntityId> liveEntityIds() const;
     [[nodiscard]] std::size_t spriteInstanceCount() const { return m_sprites.size(); }
     [[nodiscard]] int overlapEnterCount() const { return m_overlapEnters; }
@@ -153,8 +175,14 @@ private:
     void reanchorSprites();
     void applyEntitySprites();
     void loadViewerData();
-    void loadEntityDefinitions();
-    void loadCombatDefinitions();
+    [[nodiscard]] bool loadEntityDefinitions(Simulation::DefinitionTable& definitions,
+                                             std::unordered_map<int, std::string>& things,
+                                             std::string& error);
+    [[nodiscard]] bool loadCombatDefinitions(const Simulation::DefinitionTable& definitions,
+                                             Simulation::WeaponTable& weapons,
+                                             Simulation::DamageTypeTable& damageTypes,
+                                             Simulation::AmmoTypeTable& ammoTypes,
+                                             std::string& error);
     void spawnWorldEntities();
     void drawCombatOverlay(RasterForge::Framebuffer& framebuffer);
     void drawHitscanRays(RasterForge::Framebuffer& framebuffer);
@@ -187,6 +215,8 @@ private:
     bool m_showStats = false;
     bool m_showHitscanRays = false;
     bool m_showAiDebug = false;
+    int m_pendingWeaponSlot = 0;
+    bool m_pendingCycleWeapon = false;
     bool m_sceneReady = false;
     std::string m_sceneError;
     double m_lastRenderMs = 0.0;
@@ -202,6 +232,7 @@ private:
     Simulation::DefinitionTable m_entityDefinitions;
     Simulation::WeaponTable m_weapons;
     Simulation::DamageTypeTable m_damageTypes;
+    Simulation::AmmoTypeTable m_ammoTypes;
     std::unordered_map<int, std::string> m_doomEntityThings;
     bool m_entityWorld = false;
     bool m_entitiesSpawned = false;
@@ -211,6 +242,7 @@ private:
     std::uint64_t m_appliedHeightVersion = 0;
     std::filesystem::path m_spritesPath;
     std::filesystem::path m_animsPath;
+    std::filesystem::path m_dataDir;
 };
 
 [[nodiscard]] bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config,

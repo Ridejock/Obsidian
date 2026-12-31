@@ -237,26 +237,49 @@ void drawProjectedVertical(RasterForge::Framebuffer& framebuffer, const View::Ca
 
 bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
 {
+    const std::filesystem::path previousDataDir_ = m_dataDir;
+    m_dataDir = config.dataDir;
+    Simulation::DefinitionTable stagedDefs_;
+    std::unordered_map<int, std::string> stagedThings_;
+    Simulation::WeaponTable stagedWeapons_;
+    Simulation::DamageTypeTable stagedTypes_;
+    Simulation::AmmoTypeTable stagedAmmo_;
+    if (!loadEntityDefinitions(stagedDefs_, stagedThings_, error) ||
+        !loadCombatDefinitions(stagedDefs_, stagedWeapons_, stagedTypes_, stagedAmmo_, error)) {
+        m_dataDir = previousDataDir_;
+        return false;
+    }
+
     m_resources = Resources::ResourceManager{};
     Resources::WadError wadError_;
-    if (config.syntheticAi) {
+    if (config.syntheticArsenal) {
+        if (!m_resources.loadMemory(buildArsenalWad(), wadError_)) {
+            error =
+                std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            return false;
+        }
+    } else if (config.syntheticAi) {
         if (!m_resources.loadMemory(buildAiWad(), wadError_)) {
-            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            error =
+                std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
             return false;
         }
     } else if (config.syntheticCombat) {
         if (!m_resources.loadMemory(buildCombatWad(), wadError_)) {
-            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            error =
+                std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
             return false;
         }
     } else if (config.syntheticEntities) {
         if (!m_resources.loadMemory(buildEntityWad(), wadError_)) {
-            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            error =
+                std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
             return false;
         }
     } else if (config.synthetic) {
         if (!m_resources.loadMemory(buildInteractiveWad(), wadError_)) {
-            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            error =
+                std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
             return false;
         }
     } else if (!m_resources.loadFile(config.wadPath, wadError_)) {
@@ -319,8 +342,16 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
     m_spritesPath = config.spritesPath;
     m_animsPath = config.animsPath;
     loadViewerData();
-    loadEntityDefinitions();
-    loadCombatDefinitions();
+    m_entityDefinitions = std::move(stagedDefs_);
+    m_doomEntityThings = std::move(stagedThings_);
+    m_weapons = std::move(stagedWeapons_);
+    m_damageTypes = std::move(stagedTypes_);
+    m_ammoTypes = std::move(stagedAmmo_);
+    m_simulator.setDamageTypes(m_damageTypes);
+    m_simulator.setAmmoTypes(m_ammoTypes);
+    m_simulator.setWeapons(m_weapons);
+    m_simulator.setDefinitions(m_entityDefinitions);
+    m_simulator.setPlayerWeapon("test_pistol");
     spawnPlayer();
     prepareScene();
     spawnWorldEntities();
@@ -332,6 +363,12 @@ std::filesystem::path MapViewerSession::resolveDataFile(const std::filesystem::p
 {
     if (!requested.empty()) {
         return requested;
+    }
+    if (!m_dataDir.empty()) {
+        const std::filesystem::path rooted_ = m_dataDir / std::string(fallback);
+        if (std::filesystem::exists(rooted_)) {
+            return rooted_;
+        }
     }
     const std::filesystem::path candidates_[] = {
         std::filesystem::path("data") / std::string(fallback),
@@ -593,6 +630,36 @@ void MapViewerSession::handle(MapViewerKey key)
     case MapViewerKey::ToggleAiDebug:
         m_showAiDebug = !m_showAiDebug;
         break;
+    case MapViewerKey::SelectWeapon1:
+        m_pendingWeaponSlot = 1;
+        break;
+    case MapViewerKey::SelectWeapon2:
+        m_pendingWeaponSlot = 2;
+        break;
+    case MapViewerKey::SelectWeapon3:
+        m_pendingWeaponSlot = 3;
+        break;
+    case MapViewerKey::SelectWeapon4:
+        m_pendingWeaponSlot = 4;
+        break;
+    case MapViewerKey::SelectWeapon5:
+        m_pendingWeaponSlot = 5;
+        break;
+    case MapViewerKey::SelectWeapon6:
+        m_pendingWeaponSlot = 6;
+        break;
+    case MapViewerKey::SelectWeapon7:
+        m_pendingWeaponSlot = 7;
+        break;
+    case MapViewerKey::SelectWeapon8:
+        m_pendingWeaponSlot = 8;
+        break;
+    case MapViewerKey::SelectWeapon9:
+        m_pendingWeaponSlot = 9;
+        break;
+    case MapViewerKey::CycleWeapon:
+        m_pendingCycleWeapon = true;
+        break;
     case MapViewerKey::TogglePartitions:
         m_showPartitions = !m_showPartitions;
         break;
@@ -706,7 +773,8 @@ void MapViewerSession::setPlayerMode(bool enabled)
         if (m_entityWorld && !m_maps.maps().empty() &&
             m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "ENTITIES" &&
             m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "COMBAT" &&
-            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "AI") {
+            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "AI" &&
+            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "ARSENAL") {
             m_sprites = m_staticSprites;
             m_scene.setSprites(m_sprites);
         }
@@ -785,31 +853,37 @@ void MapViewerSession::reanchorSprites()
     m_scene.setSprites(m_sprites);
 }
 
-void MapViewerSession::loadEntityDefinitions()
+bool MapViewerSession::loadEntityDefinitions(Simulation::DefinitionTable& definitions,
+                                             std::unordered_map<int, std::string>& things,
+                                             std::string& error)
 {
-    m_entityDefinitions.clear();
-    m_doomEntityThings.clear();
+    Simulation::DefinitionTable stagedDefs_;
+    std::unordered_map<int, std::string> stagedThings_;
     const std::filesystem::path dir_ = resolveDataFile({}, "entities");
     if (!dir_.empty() && std::filesystem::is_directory(dir_)) {
         const Content::LoadResult loaded_ = Content::loadDefinitionsDirectory(dir_);
-        if (loaded_.ok) {
-            m_entityDefinitions = loaded_.definitions;
-        } else {
+        if (!loaded_.ok) {
+            error = "entity definitions failed to load";
             for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
                 std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
                                          diagnostic_.reason);
             }
+            return false;
         }
+        stagedDefs_ = loaded_.definitions;
     }
     const std::filesystem::path doomDefs_ = resolveDataFile({}, "doom-entities.json");
     if (!doomDefs_.empty()) {
         Content::LoadResult loaded_ = Content::loadDefinitionsFile(doomDefs_);
-        if (loaded_.ok) {
-            for (const Simulation::EntityDefinition& definition_ : loaded_.definitions.definitions()) {
-                std::string error_;
-                if (!m_entityDefinitions.add(definition_, error_) && !error_.empty()) {
-                    std::cerr << error_ << '\n';
-                }
+        if (!loaded_.ok) {
+            error = "doom entity definitions failed to load";
+            return false;
+        }
+        for (const Simulation::EntityDefinition& definition_ : loaded_.definitions.definitions()) {
+            std::string addError_;
+            if (!stagedDefs_.add(definition_, addError_)) {
+                error = addError_.empty() ? "duplicate entity definition" : addError_;
+                return false;
             }
         }
     }
@@ -825,44 +899,85 @@ void MapViewerSession::loadEntityDefinitions()
             int type_ = 0;
             std::string id_;
             if (row_ >> type_ >> id_) {
-                m_doomEntityThings[type_] = id_;
+                if (!stagedDefs_.findId(id_)) {
+                    error =
+                        std::format("doom entity mapping references unknown definition '{}'", id_);
+                    std::cerr << error << '\n';
+                    return false;
+                }
+                stagedThings_[type_] = id_;
             }
         }
     }
+    definitions = std::move(stagedDefs_);
+    things = std::move(stagedThings_);
+    return true;
 }
 
-void MapViewerSession::loadCombatDefinitions()
+bool MapViewerSession::loadCombatDefinitions(const Simulation::DefinitionTable& definitions,
+                                             Simulation::WeaponTable& weapons,
+                                             Simulation::DamageTypeTable& damageTypes,
+                                             Simulation::AmmoTypeTable& ammoTypes,
+                                             std::string& error)
 {
-    m_weapons.clear();
-    m_damageTypes.clear();
+    Simulation::WeaponTable stagedWeapons_;
+    Simulation::DamageTypeTable stagedTypes_;
+    Simulation::AmmoTypeTable stagedAmmo_;
     const std::filesystem::path types_ = resolveDataFile({}, "damage-types.json");
     if (!types_.empty()) {
         const Content::DamageTypeLoadResult loaded_ = Content::loadDamageTypesFile(types_);
-        if (loaded_.ok) {
-            m_damageTypes = loaded_.types;
-        } else {
+        if (!loaded_.ok) {
+            error = "damage types failed to load";
             for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
                 std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
                                          diagnostic_.reason);
             }
+            return false;
         }
+        stagedTypes_ = loaded_.types;
     }
     const std::filesystem::path weapons_ = resolveDataFile({}, "weapons");
     if (!weapons_.empty() && std::filesystem::is_directory(weapons_)) {
         const Content::WeaponLoadResult loaded_ = Content::loadWeaponsDirectory(weapons_);
-        if (loaded_.ok) {
-            m_weapons = loaded_.weapons;
-        } else {
+        if (!loaded_.ok) {
+            error = "weapon definitions failed to load";
             for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
                 std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
                                          diagnostic_.reason);
             }
+            return false;
         }
+        stagedWeapons_ = loaded_.weapons;
     }
-    m_weapons.resolveDamageTypes(m_damageTypes);
-    m_simulator.setDamageTypes(m_damageTypes);
-    m_simulator.setWeapons(m_weapons);
-    m_simulator.setPlayerWeapon("test_pistol");
+    const std::filesystem::path ammo_ = resolveDataFile({}, "ammo-types.json");
+    if (!ammo_.empty()) {
+        const Content::AmmoTypeLoadResult loaded_ = Content::loadAmmoTypesFile(ammo_);
+        if (!loaded_.ok) {
+            error = "ammo types failed to load";
+            for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
+                std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
+                                         diagnostic_.reason);
+            }
+            return false;
+        }
+        stagedAmmo_ = loaded_.types;
+    }
+    stagedWeapons_.resolveDamageTypes(stagedTypes_);
+    stagedWeapons_.resolveAmmoTypes(stagedAmmo_);
+    std::vector<Content::Diagnostic> references_;
+    if (!Content::validateCombatReferences(definitions, stagedWeapons_, stagedTypes_, stagedAmmo_,
+                                           references_)) {
+        error = "combat content references are unresolved";
+        for (const Content::Diagnostic& diagnostic_ : references_) {
+            std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
+                                     diagnostic_.reason);
+        }
+        return false;
+    }
+    weapons = std::move(stagedWeapons_);
+    damageTypes = std::move(stagedTypes_);
+    ammoTypes = std::move(stagedAmmo_);
+    return true;
 }
 
 void MapViewerSession::spawnWorldEntities()
@@ -958,6 +1073,32 @@ void MapViewerSession::spawnWorldEntities()
         applyEntitySprites();
         return;
     }
+    if (level_.name() == "ARSENAL") {
+        m_entityWorld = true;
+        m_entitiesSpawned = true;
+        m_simulator.setPlayerWeapon("arsenal_pistol");
+        auto spawn_ = [&](std::string_view id, double x, double y, double yaw) {
+            Simulation::Transform transform_;
+            transform_.x = x;
+            transform_.y = y;
+            transform_.yaw = yaw;
+            if (const auto sector_ = Map::findSector(level_, x, y)) {
+                if (*sector_ < level_.sectors().size()) {
+                    transform_.z = static_cast<double>(level_.sectors()[*sector_].floorHeight);
+                }
+            }
+            (void)m_simulator.spawnDefinition(id, transform_);
+        };
+        spawn_("health_pack", 96.0, 80.0, 0.0);
+        spawn_("ammo_pack", 96.0, 176.0, 0.0);
+        spawn_("rocket_pickup", 140.0, 128.0, 0.0);
+        spawn_("arsenal_guard", 400.0, 80.0, 180.0);
+        spawn_("arsenal_guard", 400.0, 176.0, 180.0);
+        spawn_("ai_pillar", 180.0, 192.0, 0.0);
+        m_simulator.publishEntities();
+        applyEntitySprites();
+        return;
+    }
     if (!m_playerMode) {
         return;
     }
@@ -977,7 +1118,9 @@ void MapViewerSession::spawnWorldEntities()
                 transform_.z = static_cast<double>(level_.sectors()[*sector_].floorHeight);
             }
         }
-        (void)m_simulator.spawnDefinition(found_->second, transform_);
+        if (!m_simulator.spawnDefinition(found_->second, transform_).valid()) {
+            std::cerr << std::format("failed to spawn mapped entity '{}'\n", found_->second);
+        }
     }
     m_simulator.publishEntities();
     applyEntitySprites();
@@ -1083,6 +1226,10 @@ void MapViewerSession::tickPlayer(double dtSeconds, bool forward, bool back, boo
     command_.run = run;
     command_.use = use;
     command_.fire = fire;
+    command_.weaponSlot = m_pendingWeaponSlot;
+    command_.cycleWeapon = m_pendingCycleWeapon;
+    m_pendingWeaponSlot = 0;
+    m_pendingCycleWeapon = false;
     const double tickTurn_ =
         View::kDefaultTurnSpeed * Simulation::tickDuration(m_simulator.config());
     double keyYaw_ = 0.0;
@@ -1442,12 +1589,12 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
                  kText);
         const Simulation::CombatSnapshot& combat_ = m_simulator.combatSnapshot();
         drawText(framebuffer, 8, playerY_ + 24,
-                 std::format("hp {:.0f}/{:.0f} ammo {} cd {} flash {} aimed {} {:.0f}/{:.0f}",
-                             combat_.playerHealth, combat_.playerMaxHealth, combat_.ammo,
-                             combat_.cooldownTicks, combat_.damageFlashTicks,
-                             combat_.aimedTarget.valid() ? static_cast<int>(combat_.aimedTarget.index)
-                                                         : -1,
-                             combat_.aimedHealth, combat_.aimedMaxHealth),
+                 std::format(
+                     "hp {:.0f}/{:.0f} ammo {} cd {} flash {} aimed {} {:.0f}/{:.0f}",
+                     combat_.playerHealth, combat_.playerMaxHealth, combat_.ammo,
+                     combat_.cooldownTicks, combat_.damageFlashTicks,
+                     combat_.aimedTarget.valid() ? static_cast<int>(combat_.aimedTarget.index) : -1,
+                     combat_.aimedHealth, combat_.aimedMaxHealth),
                  kText);
         if (combat_.lastRay.valid) {
             drawText(framebuffer, 8, playerY_ + 36,
@@ -1522,13 +1669,14 @@ void MapViewerSession::drawAiDebug(RasterForge::Framebuffer& framebuffer)
             (void)RasterForge::drawLine(framebuffer, toScreenCoord(left_.x), toScreenCoord(left_.y),
                                         toScreenCoord(right_.x), toScreenCoord(right_.y), kCone);
             if (agent_.hasLastKnown) {
-                const ScreenPoint known_ = m_view.worldToScreen(agent_.lastKnownX, agent_.lastKnownY);
+                const ScreenPoint known_ =
+                    m_view.worldToScreen(agent_.lastKnownX, agent_.lastKnownY);
                 framebuffer.setPixel(toScreenCoord(known_.x), toScreenCoord(known_.y), kKnown);
             }
         } else if (m_mode == ViewerMode::Perspective) {
             const double eyeZ_ = agent_.z + agent_.eyeHeight;
-            (void)drawProjectedEdge(framebuffer, m_camera, agent_.x, agent_.y, eyeZ_, leftX_, leftY_,
-                                    eyeZ_, kCone);
+            (void)drawProjectedEdge(framebuffer, m_camera, agent_.x, agent_.y, eyeZ_, leftX_,
+                                    leftY_, eyeZ_, kCone);
             (void)drawProjectedEdge(framebuffer, m_camera, agent_.x, agent_.y, eyeZ_, rightX_,
                                     rightY_, eyeZ_, kCone);
         }
@@ -1591,7 +1739,11 @@ void MapViewerSession::drawCombatOverlay(RasterForge::Framebuffer& framebuffer)
         }
     }
     drawText(framebuffer, 8, framebuffer.height() - 16,
-             std::format("hp {:.0f}  ammo {}", combat_.playerHealth, combat_.ammo), kText);
+             std::format("hp {:.0f}  {}  ammo {}/{}  slot {}{}", combat_.playerHealth,
+                         combat_.weaponId.empty() ? "weapon" : combat_.weaponId, combat_.ammo,
+                         combat_.reserve, combat_.weaponSlot,
+                         combat_.switchTicks > 0 ? "  switching" : ""),
+             kText);
 }
 
 std::vector<Simulation::EntityId> MapViewerSession::liveEntityIds() const
@@ -1759,6 +1911,8 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
                 config.syntheticCombat = true;
             } else if (std::string_view(value_) == "ai") {
                 config.syntheticAi = true;
+            } else if (std::string_view(value_) == "arsenal") {
+                config.syntheticArsenal = true;
             } else {
                 error = "invalid --synthetic";
                 return false;
@@ -1808,7 +1962,7 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
         }
     }
     if (config.wadPath.empty() && !config.synthetic && !config.syntheticEntities &&
-        !config.syntheticCombat && !config.syntheticAi) {
+        !config.syntheticCombat && !config.syntheticAi && !config.syntheticArsenal) {
         error = "missing WAD path";
         return false;
     }

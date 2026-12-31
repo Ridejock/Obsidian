@@ -32,6 +32,9 @@ void EntityRegistry::reset()
         slot_.health.reset();
         slot_.weapon.reset();
         slot_.ai.reset();
+        slot_.inventory.reset();
+        slot_.pickup.reset();
+        slot_.projectile.reset();
         slot_.player = false;
     }
     m_free.clear();
@@ -76,6 +79,9 @@ EntityId EntityRegistry::create(const SpawnRequest& request)
     slot_.health = request.health;
     slot_.weapon = request.weapon;
     slot_.ai = request.ai;
+    slot_.inventory = request.inventory;
+    slot_.pickup = request.pickup;
+    slot_.projectile = request.projectile;
     slot_.player = request.player;
     EntityId id_{index_, slot_.generation};
     if (request.player) {
@@ -272,6 +278,42 @@ const AiBrain* EntityRegistry::ai(EntityId id) const
     return slot_ && slot_->ai ? &*slot_->ai : nullptr;
 }
 
+Inventory* EntityRegistry::inventory(EntityId id)
+{
+    Slot* slot_ = slot(id);
+    return slot_ && slot_->inventory ? &*slot_->inventory : nullptr;
+}
+
+const Inventory* EntityRegistry::inventory(EntityId id) const
+{
+    const Slot* slot_ = slot(id);
+    return slot_ && slot_->inventory ? &*slot_->inventory : nullptr;
+}
+
+Pickup* EntityRegistry::pickup(EntityId id)
+{
+    Slot* slot_ = slot(id);
+    return slot_ && slot_->pickup ? &*slot_->pickup : nullptr;
+}
+
+const Pickup* EntityRegistry::pickup(EntityId id) const
+{
+    const Slot* slot_ = slot(id);
+    return slot_ && slot_->pickup ? &*slot_->pickup : nullptr;
+}
+
+Projectile* EntityRegistry::projectile(EntityId id)
+{
+    Slot* slot_ = slot(id);
+    return slot_ && slot_->projectile ? &*slot_->projectile : nullptr;
+}
+
+const Projectile* EntityRegistry::projectile(EntityId id) const
+{
+    const Slot* slot_ = slot(id);
+    return slot_ && slot_->projectile ? &*slot_->projectile : nullptr;
+}
+
 void EntityRegistry::setPlayer(EntityId id)
 {
     m_player = alive(id) ? id : EntityId{};
@@ -379,6 +421,9 @@ void EntityRegistry::destroyImmediate(EntityId id)
     slot_->health.reset();
     slot_->weapon.reset();
     slot_->ai.reset();
+    slot_->inventory.reset();
+    slot_->pickup.reset();
+    slot_->projectile.reset();
     slot_->player = false;
     if (slot_->generation == std::numeric_limits<std::uint32_t>::max()) {
         slot_->retired = true;

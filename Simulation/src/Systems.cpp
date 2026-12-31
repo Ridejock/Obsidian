@@ -23,7 +23,8 @@ void applyScript(EntityRegistry& registry, EntityId id, Transform& transform, Mo
     if (script_ == nullptr || script_->kind != ScriptKind::Patrol || script_->points.size() < 2) {
         return;
     }
-    if (script_->target < 0 || static_cast<std::size_t>(script_->target) >= script_->points.size()) {
+    if (script_->target < 0 ||
+        static_cast<std::size_t>(script_->target) >= script_->points.size()) {
         script_->target = 0;
     }
     const Vec2 goal_ = script_->points[static_cast<std::size_t>(script_->target)];
@@ -154,6 +155,7 @@ void updateEntityMotion(World& world, EntityRegistry& registry, const Simulation
         }
     };
 
+    // Projectiles are moved by the dedicated sweep step, not the actor solver.
     // AI movers collide against pre-tick poses of other non-player bodies.
     // Each result is stored, then written back after the loop so an earlier
     // mover is not rewound by a later one.
@@ -226,9 +228,8 @@ void updateEntityMotion(World& world, EntityRegistry& registry, const Simulation
             tb_->x = slide_.position.x;
             tb_->y = slide_.position.y;
             const Transform* taAfter_ = registry.transform(a_);
-            if (taAfter_ != nullptr &&
-                cylindersOverlapXY(taAfter_->x, taAfter_->y, ca_->radius, tb_->x, tb_->y,
-                                   cb_->radius)) {
+            if (taAfter_ != nullptr && cylindersOverlapXY(taAfter_->x, taAfter_->y, ca_->radius,
+                                                          tb_->x, tb_->y, cb_->radius)) {
                 *tb_ = before_;
             }
         }
@@ -236,7 +237,8 @@ void updateEntityMotion(World& world, EntityRegistry& registry, const Simulation
 
     for (std::uint32_t index_ : registry.liveIndices()) {
         const EntityId id_ = registry.idAt(index_);
-        if (id_ == registry.player() || registry.ai(id_) != nullptr) {
+        if (id_ == registry.player() || registry.ai(id_) != nullptr ||
+            registry.projectile(id_) != nullptr) {
             continue;
         }
         moveActor(world, registry, id_, config, dt);

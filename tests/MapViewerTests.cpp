@@ -16,6 +16,7 @@
 #include <RasterForge/Hash.h>
 #include <Resources/ResourceManager.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -830,6 +831,131 @@ TEST(SyntheticMapSkipsMissingAnimationsQuietly)
     CHECK(err_.find("NUKAGE1") == std::string::npos);
     CHECK(err_.find("BLODGR1") == std::string::npos);
     CHECK(err_.find("missing sky SKY1, using procedural sky") != std::string::npos);
+}
+
+TEST(SyntheticArsenalMapLoads)
+{
+    Obsidian::MapViewerConfig config_;
+    config_.syntheticArsenal = true;
+    config_.framebufferWidth = 320;
+    config_.framebufferHeight = 200;
+    config_.mode = Obsidian::ViewerMode::Textured;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    CHECK(session_.maps().find("ARSENAL") != nullptr);
+    session_.setPlayerMode(true);
+    CHECK(session_.playerMode());
+    CHECK(session_.liveEntityCount() > 1);
+}
+
+TEST(InvalidCombatReloadKeepsPreviousState)
+{
+    const std::filesystem::path source_ = std::filesystem::path(OBSIDIAN_SOURCE_DIR) / "data";
+    const std::filesystem::path temp_ =
+        std::filesystem::temp_directory_path() / "obsidian-m14-reload";
+    std::filesystem::remove_all(temp_);
+    std::filesystem::copy(source_, temp_, std::filesystem::copy_options::recursive);
+
+    Obsidian::MapViewerConfig config_;
+    config_.syntheticArsenal = true;
+    config_.framebufferWidth = 320;
+    config_.framebufferHeight = 200;
+    config_.mode = Obsidian::ViewerMode::Textured;
+    config_.dataDir = temp_;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    session_.setPlayerMode(true);
+    CHECK(session_.playerMode());
+    CHECK(session_.liveEntityCount() > 0);
+    session_.tickPlayer(1.0 / 120.0, false, false, false, false, false, false, false, false, false);
+    CHECK(session_.combatSnapshot().ammo > 0);
+    const std::size_t liveBefore_ = session_.liveEntityCount();
+    const int ammoBefore_ = session_.combatSnapshot().ammo;
+    std::vector<std::string> weaponIds_;
+    for (const Simulation::WeaponDefinition& weapon_ : session_.weapons().weapons()) {
+        weaponIds_.push_back(weapon_.id);
+    }
+    std::vector<std::string> ammoIds_;
+    for (const Simulation::AmmoTypeDefinition& type_ : session_.ammoTypes().types()) {
+        ammoIds_.push_back(type_.id);
+    }
+    std::vector<std::string> pickupIds_;
+    for (const Simulation::EntityDefinition& definition_ : session_.definitions().definitions()) {
+        if (definition_.pickup) {
+            pickupIds_.push_back(definition_.id);
+        }
+    }
+    CHECK(weaponIds_.size() > 0);
+    CHECK(ammoIds_.size() > 0);
+    CHECK(pickupIds_.size() > 0);
+
+    {
+        std::ofstream out_(temp_ / "weapons" / "arsenal_pistol.json");
+        out_ << R"({
+            "schema_version": 1,
+            "id": "arsenal_pistol",
+            "damage": 12.0,
+            "range": 1024.0,
+            "cooldown_ticks": 30,
+            "starting_ammo": 40,
+            "damage_type": "bullet",
+            "ammo_type": "missing_type",
+            "impact_effect": "impact_spark"
+        })";
+    }
+    std::string reloadError_;
+    CHECK(!session_.load(config_, reloadError_));
+    CHECK(!reloadError_.empty());
+    session_.setPlayerMode(true);
+    CHECK(session_.playerMode());
+    CHECK_EQ(session_.liveEntityCount(), liveBefore_);
+    session_.tickPlayer(1.0 / 120.0, false, false, false, false, false, false, false, false, false);
+    CHECK_EQ(session_.combatSnapshot().ammo, ammoBefore_);
+    CHECK_EQ(session_.weapons().size(), weaponIds_.size());
+    for (const std::string& id_ : weaponIds_) {
+        CHECK(session_.weapons().findId(id_).has_value());
+    }
+    CHECK_EQ(session_.ammoTypes().size(), ammoIds_.size());
+    for (const std::string& id_ : ammoIds_) {
+        CHECK(session_.ammoTypes().findId(id_).has_value());
+    }
+    std::size_t pickupCount_ = 0;
+    for (const Simulation::EntityDefinition& definition_ : session_.definitions().definitions()) {
+        if (definition_.pickup) {
+            ++pickupCount_;
+            CHECK(std::find(pickupIds_.begin(), pickupIds_.end(), definition_.id) !=
+                  pickupIds_.end());
+        }
+    }
+    CHECK_EQ(pickupCount_, pickupIds_.size());
+    std::filesystem::remove_all(temp_);
+}
+
+TEST(UnknownDoomEntityMappingFailsLoad)
+{
+    const std::filesystem::path source_ = std::filesystem::path(OBSIDIAN_SOURCE_DIR) / "data";
+    const std::filesystem::path temp_ =
+        std::filesystem::temp_directory_path() / "obsidian-m14-doom-map";
+    std::filesystem::remove_all(temp_);
+    std::filesystem::copy(source_, temp_, std::filesystem::copy_options::recursive);
+    {
+        std::ofstream out_(temp_ / "doom-entity-things.txt", std::ios::app);
+        out_ << "\n9999 missing_definition\n";
+    }
+
+    Obsidian::MapViewerConfig config_;
+    config_.syntheticArsenal = true;
+    config_.framebufferWidth = 320;
+    config_.framebufferHeight = 200;
+    config_.mode = Obsidian::ViewerMode::Textured;
+    config_.dataDir = temp_;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(!session_.load(config_, error_));
+    CHECK(!error_.empty());
+    std::filesystem::remove_all(temp_);
 }
 
 TEST(SyntheticAiMapLoads)

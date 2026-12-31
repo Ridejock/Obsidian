@@ -55,6 +55,12 @@ public:
     [[nodiscard]] const Weapon* weapon(EntityId id) const;
     [[nodiscard]] AiBrain* ai(EntityId id);
     [[nodiscard]] const AiBrain* ai(EntityId id) const;
+    [[nodiscard]] Inventory* inventory(EntityId id);
+    [[nodiscard]] const Inventory* inventory(EntityId id) const;
+    [[nodiscard]] Pickup* pickup(EntityId id);
+    [[nodiscard]] const Pickup* pickup(EntityId id) const;
+    [[nodiscard]] Projectile* projectile(EntityId id);
+    [[nodiscard]] const Projectile* projectile(EntityId id) const;
 
     [[nodiscard]] EntityId player() const { return m_player; }
     void setPlayer(EntityId id);
@@ -89,6 +95,9 @@ private:
         std::optional<Health> health;
         std::optional<Weapon> weapon;
         std::optional<AiBrain> ai;
+        std::optional<Inventory> inventory;
+        std::optional<Pickup> pickup;
+        std::optional<Projectile> projectile;
         bool player = false;
     };
 

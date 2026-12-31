@@ -17,7 +17,7 @@
 namespace Simulation {
 [[nodiscard]] std::uint64_t aiWorldViewCaptureCount();
 void resetAiWorldViewCaptureCount();
-}
+} // namespace Simulation
 
 namespace {
 
@@ -266,7 +266,8 @@ TEST(EnemyCannotAttackThroughWallAndWallWinsTies)
     query_.yaw = 0.0;
     query_.range = 200.0;
     query_.shooter = guard_;
-    const Simulation::HitscanHit hit_ = Simulation::traceHitscan(sim_.world(), sim_.registry(), query_);
+    const Simulation::HitscanHit hit_ =
+        Simulation::traceHitscan(sim_.world(), sim_.registry(), query_);
     CHECK(!hit_.hit);
     CHECK(hit_.blocked);
     const Simulation::Weapon* weapon_ = sim_.registry().weapon(guard_);
@@ -986,4 +987,222 @@ TEST(AiDefinitionRejectsNegativeAndNonFiniteValues)
     def_ = Simulation::AiDef{};
     def_.moveSpeed = -4.0;
     CHECK(!Simulation::aiDefValid(def_, error_));
+}
+
+Simulation::WeaponDefinition bolt()
+{
+    Simulation::WeaponDefinition weapon_;
+    weapon_.id = "enemy_bolt";
+    weapon_.kind = Simulation::WeaponKind::Projectile;
+    weapon_.damage = 8.0;
+    weapon_.range = 512.0;
+    weapon_.cooldownTicks = 12;
+    weapon_.ammoPerShot = 1;
+    weapon_.startingAmmo = 80;
+    weapon_.damageType = "bullet";
+    weapon_.fireTicks = 2;
+    weapon_.projectile.speed = 960.0;
+    weapon_.projectile.radius = 8.0;
+    weapon_.projectile.height = 10.0;
+    weapon_.projectile.lifetimeTicks = 120;
+    weapon_.projectile.sprite = "PROJ";
+    return weapon_;
+}
+
+TEST(AiProjectileClearShotAccountsForRadius)
+{
+    Simulation::Simulator sim_;
+    sim_.setWorld(Geom::closedRoom(512.0));
+    Simulation::DamageTypeTable types_;
+    std::string error_;
+    (void)types_.add("bullet", error_);
+    sim_.setDamageTypes(std::move(types_));
+    Simulation::WeaponTable weapons_;
+    (void)weapons_.add(bolt(), error_);
+    sim_.setWeapons(std::move(weapons_));
+    CHECK(sim_.spawn(220.0, 128.0, 180.0));
+
+    Simulation::SpawnRequest guard_;
+    guard_.transform = {80.0, 128.0, 0.0, 0.0};
+    guard_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    guard_.motion = Simulation::Motion{};
+    Simulation::Health hp_;
+    hp_.maximum = 30.0;
+    hp_.current = 30.0;
+    guard_.health = hp_;
+    guard_.weapon = Simulation::Weapon{};
+    guard_.weapon->definition = *sim_.weapons().findId("enemy_bolt");
+    guard_.ai = guardBrain();
+    guard_.ai->reactionDelayTicks = 1;
+    guard_.ai->attackRange = 220.0;
+    (void)sim_.spawnEntity(guard_);
+
+    Simulation::SpawnRequest obstacle_;
+    obstacle_.transform = {140.0, 140.0, 0.0, 0.0};
+    obstacle_.collider = Simulation::Collider{8.0, 56.0, true, false};
+    (void)sim_.spawnEntity(obstacle_);
+
+    const double healthBefore_ = sim_.registry().health(sim_.playerId())->current;
+    idle(sim_, 40);
+    CHECK_EQ(sim_.registry().health(sim_.playerId())->current, healthBefore_);
+    bool fired_ = false;
+    for (const Simulation::CombatEvent& event_ : sim_.combatSnapshot().recentEvents) {
+        if (event_.kind == Simulation::CombatEventKind::Fired) {
+            fired_ = true;
+        }
+    }
+    CHECK(!fired_);
+}
+
+TEST(AiAndMoverTimersAdvanceExactlyOncePerTick)
+{
+    Simulation::Simulator sim_ = makeAiSim(Geom::closedRoom(512.0));
+    CHECK(sim_.spawn(220.0, 128.0, 180.0));
+    Simulation::AiBrain brain_ = guardBrain();
+    brain_.moveSpeed = 0.0;
+    brain_.reactionDelayTicks = 20;
+    brain_.alertDurationTicks = 30;
+    const Simulation::EntityId guard_ = spawnGuard(sim_, 80.0, 128.0, 0.0, brain_);
+    idle(sim_, 2);
+    const Simulation::AiBrain* live_ = sim_.registry().ai(guard_);
+    CHECK(live_ != nullptr);
+    CHECK(live_->seesTarget);
+    CHECK(live_->state == Simulation::AiState::Alert);
+    const int reaction0_ = live_->reactionRemaining;
+    CHECK(reaction0_ > 0);
+    idle(sim_, 3);
+    live_ = sim_.registry().ai(guard_);
+    CHECK_EQ(live_->reactionRemaining, reaction0_ - 3);
+
+    Simulation::AiBrain hunt_ = guardBrain();
+    hunt_.moveSpeed = 0.0;
+    hunt_.alertDurationTicks = 40;
+    hunt_.reactionDelayTicks = 1;
+    Simulation::Simulator open_ = makeAiSim(Geom::closedRoom(512.0));
+    CHECK(open_.spawn(200.0, 128.0, 180.0));
+    const Simulation::EntityId watcher_ = spawnGuard(open_, 80.0, 128.0, 0.0, hunt_);
+    idle(open_, 4);
+    CHECK(open_.registry().ai(watcher_)->seesTarget);
+    Simulation::PlayerState pose_ = open_.player();
+    pose_.x = 40.0;
+    pose_.yaw = 180.0;
+    open_.setPlayer(pose_);
+    open_.tick({});
+    const int alert0_ = open_.registry().ai(watcher_)->alertRemaining;
+    CHECK(alert0_ > 0);
+    idle(open_, 5);
+    CHECK_EQ(open_.registry().ai(watcher_)->alertRemaining, alert0_ - 5);
+}
+
+TEST(DoorAndLiftWaitTimersAdvanceExactlyOncePerTick)
+{
+    Simulation::World door_ = Geom::twoRooms(0.0, 0.0, false);
+    door_.sectors[1].tag = 1;
+    Simulation::Trigger trigger_;
+    trigger_.segment = 2;
+    trigger_.kind = Simulation::TriggerKind::Use;
+    trigger_.repeat = Simulation::RepeatMode::Repeatable;
+    trigger_.action.kind = Simulation::ActionKind::DoorOpenWaitClose;
+    trigger_.action.tag = 1;
+    trigger_.action.speed = 400.0;
+    trigger_.action.waitSeconds = 1.0;
+    trigger_.action.manual = true;
+    door_.triggers.push_back(trigger_);
+    Simulation::Simulator sim_;
+    sim_.setWorld(std::move(door_));
+    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    Simulation::MoveCommand use_;
+    use_.use = true;
+    sim_.tick(use_);
+    for (int i_ = 0; i_ < 200 && (sim_.world().doors.empty() ||
+                                  sim_.world().doors[0].phase != Simulation::DoorPhase::Open);
+         ++i_) {
+        sim_.tick({});
+    }
+    CHECK(!sim_.world().doors.empty());
+    CHECK(sim_.world().doors[0].phase == Simulation::DoorPhase::Open);
+    const double wait0_ = sim_.world().doors[0].waitRemaining;
+    const double dt_ = Simulation::tickDuration(sim_.config());
+    sim_.tick({});
+    sim_.tick({});
+    sim_.tick({});
+    CHECK(std::abs(sim_.world().doors[0].waitRemaining - (wait0_ - 3.0 * dt_)) < 1.0e-9);
+
+    Simulation::World liftWorld_;
+    liftWorld_.sectors.push_back({0.0, 192.0, 0});
+    liftWorld_.sectors.push_back({64.0, 192.0, 2});
+    liftWorld_.sectors.push_back({0.0, 192.0, 0});
+    Geom::addBox(liftWorld_, 0.0, 0.0, 128.0, 128.0, 0);
+    liftWorld_.segments[2] = Geom::wall(128.0, 128.0, 128.0, 0.0, 0, 1, false);
+    liftWorld_.segments.push_back(Geom::wall(128.0, 128.0, 192.0, 128.0, 1));
+    liftWorld_.segments.push_back(Geom::wall(192.0, 128.0, 192.0, 0.0, 1, 2, false));
+    liftWorld_.segments.push_back(Geom::wall(192.0, 0.0, 128.0, 0.0, 1));
+    liftWorld_.segments.push_back(Geom::wall(192.0, 128.0, 320.0, 128.0, 2));
+    liftWorld_.segments.push_back(Geom::wall(320.0, 128.0, 320.0, 0.0, 2));
+    liftWorld_.segments.push_back(Geom::wall(320.0, 0.0, 192.0, 0.0, 2));
+    Simulation::Trigger liftTrigger_;
+    liftTrigger_.segment = 2;
+    liftTrigger_.kind = Simulation::TriggerKind::WalkOver;
+    liftTrigger_.repeat = Simulation::RepeatMode::Repeatable;
+    liftTrigger_.action.kind = Simulation::ActionKind::LiftLowerWaitRaise;
+    liftTrigger_.action.tag = 2;
+    liftTrigger_.action.speed = 400.0;
+    liftTrigger_.action.waitSeconds = 1.0;
+    liftWorld_.segments.push_back(Geom::wall(150.0, 16.0, 150.0, 112.0, 1, 1, false));
+    liftTrigger_.segment = static_cast<int>(liftWorld_.segments.size() - 1);
+    liftWorld_.triggers.push_back(liftTrigger_);
+    Simulation::Simulator liftSim_;
+    liftSim_.setWorld(std::move(liftWorld_));
+    CHECK(liftSim_.spawn(140.0, 64.0, 0.0));
+    Simulation::MoveCommand walk_;
+    walk_.forward = 1.0;
+    for (int i_ = 0; i_ < 20; ++i_) {
+        liftSim_.tick(walk_);
+    }
+    for (int i_ = 0; i_ < 400; ++i_) {
+        liftSim_.tick({});
+        if (!liftSim_.world().lifts.empty() &&
+            liftSim_.world().lifts[0].phase == Simulation::LiftPhase::WaitingLow) {
+            break;
+        }
+    }
+    CHECK(!liftSim_.world().lifts.empty());
+    CHECK(liftSim_.world().lifts[0].phase == Simulation::LiftPhase::WaitingLow);
+    const double liftWait0_ = liftSim_.world().lifts[0].waitRemaining;
+    liftSim_.tick({});
+    liftSim_.tick({});
+    CHECK(std::abs(liftSim_.world().lifts[0].waitRemaining - (liftWait0_ - 2.0 * dt_)) < 1.0e-9);
+}
+
+TEST(AiProjectileFireHitsThePlayer)
+{
+    Simulation::Simulator sim_;
+    sim_.setWorld(Geom::closedRoom(512.0));
+    Simulation::DamageTypeTable types_;
+    std::string error_;
+    (void)types_.add("bullet", error_);
+    sim_.setDamageTypes(std::move(types_));
+    Simulation::WeaponTable weapons_;
+    (void)weapons_.add(bolt(), error_);
+    sim_.setWeapons(std::move(weapons_));
+    CHECK(sim_.spawn(220.0, 128.0, 180.0));
+
+    Simulation::SpawnRequest guard_;
+    guard_.transform = {80.0, 128.0, 0.0, 0.0};
+    guard_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    guard_.motion = Simulation::Motion{};
+    Simulation::Health hp_;
+    hp_.maximum = 30.0;
+    hp_.current = 30.0;
+    guard_.health = hp_;
+    guard_.weapon = Simulation::Weapon{};
+    guard_.weapon->definition = *sim_.weapons().findId("enemy_bolt");
+    guard_.ai = guardBrain();
+    guard_.ai->reactionDelayTicks = 1;
+    guard_.ai->attackRange = 220.0;
+    (void)sim_.spawnEntity(guard_);
+
+    const double healthBefore_ = sim_.registry().health(sim_.playerId())->current;
+    idle(sim_, 80);
+    CHECK(sim_.registry().health(sim_.playerId())->current < healthBefore_);
 }

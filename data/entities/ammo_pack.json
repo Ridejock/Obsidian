@@ -1,0 +1,15 @@
+{
+    "schema_version": 1,
+    "id": "ammo_pack",
+    "components": {
+        "trigger": { "radius": 16.0, "height": 32.0 },
+        "visual": { "sprite": "AMMO", "animation": "idle", "full_bright": true },
+        "attach": { "floor": true },
+        "pickup": {
+            "kind": "ammo",
+            "ammo_type": "bullets",
+            "ammo_amount": 20,
+            "consume_when_full": false
+        }
+    }
+}

@@ -174,8 +174,8 @@ struct SegmentHit {
 }
 
 [[nodiscard]] bool rayHitsCylinder(Vec2 origin, Vec2 dir, double range, const Transform& transform,
-                                   const Collider& collider, double originZ, double contactTolerance,
-                                   double& tHit)
+                                   const Collider& collider, double originZ,
+                                   double contactTolerance, double& tHit)
 {
     const double ox_ = origin.x - transform.x;
     const double oy_ = origin.y - transform.y;
@@ -205,7 +205,8 @@ struct SegmentHit {
         }
     }
     const double z_ = originZ;
-    if (z_ < transform.z - kHitscanEpsilon || z_ > transform.z + collider.height + kHitscanEpsilon) {
+    if (z_ < transform.z - kHitscanEpsilon ||
+        z_ > transform.z + collider.height + kHitscanEpsilon) {
         return false;
     }
     tHit = t_;
@@ -218,9 +219,9 @@ struct SegmentHit {
 }
 
 // XY entry/exit of a ray against a cylinder. Tangent grazes are rejected.
-[[nodiscard]] bool rayCylinderInterval(Vec2 origin, Vec2 dir, double range, const Transform& transform,
-                                       const Collider& collider, double contactTolerance,
-                                       double& tEnter, double& tExit)
+[[nodiscard]] bool rayCylinderInterval(Vec2 origin, Vec2 dir, double range,
+                                       const Transform& transform, const Collider& collider,
+                                       double contactTolerance, double& tEnter, double& tExit)
 {
     const double ox_ = origin.x - transform.x;
     const double oy_ = origin.y - transform.y;
@@ -296,8 +297,9 @@ void collectHitscanBodies(const EntityRegistry& registry, std::vector<HitscanBod
         body_.id = id_;
         body_.transform = *transform_;
         body_.collider = *collider_;
-        body_.hittable = hittableTarget(registry, id_, {});
-        body_.blocking = blockingBody(registry, id_, {});
+        const bool projectile_ = registry.projectile(id_) != nullptr;
+        body_.hittable = !projectile_ && hittableTarget(registry, id_, {});
+        body_.blocking = !projectile_ && blockingBody(registry, id_, {});
         bodies.push_back(body_);
     }
 }
@@ -418,7 +420,8 @@ HitscanHit traceHitscan(const World& world, std::span<const HitscanBody> bodies,
     return result_;
 }
 
-HitscanHit traceHitscan(const World& world, const EntityRegistry& registry, const HitscanQuery& query)
+HitscanHit traceHitscan(const World& world, const EntityRegistry& registry,
+                        const HitscanQuery& query)
 {
     std::vector<HitscanBody> bodies_;
     collectHitscanBodies(registry, bodies_);
@@ -508,8 +511,7 @@ bool traceSight(const World& world, std::span<const HitscanBody> bodies, const S
                                  query.contactTolerance, tEnter_, tExit_)) {
             continue;
         }
-        const double zEnter_ =
-            query.originZ + (query.targetZ - query.originZ) * (tEnter_ / dist_);
+        const double zEnter_ = query.originZ + (query.targetZ - query.originZ) * (tEnter_ / dist_);
         const double zExit_ = query.originZ + (query.targetZ - query.originZ) * (tExit_ / dist_);
         const double zMin_ = std::min(zEnter_, zExit_);
         const double zMax_ = std::max(zEnter_, zExit_);

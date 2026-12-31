@@ -1,0 +1,7 @@
+{
+    "schema_version": 1,
+    "ammo_types": [
+        { "id": "bullets", "maximum": 200 },
+        { "id": "rockets", "maximum": 50 }
+    ]
+}

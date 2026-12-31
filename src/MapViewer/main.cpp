@@ -32,12 +32,16 @@ void printUsage(std::FILE* out)
         "                       [--view map|perspective|textured] [--camera X Y Z] [--yaw DEG]\n");
     std::fprintf(out, "                       [--tick N] [--sprites path] [--anims path]\n");
     std::fprintf(out, "                       [--mouse-sensitivity DEG_PER_PIXEL]\n");
-    std::fprintf(out, "                       [--synthetic interactive|entities|combat|ai] [--use-reach N]\n");
+    std::fprintf(out, "                       [--synthetic interactive|entities|combat|ai|arsenal] "
+                      "[--use-reach N]\n");
     std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
-    std::fprintf(out, "                       [--present-bench] [--warmup N] [--version] [--help]\n");
+    std::fprintf(out,
+                 "                       [--present-bench] [--warmup N] [--version] [--help]\n");
     std::fprintf(out, "Controls: WASD move, Left/Right turn, PageUp/PageDown height, Tab view,\n");
-    std::fprintf(out, "          G player/spectator, Shift run, E use, Ctrl/mouse fire, H hitscan rays,\n");
+    std::fprintf(
+        out, "          G player/spectator, Shift run, E use, Ctrl/mouse fire, H hitscan rays,\n");
     std::fprintf(out, "          J AI debug (sight cones, state, last known target),\n");
+    std::fprintf(out, "          1-9 select weapon slot, Q cycle owned weapon,\n");
     std::fprintf(out, "          M mouse capture, mouse yaw,\n");
     std::fprintf(out, "          [/] maps, drag or Shift+arrows pan, wheel/+/- zoom, F fit,\n");
     std::fprintf(out, "          Home map reset, R camera reset, P partitions, B boxes,\n");
@@ -194,9 +198,9 @@ int main(int argc, char** argv)
                     return 0.0;
                 }
                 std::sort(values.begin(), values.end());
-                const std::size_t index_ =
-                    std::min(values.size() - 1,
-                             static_cast<std::size_t>(0.95 * static_cast<double>(values.size() - 1)));
+                const std::size_t index_ = std::min(
+                    values.size() - 1,
+                    static_cast<std::size_t>(0.95 * static_cast<double>(values.size() - 1)));
                 return values[index_];
             };
             std::printf("present-bench frames %d warmup %d size %dx%d\n", frames_, config_.warmup,
@@ -376,6 +380,36 @@ int main(int argc, char** argv)
                     break;
                 case Obsidian::Key::J:
                     session_.handle(Obsidian::MapViewerKey::ToggleAiDebug);
+                    break;
+                case Obsidian::Key::Q:
+                    session_.handle(Obsidian::MapViewerKey::CycleWeapon);
+                    break;
+                case Obsidian::Key::Digit1:
+                    session_.handle(Obsidian::MapViewerKey::SelectWeapon1);
+                    break;
+                case Obsidian::Key::Digit2:
+                    session_.handle(Obsidian::MapViewerKey::SelectWeapon2);
+                    break;
+                case Obsidian::Key::Digit3:
+                    session_.handle(Obsidian::MapViewerKey::SelectWeapon3);
+                    break;
+                case Obsidian::Key::Digit4:
+                    session_.handle(Obsidian::MapViewerKey::SelectWeapon4);
+                    break;
+                case Obsidian::Key::Digit5:
+                    session_.handle(Obsidian::MapViewerKey::SelectWeapon5);
+                    break;
+                case Obsidian::Key::Digit6:
+                    session_.handle(Obsidian::MapViewerKey::SelectWeapon6);
+                    break;
+                case Obsidian::Key::Digit7:
+                    session_.handle(Obsidian::MapViewerKey::SelectWeapon7);
+                    break;
+                case Obsidian::Key::Digit8:
+                    session_.handle(Obsidian::MapViewerKey::SelectWeapon8);
+                    break;
+                case Obsidian::Key::Digit9:
+                    session_.handle(Obsidian::MapViewerKey::SelectWeapon9);
                     break;
                 case Obsidian::Key::M:
                     if (session_.playerMode()) {

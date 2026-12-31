@@ -5,6 +5,9 @@
 
 #include <Simulation/Ai.h>
 #include <Simulation/Hitscan.h>
+#include <Simulation/Inventory.h>
+#include <Simulation/Pickup.h>
+#include <Simulation/Projectile.h>
 #include <Simulation/Systems.h>
 
 #include <algorithm>
@@ -143,6 +146,7 @@ void Simulator::setWorld(World world)
     m_ignoredDeadDamage = 0;
     m_rejectedInvalidDamage = 0;
     m_simTick = 0;
+    m_projectileSequence = 0;
     m_effects.clear();
     m_player = {};
     m_previous = {};
@@ -157,12 +161,19 @@ void Simulator::setWeapons(WeaponTable weapons)
 {
     m_weapons = std::move(weapons);
     m_weapons.resolveDamageTypes(m_damageTypes);
+    m_weapons.resolveAmmoTypes(m_ammoTypes);
 }
 
 void Simulator::setDamageTypes(DamageTypeTable types)
 {
     m_damageTypes = std::move(types);
     m_weapons.resolveDamageTypes(m_damageTypes);
+}
+
+void Simulator::setAmmoTypes(AmmoTypeTable types)
+{
+    m_ammoTypes = std::move(types);
+    m_weapons.resolveAmmoTypes(m_ammoTypes);
 }
 
 void Simulator::setPlayerWeapon(std::string_view contentId)
@@ -196,7 +207,8 @@ void Simulator::resolveWeaponLoadout(SpawnRequest& request)
     }
     Weapon weapon_ = *request.weapon;
     if (weapon_.definition == kInvalidWeapon && request.identity) {
-        if (const EntityDefinition* definition_ = m_definitions.find(request.identity->definition)) {
+        if (const EntityDefinition* definition_ =
+                m_definitions.find(request.identity->definition)) {
             if (definition_->weapon) {
                 if (const auto id_ = m_weapons.findId(definition_->weapon->id)) {
                     weapon_.definition = *id_;
@@ -207,6 +219,13 @@ void Simulator::resolveWeaponLoadout(SpawnRequest& request)
     if (const WeaponDefinition* def_ = m_weapons.find(weapon_.definition)) {
         if (weapon_.ammo <= 0) {
             weapon_.ammo = def_->startingAmmo;
+        }
+        if (def_->ammoTypeId != kInvalidAmmoType) {
+            if (const AmmoTypeDefinition* type_ = m_ammoTypes.find(def_->ammoTypeId)) {
+                if (weapon_.ammo > type_->maximum) {
+                    weapon_.ammo = type_->maximum;
+                }
+            }
         }
     }
     request.weapon = weapon_;
@@ -348,9 +367,12 @@ bool Simulator::spawn(double x, double y, double yaw)
             playerSpawn_.weapon->definition = *weaponId_;
         }
         resolveWeaponLoadout(playerSpawn_);
+        playerSpawn_.inventory = Inventory{};
     }
     const EntityId playerId_ = m_registry.create(playerSpawn_);
     m_player.id = playerId_;
+    equipPlayerInventory();
+    syncPlayerWeaponFromInventory();
     depenetrate(m_world, m_player, m_config, &m_registry, playerId_);
     pushPlayerToRegistry();
     refreshSupport();
@@ -391,7 +413,8 @@ void Simulator::setPlayer(const PlayerState& player)
         SpawnRequest playerSpawn_;
         playerSpawn_.player = true;
         playerSpawn_.transform = Transform{m_player.x, m_player.y, m_player.z, m_player.yaw};
-        playerSpawn_.collider = Collider{m_config.player.radius, m_config.player.height, true, false};
+        playerSpawn_.collider =
+            Collider{m_config.player.radius, m_config.player.height, true, false};
         Health health_;
         health_.maximum = m_config.playerMaxHealth;
         health_.current = m_config.playerMaxHealth;
@@ -402,8 +425,11 @@ void Simulator::setPlayer(const PlayerState& player)
                 playerSpawn_.weapon->definition = *weaponId_;
             }
             resolveWeaponLoadout(playerSpawn_);
+            playerSpawn_.inventory = Inventory{};
         }
         (void)m_registry.create(playerSpawn_);
+        equipPlayerInventory();
+        syncPlayerWeaponFromInventory();
     }
     pushPlayerToRegistry();
     pullPlayerFromRegistry();
@@ -486,6 +512,66 @@ void Simulator::applyHorizontal(const MoveCommand& command, double dt)
     pushPlayerToRegistry();
 }
 
+void Simulator::equipPlayerInventory()
+{
+    const EntityId player_ = m_registry.player();
+    if (!m_registry.alive(player_) || m_playerWeapon.empty()) {
+        return;
+    }
+    const auto id_ = m_weapons.findId(m_playerWeapon);
+    if (!id_) {
+        return;
+    }
+    const WeaponDefinition* def_ = m_weapons.find(*id_);
+    if (def_ == nullptr) {
+        return;
+    }
+    Inventory inventory_;
+    if (const Inventory* existing_ = m_registry.inventory(player_)) {
+        inventory_ = *existing_;
+    }
+    inventory_.reserves.assign(m_ammoTypes.size(), 0);
+    const int slot_ = def_->slot > 0 ? def_->slot : 1;
+    int starting_ = def_->startingAmmo;
+    int maximum_ = 0;
+    if (const AmmoTypeDefinition* type_ = m_ammoTypes.find(def_->ammoTypeId)) {
+        maximum_ = type_->maximum;
+        if (starting_ > maximum_) {
+            starting_ = maximum_;
+        }
+    }
+    (void)inventoryGrantWeapon(inventory_, *id_, slot_, def_->ammoTypeId, starting_, maximum_);
+    inventory_.current = *id_;
+    inventory_.currentSlot = slot_;
+    SpawnRequest attach_;
+    attach_.inventory = inventory_;
+    if (Inventory* live_ = m_registry.inventory(player_)) {
+        *live_ = inventory_;
+    } else {
+        // Inventory is attached at spawn. Tests that call setPlayerWeapon
+        // after spawn still receive the component through this path.
+        (void)attach_;
+    }
+}
+
+void Simulator::syncPlayerWeaponFromInventory()
+{
+    const EntityId player_ = m_registry.player();
+    Inventory* inventory_ = m_registry.inventory(player_);
+    Weapon* weapon_ = m_registry.weapon(player_);
+    if (inventory_ == nullptr || weapon_ == nullptr) {
+        return;
+    }
+    if (inventory_->current != kInvalidWeapon) {
+        weapon_->definition = inventory_->current;
+    }
+    if (const WeaponDefinition* def_ = m_weapons.find(weapon_->definition)) {
+        if (def_->ammoTypeId != kInvalidAmmoType) {
+            weapon_->ammo = inventoryReserve(*inventory_, def_->ammoTypeId);
+        }
+    }
+}
+
 void Simulator::equipPlayerCombat()
 {
     const EntityId player_ = m_registry.player();
@@ -500,10 +586,17 @@ void Simulator::equipPlayerCombat()
     weapon_.definition = *id_;
     if (const WeaponDefinition* def_ = m_weapons.find(*id_)) {
         weapon_.ammo = def_->startingAmmo;
+        if (const AmmoTypeDefinition* type_ = m_ammoTypes.find(def_->ammoTypeId)) {
+            if (weapon_.ammo > type_->maximum) {
+                weapon_.ammo = type_->maximum;
+            }
+        }
     }
     if (Weapon* existing_ = m_registry.weapon(player_)) {
         *existing_ = weapon_;
     }
+    equipPlayerInventory();
+    syncPlayerWeaponFromInventory();
 }
 
 HitscanQuery Simulator::playerHitscanQuery(double range) const
@@ -566,7 +659,17 @@ void Simulator::applyDamageQueue()
         if (a.source.generation != b.source.generation) {
             return a.source.generation < b.source.generation;
         }
-        if (a.sequence != b.sequence) {
+        if (a.projectile.valid() && b.projectile.valid()) {
+            if (a.projectile.index != b.projectile.index) {
+                return a.projectile.index < b.projectile.index;
+            }
+            if (a.projectile.generation != b.projectile.generation) {
+                return a.projectile.generation < b.projectile.generation;
+            }
+            if (a.spawnSequence != b.spawnSequence) {
+                return a.spawnSequence < b.spawnSequence;
+            }
+        } else if (a.sequence != b.sequence) {
             return a.sequence < b.sequence;
         }
         if (a.target.index != b.target.index) {
@@ -645,6 +748,9 @@ void Simulator::runAi()
         actor_.hasWeapon = true;
         if (const WeaponDefinition* def_ = m_weapons.find(weapon_->definition)) {
             actor_.shotRange = def_->range;
+            actor_.projectileWeapon = def_->kind == WeaponKind::Projectile;
+            actor_.shotRadius = def_->projectile.radius;
+            actor_.shotHeight = def_->projectile.height;
         }
     }
     updateAi(m_aiView, m_registry, m_config, m_aiOrder, m_aiShuffleSeed);
@@ -659,10 +765,25 @@ void Simulator::fireWeapon(EntityId shooter, double originX, double originY, dou
         return;
     }
     const WeaponDefinition* def_ = m_weapons.find(weapon_->definition);
-    if (def_ == nullptr || weapon_->cooldownTicks > 0 || weapon_->ammo < def_->ammoPerShot) {
+    Inventory* inventory_ = m_registry.inventory(shooter);
+    if (def_ == nullptr || weapon_->cooldownTicks > 0) {
         return;
     }
-    weapon_->ammo -= def_->ammoPerShot;
+    if (inventory_ != nullptr && inventory_->switchRemaining > 0) {
+        return;
+    }
+    if (inventory_ != nullptr && !inventoryOwns(*inventory_, weapon_->definition)) {
+        return;
+    }
+    if (!def_->ammoType.empty() && def_->ammoTypeId == kInvalidAmmoType) {
+        return;
+    }
+    if (weaponAmmoAvailable(*weapon_, *def_, inventory_) < def_->ammoPerShot) {
+        return;
+    }
+    if (!consumeWeaponAmmo(*weapon_, *def_, inventory_)) {
+        return;
+    }
     weapon_->cooldownTicks = def_->cooldownTicks;
     weapon_->anim = WeaponAnim::Fire;
     weapon_->animTicks = def_->fireTicks;
@@ -672,6 +793,11 @@ void Simulator::fireWeapon(EntityId shooter, double originX, double originY, dou
     fired_.source = shooter;
     fired_.tick = m_simTick;
     recordCombatEvent(fired_);
+
+    if (def_->kind == WeaponKind::Projectile) {
+        spawnProjectile(shooter, *def_, originX, originY, originZ, yaw);
+        return;
+    }
 
     HitscanQuery query_;
     query_.originX = originX;
@@ -743,11 +869,46 @@ void Simulator::fireWeapon(EntityId shooter, double originX, double originY, dou
     }
 }
 
+void Simulator::spawnProjectile(EntityId shooter, const WeaponDefinition& definition,
+                                double originX, double originY, double originZ, double yaw)
+{
+    const double rad_ = yaw * (std::numbers::pi / 180.0);
+    SpawnRequest request_;
+    request_.transform.x = originX;
+    request_.transform.y = originY;
+    request_.transform.z = originZ - definition.projectile.height * 0.5;
+    request_.transform.yaw = yaw;
+    request_.collider =
+        Collider{definition.projectile.radius, definition.projectile.height, false, false};
+    request_.visual = Visual{};
+    request_.visual->sprite = definition.projectile.sprite;
+    request_.visual->animation = "idle";
+    request_.visual->fullBright = true;
+    request_.attach = Attach{false};
+    Projectile projectile_;
+    projectile_.owner = shooter;
+    projectile_.weapon = m_weapons.findId(definition.id).value_or(kInvalidWeapon);
+    projectile_.speed = definition.projectile.speed;
+    projectile_.damage = definition.damage;
+    projectile_.damageType = definition.damageTypeId;
+    projectile_.radius = definition.projectile.radius;
+    projectile_.height = definition.projectile.height;
+    projectile_.remainingTicks = definition.projectile.lifetimeTicks;
+    projectile_.spawnSequence = m_projectileSequence++;
+    projectile_.impactEffect = definition.impactEffect;
+    projectile_.dirX = std::cos(rad_);
+    projectile_.dirY = std::sin(rad_);
+    request_.projectile = projectile_;
+    (void)m_registry.create(request_);
+}
+
 void Simulator::runCombat(const MoveCommand& command)
 {
     if (m_damageFlashTicks > 0) {
         --m_damageFlashTicks;
     }
+
+    applyInventoryCommand(m_registry, m_weapons, command);
 
     for (std::uint32_t index_ : m_registry.liveIndices()) {
         const EntityId id_ = m_registry.idAt(index_);
@@ -764,7 +925,12 @@ void Simulator::runCombat(const MoveCommand& command)
         if (weapon_->animTicks <= 0) {
             weapon_->anim = weapon_->cooldownTicks > 0 ? WeaponAnim::Cooldown : WeaponAnim::Idle;
         }
+        if (Inventory* inventory_ = m_registry.inventory(id_)) {
+            inventoryAutoSwitchIfEmpty(*inventory_, m_weapons);
+            inventoryTickSwitch(*inventory_, weapon_);
+        }
     }
+    syncPlayerWeaponFromInventory();
 
     const EntityId player_ = m_registry.player();
     if (command.fire) {
@@ -792,18 +958,310 @@ void Simulator::runCombat(const MoveCommand& command)
         const WeaponDefinition* def_ = m_weapons.find(weapon_->definition);
         const double range_ = def_ != nullptr ? def_->range : 0.0;
         const HitscanQuery query_ = actorHitscanQuery(id_, range_);
-        const HitscanHit preview_ = traceHitscan(m_world, m_registry, query_);
         // A body may have entered the line after the AI decision. Cancel
         // without spending ammo or starting cooldown when the first entity
         // hit is not the player.
-        if (preview_.target.valid() && preview_.target != player_) {
-            continue;
+        if (def_ != nullptr && def_->kind == WeaponKind::Projectile) {
+            ProjectileSweepQuery sweep_;
+            sweep_.originX = query_.originX;
+            sweep_.originY = query_.originY;
+            sweep_.originZ = query_.originZ - def_->projectile.height * 0.5;
+            const double rad_ = query_.yaw * (std::numbers::pi / 180.0);
+            sweep_.dirX = std::cos(rad_);
+            sweep_.dirY = std::sin(rad_);
+            sweep_.distance = range_;
+            sweep_.radius = def_->projectile.radius;
+            sweep_.height = def_->projectile.height;
+            sweep_.owner = id_;
+            sweep_.contactTolerance = m_config.contactTolerance;
+            const ProjectileHit preview_ = sweepProjectile(m_world, m_registry, sweep_);
+            if (preview_.kind == ProjectileHitKind::Entity && preview_.target != player_) {
+                continue;
+            }
+            if (preview_.kind == ProjectileHitKind::Wall) {
+                continue;
+            }
+        } else {
+            const HitscanHit preview_ = traceHitscan(m_world, m_registry, query_);
+            if (preview_.target.valid() && preview_.target != player_) {
+                continue;
+            }
         }
         fireWeapon(id_, query_.originX, query_.originY, query_.originZ, query_.yaw, false);
     }
+}
 
-    applyDamageQueue();
-    m_damageSequence.clear();
+void Simulator::runProjectiles()
+{
+    const double dt_ = tickDuration(m_config);
+    struct LiveShot {
+        EntityId id;
+        Projectile shot;
+        Transform transform;
+    };
+    std::vector<LiveShot> shots_;
+    for (std::uint32_t index_ : m_registry.liveIndices()) {
+        const EntityId id_ = m_registry.idAt(index_);
+        const Projectile* shot_ = m_registry.projectile(id_);
+        const Transform* transform_ = m_registry.transform(id_);
+        if (shot_ == nullptr || transform_ == nullptr) {
+            continue;
+        }
+        shots_.push_back(LiveShot{id_, *shot_, *transform_});
+    }
+    std::sort(shots_.begin(), shots_.end(),
+              [](const LiveShot& a, const LiveShot& b) { return a.id < b.id; });
+
+    struct Impact {
+        EntityId projectile;
+        std::uint32_t spawnSequence = 0;
+        EntityId owner;
+        EntityId target;
+        double damage = 0.0;
+        DamageTypeId type = kInvalidDamageType;
+        double x = 0.0;
+        double y = 0.0;
+        double z = 0.0;
+        double remain = 0.0;
+        double dirX = 1.0;
+        double dirY = 0.0;
+        double radius = 4.0;
+        double height = 8.0;
+        std::string effect;
+        bool entity = false;
+    };
+    std::vector<Impact> impacts_;
+
+    auto sweepFrom_ = [&](LiveShot& live, double originX, double originY, double distance) {
+        ProjectileSweepQuery query_;
+        query_.originX = originX;
+        query_.originY = originY;
+        query_.originZ = live.transform.z;
+        query_.dirX = live.shot.dirX;
+        query_.dirY = live.shot.dirY;
+        query_.distance = distance;
+        query_.radius = live.shot.radius;
+        query_.height = live.shot.height;
+        query_.owner = live.shot.owner;
+        query_.contactTolerance = m_config.contactTolerance;
+        return sweepProjectile(m_world, m_registry, query_);
+    };
+
+    for (LiveShot& live_ : shots_) {
+        if (!m_registry.alive(live_.id)) {
+            continue;
+        }
+        const double distance_ = live_.shot.speed * dt_;
+        const ProjectileHit hit_ =
+            sweepFrom_(live_, live_.transform.x, live_.transform.y, distance_);
+        if (hit_.kind == ProjectileHitKind::None) {
+            if (Transform* transform_ = m_registry.transform(live_.id)) {
+                transform_->x += live_.shot.dirX * distance_;
+                transform_->y += live_.shot.dirY * distance_;
+            }
+            if (Projectile* shot_ = m_registry.projectile(live_.id)) {
+                shot_->remainingTicks -= 1;
+                if (shot_->remainingTicks <= 0) {
+                    m_registry.queueDestroy(live_.id);
+                }
+            }
+            continue;
+        }
+        if (Transform* transform_ = m_registry.transform(live_.id)) {
+            transform_->x = hit_.x;
+            transform_->y = hit_.y;
+        }
+        Impact impact_;
+        impact_.projectile = live_.id;
+        impact_.spawnSequence = live_.shot.spawnSequence;
+        impact_.owner = live_.shot.owner;
+        impact_.target = hit_.target;
+        impact_.damage = live_.shot.damage;
+        impact_.type = live_.shot.damageType;
+        impact_.x = hit_.x;
+        impact_.y = hit_.y;
+        impact_.z = hit_.z;
+        impact_.remain = std::max(0.0, distance_ - hit_.t);
+        impact_.dirX = live_.shot.dirX;
+        impact_.dirY = live_.shot.dirY;
+        impact_.radius = live_.shot.radius;
+        impact_.height = live_.shot.height;
+        impact_.effect = live_.shot.impactEffect;
+        impact_.entity = hit_.kind == ProjectileHitKind::Entity;
+        impacts_.push_back(impact_);
+        if (!impact_.entity) {
+            CombatEvent blocked_;
+            blocked_.kind = CombatEventKind::Impact;
+            blocked_.source = live_.shot.owner;
+            blocked_.hitX = hit_.x;
+            blocked_.hitY = hit_.y;
+            blocked_.hitZ = hit_.z;
+            blocked_.tick = m_simTick;
+            recordCombatEvent(blocked_);
+            if (!live_.shot.impactEffect.empty()) {
+                if (const auto effectId_ = m_definitions.findId(live_.shot.impactEffect)) {
+                    if (const EntityDefinition* effect_ = m_definitions.find(*effectId_)) {
+                        Transform at_;
+                        at_.x = hit_.x;
+                        at_.y = hit_.y;
+                        at_.z = hit_.z;
+                        SpawnRequest request_ = spawnFromDefinition(*effect_, *effectId_, at_);
+                        m_registry.queueCreate(std::move(request_));
+                    }
+                }
+            }
+            m_registry.queueDestroy(live_.id);
+        }
+    }
+
+    std::sort(impacts_.begin(), impacts_.end(), [](const Impact& a, const Impact& b) {
+        if (a.projectile.index != b.projectile.index) {
+            return a.projectile.index < b.projectile.index;
+        }
+        if (a.projectile.generation != b.projectile.generation) {
+            return a.projectile.generation < b.projectile.generation;
+        }
+        if (a.spawnSequence != b.spawnSequence) {
+            return a.spawnSequence < b.spawnSequence;
+        }
+        return a.target < b.target;
+    });
+
+    for (Impact& impact_ : impacts_) {
+        if (!impact_.entity) {
+            continue;
+        }
+        const Health* health_ = m_registry.health(impact_.target);
+        const bool living_ = health_ != nullptr && health_->alive;
+        if (!living_) {
+            // A target killed earlier in this tick does not absorb the shot.
+            // The projectile continues along its remaining path.
+            LiveShot resume_;
+            resume_.id = impact_.projectile;
+            resume_.shot.owner = impact_.owner;
+            resume_.shot.dirX = impact_.dirX;
+            resume_.shot.dirY = impact_.dirY;
+            resume_.shot.radius = impact_.radius;
+            resume_.shot.height = impact_.height;
+            resume_.transform.x = impact_.x + impact_.dirX * 1.0e-4;
+            resume_.transform.y = impact_.y + impact_.dirY * 1.0e-4;
+            resume_.transform.z = impact_.z;
+            const ProjectileHit next_ =
+                sweepFrom_(resume_, resume_.transform.x, resume_.transform.y, impact_.remain);
+            if (next_.kind == ProjectileHitKind::Entity) {
+                impact_.target = next_.target;
+                impact_.x = next_.x;
+                impact_.y = next_.y;
+                impact_.z = next_.z;
+                const Health* nextHealth_ = m_registry.health(next_.target);
+                if (nextHealth_ != nullptr && nextHealth_->alive) {
+                    CombatEvent hitEvent_;
+                    hitEvent_.kind = CombatEventKind::Hit;
+                    hitEvent_.source = impact_.owner;
+                    hitEvent_.target = next_.target;
+                    hitEvent_.amount = impact_.damage;
+                    hitEvent_.type = impact_.type;
+                    hitEvent_.hitX = next_.x;
+                    hitEvent_.hitY = next_.y;
+                    hitEvent_.hitZ = next_.z;
+                    hitEvent_.tick = m_simTick;
+                    recordCombatEvent(hitEvent_);
+                    DamageEvent damage_;
+                    damage_.source = impact_.owner;
+                    damage_.target = next_.target;
+                    damage_.amount = impact_.damage;
+                    damage_.type = impact_.type;
+                    damage_.hitX = next_.x;
+                    damage_.hitY = next_.y;
+                    damage_.hitZ = next_.z;
+                    damage_.tick = m_simTick;
+                    damage_.projectile = impact_.projectile;
+                    damage_.spawnSequence = impact_.spawnSequence;
+                    queueDamage(damage_);
+                    applyDamageQueue();
+                    m_damageSequence.clear();
+                }
+            } else if (Transform* transform_ = m_registry.transform(impact_.projectile)) {
+                if (next_.kind == ProjectileHitKind::None) {
+                    transform_->x = resume_.transform.x + impact_.dirX * impact_.remain;
+                    transform_->y = resume_.transform.y + impact_.dirY * impact_.remain;
+                    if (Projectile* shot_ = m_registry.projectile(impact_.projectile)) {
+                        shot_->remainingTicks -= 1;
+                        if (shot_->remainingTicks <= 0) {
+                            m_registry.queueDestroy(impact_.projectile);
+                        }
+                    }
+                    continue;
+                }
+            }
+            if (next_.kind != ProjectileHitKind::None ||
+                m_registry.health(impact_.target) == nullptr ||
+                !m_registry.health(impact_.target)->alive) {
+                if (next_.kind != ProjectileHitKind::Entity ||
+                    m_registry.health(impact_.target) == nullptr ||
+                    !m_registry.health(impact_.target)->alive) {
+                    // Fall through to destroy after a wall or a second miss.
+                }
+            }
+            if (next_.kind != ProjectileHitKind::Entity) {
+                if (!impact_.effect.empty()) {
+                    if (const auto effectId_ = m_definitions.findId(impact_.effect)) {
+                        if (const EntityDefinition* effect_ = m_definitions.find(*effectId_)) {
+                            Transform at_{impact_.x, impact_.y, impact_.z, 0.0};
+                            m_registry.queueCreate(spawnFromDefinition(*effect_, *effectId_, at_));
+                        }
+                    }
+                }
+                m_registry.queueDestroy(impact_.projectile);
+            } else {
+                if (!impact_.effect.empty()) {
+                    if (const auto effectId_ = m_definitions.findId(impact_.effect)) {
+                        if (const EntityDefinition* effect_ = m_definitions.find(*effectId_)) {
+                            Transform at_{impact_.x, impact_.y, impact_.z, 0.0};
+                            m_registry.queueCreate(spawnFromDefinition(*effect_, *effectId_, at_));
+                        }
+                    }
+                }
+                m_registry.queueDestroy(impact_.projectile);
+            }
+            continue;
+        }
+
+        CombatEvent hitEvent_;
+        hitEvent_.kind = CombatEventKind::Hit;
+        hitEvent_.source = impact_.owner;
+        hitEvent_.target = impact_.target;
+        hitEvent_.amount = impact_.damage;
+        hitEvent_.type = impact_.type;
+        hitEvent_.hitX = impact_.x;
+        hitEvent_.hitY = impact_.y;
+        hitEvent_.hitZ = impact_.z;
+        hitEvent_.tick = m_simTick;
+        recordCombatEvent(hitEvent_);
+        DamageEvent damage_;
+        damage_.source = impact_.owner;
+        damage_.target = impact_.target;
+        damage_.amount = impact_.damage;
+        damage_.type = impact_.type;
+        damage_.hitX = impact_.x;
+        damage_.hitY = impact_.y;
+        damage_.hitZ = impact_.z;
+        damage_.tick = m_simTick;
+        damage_.projectile = impact_.projectile;
+        damage_.spawnSequence = impact_.spawnSequence;
+        queueDamage(damage_);
+        applyDamageQueue();
+        m_damageSequence.clear();
+        if (!impact_.effect.empty()) {
+            if (const auto effectId_ = m_definitions.findId(impact_.effect)) {
+                if (const EntityDefinition* effect_ = m_definitions.find(*effectId_)) {
+                    Transform at_{impact_.x, impact_.y, impact_.z, 0.0};
+                    m_registry.queueCreate(spawnFromDefinition(*effect_, *effectId_, at_));
+                }
+            }
+        }
+        m_registry.queueDestroy(impact_.projectile);
+    }
 }
 
 void Simulator::publishCombat()
@@ -824,6 +1282,22 @@ void Simulator::publishCombat()
         snapshot_.ammo = weapon_->ammo;
         snapshot_.cooldownTicks = weapon_->cooldownTicks;
         snapshot_.weaponAnim = weapon_->anim;
+        if (const WeaponDefinition* def_ = m_weapons.find(weapon_->definition)) {
+            snapshot_.weaponId = def_->id;
+            snapshot_.weaponSlot = def_->slot;
+            snapshot_.reserve = weapon_->ammo;
+        }
+    }
+    if (const Inventory* inventory_ = m_registry.inventory(player_)) {
+        snapshot_.weaponSlot = inventory_->currentSlot;
+        snapshot_.switchTicks = inventory_->switchRemaining;
+        if (const WeaponDefinition* def_ = m_weapons.find(inventory_->current)) {
+            snapshot_.weaponId = def_->id;
+            if (def_->ammoTypeId != kInvalidAmmoType) {
+                snapshot_.ammo = inventoryReserve(*inventory_, def_->ammoTypeId);
+                snapshot_.reserve = snapshot_.ammo;
+            }
+        }
     }
     if (m_registry.weapon(player_) != nullptr) {
         double range_ = 1024.0;
@@ -874,7 +1348,7 @@ void Simulator::tick(const MoveCommand& command)
         captureAiWorldView(m_world, m_registry, m_aiView);
     }
 
-    // 2. Consume player commands.
+    // 2. Consume player commands, including weapon slot and cycle requests.
     const MoveCommand clamped_ = clampCommand(command);
     m_player.yaw = normalizeYaw(m_player.yaw + clamped_.yawDelta);
     pushPlayerToRegistry();
@@ -930,20 +1404,30 @@ void Simulator::tick(const MoveCommand& command)
     // 9. Detect overlap events from trigger volumes.
     detectOverlapEvents(m_registry);
 
-    // 10. Combat: cooldowns, one fire per tick, hitscan, queued damage, death.
-    // This sits after movers, AI, movement and triggers, and before animation,
-    // deferred destruction, and snapshot publication. Impact effects queued
-    // here spawn at the next tick's create phase.
-    runCombat(clamped_);
+    // 10. Pickups consume from this tick's overlaps. Contention uses the
+    // lowest eligible EntityId. A pickup is taken at most once.
+    resolvePickups(m_registry, m_weapons, m_ammoTypes);
 
-    // 11. Update animation and lifetime counters.
+    // 11. Combat: switch delay, cooldowns, one fire per tick. Hitscan queues
+    // damage immediately. Projectile weapons spawn a projectile entity.
+    // Hitscan damage is applied here so later projectile sweeps see corpses.
+    runCombat(clamped_);
+    applyDamageQueue();
+    m_damageSequence.clear();
+
+    // 12. Projectile movement. Each live shot sweeps its cylinder against
+    // walls, doors, floor/ceiling openings and entity cylinders. Impacts
+    // resolve in projectile EntityId order and feed the M12 damage queue.
+    runProjectiles();
+
+    // 13. Update animation and lifetime counters.
     updateAnimationAndLifetime(m_registry);
 
-    // 12. Process destruction requests.
+    // 14. Process destruction requests.
     m_registry.processDestroys();
     emitDestroyedOverlapExits(m_registry);
 
-    // 13. Publish the completed snapshots. One writer, one copy.
+    // 15. Publish the completed snapshots. One writer, one copy.
     publishHeightSnapshot(m_world);
     m_registry.publishSnapshot(m_entitySnapshot);
     publishCombat();

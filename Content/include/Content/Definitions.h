@@ -38,6 +38,12 @@ struct DamageTypeLoadResult {
     std::vector<Diagnostic> diagnostics;
 };
 
+struct AmmoTypeLoadResult {
+    bool ok = false;
+    Simulation::AmmoTypeTable types;
+    std::vector<Diagnostic> diagnostics;
+};
+
 // Limits live in one place. The public header contains no JSON types.
 struct LoadLimits {
     int maxDepth = 64;
@@ -72,5 +78,19 @@ inline constexpr LoadLimits kDefaultLoadLimits{};
                                                        LoadLimits limits = kDefaultLoadLimits);
 [[nodiscard]] DamageTypeLoadResult loadDamageTypesFile(const std::filesystem::path& path,
                                                        LoadLimits limits = kDefaultLoadLimits);
+
+[[nodiscard]] AmmoTypeLoadResult loadAmmoTypesText(std::string_view text,
+                                                   std::string_view fileName = "<memory>",
+                                                   LoadLimits limits = kDefaultLoadLimits);
+[[nodiscard]] AmmoTypeLoadResult loadAmmoTypesFile(const std::filesystem::path& path,
+                                                   LoadLimits limits = kDefaultLoadLimits);
+
+// Cross-check weapon, pickup and ammo references after every table has
+// loaded. A failure is transactional: callers must discard the staged tables.
+[[nodiscard]] bool validateCombatReferences(const Simulation::DefinitionTable& definitions,
+                                            const Simulation::WeaponTable& weapons,
+                                            const Simulation::DamageTypeTable& damageTypes,
+                                            const Simulation::AmmoTypeTable& ammoTypes,
+                                            std::vector<Diagnostic>& diagnostics);
 
 } // namespace Content

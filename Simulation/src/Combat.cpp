@@ -94,6 +94,58 @@ void WeaponTable::resolveDamageTypes(const DamageTypeTable& types)
     }
 }
 
+void WeaponTable::resolveAmmoTypes(const AmmoTypeTable& types)
+{
+    for (WeaponDefinition& weapon_ : m_weapons) {
+        if (weapon_.ammoType.empty()) {
+            weapon_.ammoTypeId = kInvalidAmmoType;
+            continue;
+        }
+        if (const auto id_ = types.findId(weapon_.ammoType)) {
+            weapon_.ammoTypeId = *id_;
+        } else {
+            weapon_.ammoTypeId = kInvalidAmmoType;
+        }
+    }
+}
+
+void AmmoTypeTable::clear()
+{
+    m_types.clear();
+}
+
+bool AmmoTypeTable::add(AmmoTypeDefinition definition, std::string& error)
+{
+    error.clear();
+    if (!ammoTypeDefinitionValid(definition, error)) {
+        return false;
+    }
+    if (findId(definition.id)) {
+        error = std::format("duplicate ammo type '{}'", definition.id);
+        return false;
+    }
+    m_types.push_back(std::move(definition));
+    return true;
+}
+
+std::optional<AmmoTypeId> AmmoTypeTable::findId(std::string_view name) const
+{
+    for (std::size_t i_ = 0; i_ < m_types.size(); ++i_) {
+        if (m_types[i_].id == name) {
+            return static_cast<AmmoTypeId>(i_);
+        }
+    }
+    return std::nullopt;
+}
+
+const AmmoTypeDefinition* AmmoTypeTable::find(AmmoTypeId id) const
+{
+    if (id >= m_types.size()) {
+        return nullptr;
+    }
+    return &m_types[id];
+}
+
 bool healthDefValid(const HealthDef& definition, std::string& error)
 {
     error.clear();
@@ -112,7 +164,8 @@ bool weaponDefinitionValid(const WeaponDefinition& definition, std::string& erro
         error = "weapon id is empty";
         return false;
     }
-    if (!std::isfinite(definition.damage) || definition.damage <= 0.0 || definition.damage > 1.0e6) {
+    if (!std::isfinite(definition.damage) || definition.damage <= 0.0 ||
+        definition.damage > 1.0e6) {
         error = "weapon.damage is out of range";
         return false;
     }
@@ -138,6 +191,54 @@ bool weaponDefinitionValid(const WeaponDefinition& definition, std::string& erro
     }
     if (definition.fireTicks <= 0 || definition.fireTicks > 1024) {
         error = "weapon.fire_ticks is out of range";
+        return false;
+    }
+    if (definition.slot < 0 || definition.slot > 9) {
+        error = "weapon.slot is out of range";
+        return false;
+    }
+    if (definition.switchTicks < 0 || definition.switchTicks > 1'000'000) {
+        error = "weapon.switch_ticks is out of range";
+        return false;
+    }
+    if (definition.kind == WeaponKind::Projectile) {
+        if (!std::isfinite(definition.projectile.speed) || definition.projectile.speed <= 0.0 ||
+            definition.projectile.speed > 65536.0) {
+            error = "weapon.projectile.speed is out of range";
+            return false;
+        }
+        if (!std::isfinite(definition.projectile.radius) || definition.projectile.radius <= 0.0 ||
+            definition.projectile.radius > 1024.0) {
+            error = "weapon.projectile.radius is out of range";
+            return false;
+        }
+        if (!std::isfinite(definition.projectile.height) || definition.projectile.height <= 0.0 ||
+            definition.projectile.height > 1024.0) {
+            error = "weapon.projectile.height is out of range";
+            return false;
+        }
+        if (definition.projectile.lifetimeTicks <= 0 ||
+            definition.projectile.lifetimeTicks > 1'000'000) {
+            error = "weapon.projectile.lifetime_ticks is out of range";
+            return false;
+        }
+        if (definition.projectile.sprite.empty()) {
+            error = "weapon.projectile.sprite is empty";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ammoTypeDefinitionValid(const AmmoTypeDefinition& definition, std::string& error)
+{
+    error.clear();
+    if (definition.id.empty()) {
+        error = "ammo type id is empty";
+        return false;
+    }
+    if (definition.maximum <= 0 || definition.maximum > 1'000'000) {
+        error = "ammo type maximum is out of range";
         return false;
     }
     return true;

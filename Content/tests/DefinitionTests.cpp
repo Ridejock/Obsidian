@@ -8,6 +8,7 @@
 #include <Simulation/Simulator.h>
 
 #include <string>
+#include <vector>
 
 TEST(ValidDefinitionLoads)
 {
@@ -80,8 +81,9 @@ TEST(NonIntegralAndOutOfRangeCountsAreRejected)
 
 TEST(UnicodeEscapesAndStrictWhitespace)
 {
-    const Content::LoadResult unicode_ = Content::loadDefinitionsText(
-        "{ \"schema_version\": 1, \"id\": \"lamp_\\u0041\", \"components\": { \"visual\": { \"sprite\": \"LAMP\" } } }");
+    const Content::LoadResult unicode_ =
+        Content::loadDefinitionsText("{ \"schema_version\": 1, \"id\": \"lamp_\\u0041\", "
+                                     "\"components\": { \"visual\": { \"sprite\": \"LAMP\" } } }");
     CHECK(unicode_.ok);
     CHECK(unicode_.definitions.findId("lamp_A").has_value());
     std::string vt_ = "{ \"schema_version\": 1, \"id\": \"x\" }";
@@ -113,9 +115,8 @@ TEST(LoaderLimitsAreEnforced)
 
     limits_ = Content::LoadLimits{};
     limits_.maxDepth = 2;
-    const Content::LoadResult depth_ =
-        Content::loadDefinitionsText(R"([[[ { "schema_version": 1, "id": "x" } ]]])", "<memory>",
-                                     limits_);
+    const Content::LoadResult depth_ = Content::loadDefinitionsText(
+        R"([[[ { "schema_version": 1, "id": "x" } ]]])", "<memory>", limits_);
     CHECK(!depth_.ok);
 }
 
@@ -186,6 +187,342 @@ TEST(WeaponAndDamageTypeLoadsAreStrict)
         "damage_type": "bullet"
     })");
     CHECK(!negative_.ok);
+}
+
+TEST(AmmoTypesAndProjectileWeaponsAreStrict)
+{
+    const Content::AmmoTypeLoadResult ok_ = Content::loadAmmoTypesText(R"({
+        "schema_version": 1,
+        "ammo_types": [ { "id": "bullets", "maximum": 200 } ]
+    })");
+    CHECK(ok_.ok);
+    CHECK(ok_.types.findId("bullets").has_value());
+    const Content::AmmoTypeLoadResult negative_ = Content::loadAmmoTypesText(R"({
+        "schema_version": 1,
+        "ammo_types": [ { "id": "bullets", "maximum": -1 } ]
+    })");
+    CHECK(!negative_.ok);
+    CHECK_EQ(negative_.types.size(), 0u);
+    const Content::WeaponLoadResult rocket_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "rocket_launcher",
+        "kind": "projectile",
+        "damage": 40.0,
+        "range": 2048.0,
+        "cooldown_ticks": 45,
+        "starting_ammo": 5,
+        "damage_type": "generic",
+        "ammo_type": "rockets",
+        "slot": 2,
+        "switch_ticks": 18,
+        "projectile": {
+            "speed": 960.0,
+            "radius": 6.0,
+            "height": 12.0,
+            "lifetime_ticks": 240,
+            "sprite": "PROJ"
+        }
+    })");
+    CHECK(rocket_.ok);
+    const Content::WeaponLoadResult badSpeed_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "bad_rocket",
+        "kind": "projectile",
+        "damage": 40.0,
+        "range": 2048.0,
+        "cooldown_ticks": 45,
+        "starting_ammo": 5,
+        "damage_type": "generic",
+        "projectile": {
+            "speed": -4.0,
+            "lifetime_ticks": 240,
+            "sprite": "PROJ"
+        }
+    })");
+    CHECK(!badSpeed_.ok);
+    const Content::LoadResult pickup_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "health_pack",
+        "components": {
+            "trigger": { "radius": 16.0, "height": 32.0 },
+            "pickup": { "kind": "health", "amount": 25.0, "consume_when_full": false }
+        }
+    })");
+    CHECK(pickup_.ok);
+    const Content::LoadResult unknownPickup_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad_pack",
+        "components": {
+            "trigger": { "radius": 16.0, "height": 32.0 },
+            "pickup": { "kind": "health", "amount": 25.0, "extra": 1 }
+        }
+    })");
+    CHECK(!unknownPickup_.ok);
+}
+
+TEST(UnknownCombatReferencesAreRejected)
+{
+    const Content::DamageTypeLoadResult types_ = Content::loadDamageTypesText(R"({
+        "schema_version": 1,
+        "damage_types": ["bullet"]
+    })");
+    const Content::AmmoTypeLoadResult ammo_ = Content::loadAmmoTypesText(R"({
+        "schema_version": 1,
+        "ammo_types": [ { "id": "bullets", "maximum": 50 } ]
+    })");
+    const Content::WeaponLoadResult weapons_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "typo_pistol",
+        "damage": 12.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 80,
+        "damage_type": "bullet",
+        "ammo_type": "typo"
+    })");
+    CHECK(types_.ok);
+    CHECK(ammo_.ok);
+    CHECK(weapons_.ok);
+    std::vector<Content::Diagnostic> diagnostics_;
+    CHECK(!Content::validateCombatReferences(Simulation::DefinitionTable{}, weapons_.weapons,
+                                             types_.types, ammo_.types, diagnostics_));
+    CHECK(!diagnostics_.empty());
+
+    const Content::LoadResult pickup_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad_pack",
+        "components": {
+            "trigger": { "radius": 16.0, "height": 32.0 },
+            "pickup": { "kind": "ammo", "ammo_type": "missing", "ammo_amount": 5 }
+        }
+    })");
+    CHECK(pickup_.ok);
+    diagnostics_.clear();
+    CHECK(!Content::validateCombatReferences(pickup_.definitions, weapons_.weapons, types_.types,
+                                             ammo_.types, diagnostics_));
+}
+
+TEST(ContentFileTypesRejectUnknownFieldsAndUnresolvedReferences)
+{
+    const Content::WeaponLoadResult unknownWeapon_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "bad",
+        "damage": 12.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 40,
+        "damage_type": "bullet",
+        "extra": 1
+    })");
+    CHECK(!unknownWeapon_.ok);
+    CHECK(!unknownWeapon_.diagnostics.empty());
+
+    const Content::WeaponLoadResult unknownProjectile_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "bad_rocket",
+        "kind": "projectile",
+        "damage": 40.0,
+        "range": 2048.0,
+        "cooldown_ticks": 45,
+        "starting_ammo": 5,
+        "damage_type": "generic",
+        "projectile": {
+            "speed": 960.0,
+            "lifetime_ticks": 240,
+            "sprite": "PROJ",
+            "extra": 1
+        }
+    })");
+    CHECK(!unknownProjectile_.ok);
+
+    const Content::LoadResult unknownPickup_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad_pack",
+        "components": {
+            "trigger": { "radius": 16.0, "height": 32.0 },
+            "pickup": { "kind": "health", "amount": 25.0, "extra": 1 }
+        }
+    })");
+    CHECK(!unknownPickup_.ok);
+
+    const Content::LoadResult unknownAi_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad_ai",
+        "components": {
+            "ai": {
+                "sight_range": 256.0,
+                "fov_degrees": 90.0,
+                "alert_duration_ticks": 120,
+                "reaction_delay_ticks": 12,
+                "move_speed": 64.0,
+                "attack_range": 160.0,
+                "extra": 1
+            }
+        }
+    })");
+    CHECK(!unknownAi_.ok);
+
+    const Content::LoadResult unknownEntity_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad_entity",
+        "components": { "health": { "maximum": 20.0, "extra": 1 } }
+    })");
+    CHECK(!unknownEntity_.ok);
+
+    const Content::AmmoTypeLoadResult unknownAmmo_ = Content::loadAmmoTypesText(R"({
+        "schema_version": 1,
+        "ammo_types": [ { "id": "bullets", "maximum": 50, "extra": 1 } ]
+    })");
+    CHECK(!unknownAmmo_.ok);
+
+    const Content::DamageTypeLoadResult types_ = Content::loadDamageTypesText(R"({
+        "schema_version": 1,
+        "damage_types": ["bullet"]
+    })");
+    const Content::AmmoTypeLoadResult ammo_ = Content::loadAmmoTypesText(R"({
+        "schema_version": 1,
+        "ammo_types": [ { "id": "bullets", "maximum": 50 } ]
+    })");
+    CHECK(types_.ok);
+    CHECK(ammo_.ok);
+
+    const Content::WeaponLoadResult missingDamage_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "bad_damage_ref",
+        "damage": 12.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 10,
+        "damage_type": "missing"
+    })");
+    CHECK(missingDamage_.ok);
+    std::vector<Content::Diagnostic> diagnostics_;
+    CHECK(!Content::validateCombatReferences(Simulation::DefinitionTable{}, missingDamage_.weapons,
+                                             types_.types, ammo_.types, diagnostics_));
+
+    const Content::WeaponLoadResult missingAmmo_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "bad_ammo_ref",
+        "damage": 12.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 10,
+        "damage_type": "bullet",
+        "ammo_type": "missing"
+    })");
+    CHECK(missingAmmo_.ok);
+    diagnostics_.clear();
+    CHECK(!Content::validateCombatReferences(Simulation::DefinitionTable{}, missingAmmo_.weapons,
+                                             types_.types, ammo_.types, diagnostics_));
+
+    const Content::WeaponLoadResult overStart_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "fat_pistol",
+        "damage": 12.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 80,
+        "damage_type": "bullet",
+        "ammo_type": "bullets"
+    })");
+    CHECK(overStart_.ok);
+    diagnostics_.clear();
+    CHECK(!Content::validateCombatReferences(Simulation::DefinitionTable{}, overStart_.weapons,
+                                             types_.types, ammo_.types, diagnostics_));
+
+    const Content::LoadResult missingWeapon_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "guard",
+        "components": { "weapon": { "id": "missing_gun" } }
+    })");
+    CHECK(missingWeapon_.ok);
+    diagnostics_.clear();
+    CHECK(!Content::validateCombatReferences(missingWeapon_.definitions, missingAmmo_.weapons,
+                                             types_.types, ammo_.types, diagnostics_));
+
+    const Content::LoadResult missingPickupWeapon_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad_weapon_pack",
+        "components": {
+            "trigger": { "radius": 16.0, "height": 32.0 },
+            "pickup": { "kind": "weapon", "weapon": "missing_gun" }
+        }
+    })");
+    CHECK(missingPickupWeapon_.ok);
+    diagnostics_.clear();
+    CHECK(!Content::validateCombatReferences(missingPickupWeapon_.definitions, missingAmmo_.weapons,
+                                             types_.types, ammo_.types, diagnostics_));
+
+    const Content::LoadResult missingPickupAmmo_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad_ammo_pack",
+        "components": {
+            "trigger": { "radius": 16.0, "height": 32.0 },
+            "pickup": { "kind": "ammo", "ammo_type": "missing", "ammo_amount": 5 }
+        }
+    })");
+    CHECK(missingPickupAmmo_.ok);
+    diagnostics_.clear();
+    CHECK(!Content::validateCombatReferences(missingPickupAmmo_.definitions, missingAmmo_.weapons,
+                                             types_.types, ammo_.types, diagnostics_));
+
+    const Content::WeaponLoadResult missingEffect_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "sparkless",
+        "damage": 12.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 10,
+        "damage_type": "bullet",
+        "impact_effect": "missing_spark"
+    })");
+    CHECK(missingEffect_.ok);
+    diagnostics_.clear();
+    CHECK(!Content::validateCombatReferences(Simulation::DefinitionTable{}, missingEffect_.weapons,
+                                             types_.types, ammo_.types, diagnostics_));
+
+    const Content::WeaponLoadResult launcher_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "rocket_launcher",
+        "kind": "projectile",
+        "damage": 40.0,
+        "range": 2048.0,
+        "cooldown_ticks": 45,
+        "starting_ammo": 5,
+        "damage_type": "bullet",
+        "ammo_type": "bullets",
+        "projectile": {
+            "speed": 960.0,
+            "lifetime_ticks": 240,
+            "sprite": "PROJ"
+        }
+    })");
+    CHECK(launcher_.ok);
+    const Content::LoadResult mismatch_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad_rocket_pack",
+        "components": {
+            "trigger": { "radius": 16.0, "height": 32.0 },
+            "pickup": {
+                "kind": "weapon",
+                "weapon": "rocket_launcher",
+                "ammo_type": "rockets",
+                "ammo_amount": 5
+            }
+        }
+    })");
+    CHECK(mismatch_.ok);
+    const Content::AmmoTypeLoadResult rockets_ = Content::loadAmmoTypesText(R"({
+        "schema_version": 1,
+        "ammo_types": [
+            { "id": "bullets", "maximum": 50 },
+            { "id": "rockets", "maximum": 10 }
+        ]
+    })");
+    CHECK(rockets_.ok);
+    diagnostics_.clear();
+    CHECK(!Content::validateCombatReferences(mismatch_.definitions, launcher_.weapons, types_.types,
+                                             rockets_.types, diagnostics_));
 }
 
 TEST(AiDefinitionsAreStrictAndTransactional)

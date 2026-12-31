@@ -21,6 +21,9 @@ struct MoveCommand {
     bool run = false;
     bool use = false;
     bool fire = false;
+    // 1-9 selects that weapon slot. 0 means no slot request this tick.
+    int weaponSlot = 0;
+    bool cycleWeapon = false;
 };
 
 struct PlayerState {
