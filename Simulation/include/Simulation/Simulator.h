@@ -32,9 +32,6 @@ public:
 
     void setWorld(World world);
     [[nodiscard]] const World& world() const { return m_world; }
-    // Test seam for constructing blocked geometry after spawn. Production
-    // code never mutates the world through this accessor.
-    [[nodiscard]] World& debugWorld() { return m_world; }
     [[nodiscard]] const HeightSnapshot& snapshot() const { return m_world.snapshot; }
 
     void setDefinitions(DefinitionTable definitions);

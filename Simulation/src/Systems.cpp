@@ -61,7 +61,9 @@ void moveActor(World& world, EntityRegistry& registry, EntityId id, const Simula
             motion_->velocityY = 0.0;
         }
     }
-    if (motion_ != nullptr && registry.ai(id) == nullptr) {
+    const Health* health_ = registry.health(id);
+    const bool living_ = health_ == nullptr || health_->alive;
+    if (living_ && motion_ != nullptr && registry.ai(id) == nullptr) {
         applyScript(registry, id, *transform_, *motion_, dt);
     }
 

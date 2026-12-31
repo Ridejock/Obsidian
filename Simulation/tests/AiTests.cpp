@@ -151,14 +151,22 @@ Simulation::World raisedBarrier()
     return world_;
 }
 
-} // namespace
-
-TEST(ClosedDoorBlocksSightUntilOpenThenCloses)
+Simulation::World thinDoorWorld()
 {
-    Simulation::World world_ = Geom::twoRooms(0.0, 0.0, false);
-    world_.sectors[1].tag = 1;
+    Simulation::World world_;
+    world_.sectors.push_back({0.0, 128.0, 0});
+    world_.sectors.push_back({0.0, 0.0, 1});
+    world_.sectors.push_back({0.0, 128.0, 0});
+    Geom::addBox(world_, 0.0, 0.0, 240.0, 256.0, 0);
+    world_.segments[2] = Geom::wall(240.0, 256.0, 240.0, 0.0, 0, 1, false);
+    world_.segments.push_back(Geom::wall(240.0, 256.0, 272.0, 256.0, 1));
+    world_.segments.push_back(Geom::wall(272.0, 256.0, 272.0, 0.0, 1, 2, false));
+    world_.segments.push_back(Geom::wall(272.0, 0.0, 240.0, 0.0, 1));
+    world_.segments.push_back(Geom::wall(272.0, 256.0, 512.0, 256.0, 2));
+    world_.segments.push_back(Geom::wall(512.0, 256.0, 512.0, 0.0, 2));
+    world_.segments.push_back(Geom::wall(512.0, 0.0, 272.0, 0.0, 2));
     Simulation::Trigger trigger_;
-    trigger_.segment = 2;
+    trigger_.segment = 5;
     trigger_.kind = Simulation::TriggerKind::Use;
     trigger_.repeat = Simulation::RepeatMode::Repeatable;
     trigger_.action.kind = Simulation::ActionKind::DoorOpenWaitClose;
@@ -167,48 +175,60 @@ TEST(ClosedDoorBlocksSightUntilOpenThenCloses)
     trigger_.action.waitSeconds = 0.25;
     trigger_.action.manual = true;
     world_.triggers.push_back(trigger_);
-    Simulation::Simulator sim_ = makeAiSim(std::move(world_));
-    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    return world_;
+}
+
+} // namespace
+
+TEST(ClosedDoorBlocksSightUntilOpenThenCloses)
+{
+    Simulation::Simulator sim_ = makeAiSim(thinDoorWorld());
+    CHECK(sim_.spawn(320.0, 128.0, 180.0));
     Simulation::AiBrain brain_ = guardBrain();
     brain_.moveSpeed = 0.0;
-    const Simulation::EntityId guard_ = spawnGuard(sim_, 64.0, 128.0, 0.0, brain_);
+    Simulation::SpawnRequest guardSpawn_;
+    guardSpawn_.transform = {64.0, 128.0, 0.0, 0.0};
+    guardSpawn_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    guardSpawn_.motion = Simulation::Motion{};
+    guardSpawn_.motion->gravity = true;
+    Simulation::Health hp_;
+    hp_.maximum = 30.0;
+    hp_.current = 30.0;
+    guardSpawn_.health = hp_;
+    guardSpawn_.ai = brain_;
+    const Simulation::EntityId guard_ = sim_.spawnEntity(guardSpawn_);
     idle(sim_, 2);
     const Simulation::AiBrain* live_ = sim_.registry().ai(guard_);
+    const Simulation::Health* playerHealth_ = sim_.registry().health(sim_.playerId());
     CHECK(live_ != nullptr);
-    CHECK(live_->seesTarget);
+    CHECK(playerHealth_ != nullptr);
+    CHECK(playerHealth_->alive);
+    CHECK(!live_->seesTarget);
 
     Simulation::MoveCommand use_;
     use_.use = true;
     sim_.tick(use_);
-    bool opened_ = false;
+    bool sawOpenSight_ = false;
     for (int i_ = 0; i_ < 400; ++i_) {
         sim_.tick({});
-        if (sim_.world().sectors[1].ceilingHeight > 50.0) {
-            opened_ = true;
+        live_ = sim_.registry().ai(guard_);
+        playerHealth_ = sim_.registry().health(sim_.playerId());
+        CHECK(playerHealth_ != nullptr && playerHealth_->alive);
+        if (live_ != nullptr && live_->seesTarget && sim_.world().sectors[1].ceilingHeight > 50.0) {
+            sawOpenSight_ = true;
             break;
         }
     }
-    CHECK(opened_);
+    CHECK(sawOpenSight_);
 
-    Simulation::PlayerState player_ = sim_.player();
-    player_.x = 320.0;
-    player_.y = 128.0;
-    sim_.setPlayer(player_);
-    idle(sim_, 3);
-    live_ = sim_.registry().ai(guard_);
-    CHECK(live_ != nullptr);
-    CHECK(live_->seesTarget);
-
-    player_ = sim_.player();
-    player_.x = 200.0;
-    player_.y = 128.0;
-    sim_.setPlayer(player_);
     bool lostSight_ = false;
     for (int i_ = 0; i_ < 500; ++i_) {
         sim_.tick({});
         live_ = sim_.registry().ai(guard_);
-        if (live_ != nullptr && !live_->seesTarget &&
-            sim_.world().sectors[1].ceilingHeight < 8.0) {
+        playerHealth_ = sim_.registry().health(sim_.playerId());
+        CHECK(playerHealth_ != nullptr && playerHealth_->alive);
+        CHECK(sim_.player().x > 272.0);
+        if (live_ != nullptr && !live_->seesTarget && sim_.world().sectors[1].ceilingHeight < 8.0) {
             lostSight_ = true;
             break;
         }
@@ -523,47 +543,67 @@ TEST(AllyInLineOfFireBlocksAiShot)
 
 TEST(LostTargetWalksToLastKnownNotNewHiddenPosition)
 {
-    Simulation::Simulator sim_ = makeAiSim(Geom::closedRoom(512.0));
-    CHECK(sim_.spawn(120.0, 128.0, 0.0));
-    sim_.debugWorld().segments.push_back(Geom::wall(160.0, 24.0, 160.0, 488.0, 0, -1, true));
+    Simulation::Simulator sim_ = makeAiSim(thinDoorWorld());
+    CHECK(sim_.spawn(320.0, 128.0, 180.0));
+    Simulation::MoveCommand open_;
+    open_.use = true;
+    sim_.tick(open_);
+    for (int i_ = 0; i_ < 400; ++i_) {
+        sim_.tick({});
+        if (sim_.world().sectors[1].ceilingHeight > 50.0) {
+            break;
+        }
+    }
     Simulation::AiBrain brain_ = guardBrain();
     brain_.reactionDelayTicks = 0;
     brain_.attackRange = 20.0;
     brain_.alertDurationTicks = 80;
-    brain_.sightRange = 200.0;
-    const Simulation::EntityId guard_ = spawnGuard(sim_, 64.0, 128.0, 0.0, brain_);
+    brain_.sightRange = 400.0;
+    brain_.moveSpeed = 0.0;
+    Simulation::SpawnRequest guardSpawn_;
+    guardSpawn_.transform = {64.0, 128.0, 0.0, 0.0};
+    guardSpawn_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    guardSpawn_.motion = Simulation::Motion{};
+    guardSpawn_.motion->gravity = true;
+    guardSpawn_.ai = brain_;
+    const Simulation::EntityId guard_ = sim_.spawnEntity(guardSpawn_);
     idle(sim_, 6);
     const Simulation::AiBrain* live_ = sim_.registry().ai(guard_);
     CHECK(live_ != nullptr);
     CHECK(live_->seesTarget);
-    CHECK(std::abs(live_->lastKnownX - 120.0) < 1.0);
+    CHECK(std::abs(live_->lastKnownX - 320.0) < 1.0);
     CHECK(std::abs(live_->lastKnownY - 128.0) < 1.0);
 
+    bool hidden_ = false;
+    for (int i_ = 0; i_ < 400; ++i_) {
+        sim_.tick({});
+        live_ = sim_.registry().ai(guard_);
+        if (live_ != nullptr && !live_->seesTarget && sim_.world().sectors[1].ceilingHeight < 8.0) {
+            hidden_ = true;
+            break;
+        }
+    }
+    CHECK(hidden_);
     Simulation::PlayerState player_ = sim_.player();
-    player_.x = 220.0;
-    player_.y = 220.0;
+    player_.x = 400.0;
+    player_.y = 200.0;
     sim_.setPlayer(player_);
-    idle(sim_, 8);
+    idle(sim_, 2);
     live_ = sim_.registry().ai(guard_);
     CHECK(live_ != nullptr);
     CHECK(!live_->seesTarget);
     CHECK(live_->state == Simulation::AiState::Investigate);
-    CHECK(std::abs(live_->lastKnownX - 120.0) < 1.0);
+    CHECK(std::abs(live_->lastKnownX - 320.0) < 1.0);
     CHECK(std::abs(live_->lastKnownY - 128.0) < 1.0);
+    if (Simulation::AiBrain* mutableBrain_ = sim_.registry().ai(guard_)) {
+        mutableBrain_->moveSpeed = 80.0;
+    }
+    idle(sim_, 40);
     const Simulation::Transform* pose_ = sim_.registry().transform(guard_);
     CHECK(pose_ != nullptr);
-    const double toOld_ = std::hypot(pose_->x - 120.0, pose_->y - 128.0);
-    const double toNew_ = std::hypot(pose_->x - 220.0, pose_->y - 220.0);
+    const double toOld_ = std::hypot(pose_->x - 320.0, pose_->y - 128.0);
+    const double toNew_ = std::hypot(pose_->x - 400.0, pose_->y - 200.0);
     CHECK(toOld_ < toNew_);
-
-    player_ = sim_.player();
-    player_.x = 120.0;
-    player_.y = 128.0;
-    sim_.setPlayer(player_);
-    idle(sim_, 4);
-    live_ = sim_.registry().ai(guard_);
-    CHECK(live_->seesTarget);
-    CHECK(std::abs(live_->lastKnownX - 120.0) < 1.0);
 }
 
 TEST(ReversedAiDecisionOrderMatchesForwardHashes)
@@ -576,10 +616,14 @@ TEST(ReversedAiDecisionOrderMatchesForwardHashes)
         sim_.setAiProcessOrder(order);
         sim_.setAiShuffleSeed(seed);
         CHECK(sim_.spawn(128.0, 40.0, 90.0));
+        std::vector<Simulation::EntityId> guards_;
+        std::vector<Simulation::Transform> start_;
         for (int i_ = 0; i_ < 8; ++i_) {
             const double x_ = 40.0 + static_cast<double>(i_ % 4) * 18.0;
             const double y_ = 100.0 + static_cast<double>(i_ / 4) * 28.0;
-            (void)spawnGuard(sim_, x_, y_, 0.0);
+            const Simulation::EntityId id_ = spawnGuard(sim_, x_, y_, 0.0);
+            guards_.push_back(id_);
+            start_.push_back(*sim_.registry().transform(id_));
         }
         for (int i_ = 0; i_ < 300; ++i_) {
             Simulation::MoveCommand command_;
@@ -587,6 +631,15 @@ TEST(ReversedAiDecisionOrderMatchesForwardHashes)
             command_.strafe = (i_ % 17) == 0 ? 0.2 : 0.0;
             sim_.tick(command_);
         }
+        int moved_ = 0;
+        for (std::size_t i_ = 0; i_ < guards_.size(); ++i_) {
+            const Simulation::Transform* pose_ = sim_.registry().transform(guards_[i_]);
+            if (pose_ != nullptr &&
+                std::hypot(pose_->x - start_[i_].x, pose_->y - start_[i_].y) > 4.0) {
+                ++moved_;
+            }
+        }
+        CHECK(moved_ >= 6);
         return aiHash(sim_);
     };
     const std::uint64_t forward_ = run_(Simulation::AiProcessOrder::Forward, 1);
@@ -637,13 +690,39 @@ TEST(OverlapSeparationDoesNotPushThroughWalls)
     brain_.sightRange = 1.0;
     const Simulation::EntityId a_ = spawnGuard(sim_, 470.0, 256.0, 0.0, brain_);
     const Simulation::EntityId b_ = spawnGuard(sim_, 490.0, 256.0, 0.0, brain_);
-    idle(sim_, 4);
-    const Simulation::Transform* tb_ = sim_.registry().transform(b_);
-    CHECK(tb_ != nullptr);
-    CHECK(tb_->x + 16.0 <= 512.0 + 1.0e-3);
-    const Simulation::Transform* ta_ = sim_.registry().transform(a_);
-    CHECK(ta_ != nullptr);
-    CHECK(ta_->x + 16.0 <= 512.0 + 1.0e-3);
+    for (int i_ = 0; i_ < 8; ++i_) {
+        sim_.tick({});
+        const Simulation::Transform* ta_ = sim_.registry().transform(a_);
+        const Simulation::Transform* tb_ = sim_.registry().transform(b_);
+        CHECK(ta_ != nullptr && tb_ != nullptr);
+        CHECK(ta_->x + 16.0 <= 512.0 + 1.0e-3);
+        CHECK(tb_->x + 16.0 <= 512.0 + 1.0e-3);
+        CHECK(ta_->x - 16.0 >= -1.0e-3);
+        CHECK(tb_->x - 16.0 >= -1.0e-3);
+    }
+}
+
+TEST(NearWallGroupMoversStayInsideRoom)
+{
+    Simulation::Simulator sim_ = makeAiSim(Geom::closedRoom(512.0));
+    CHECK(sim_.spawn(64.0, 64.0, 0.0));
+    Simulation::AiBrain brain_ = guardBrain();
+    brain_.reactionDelayTicks = 0;
+    brain_.attackRange = 8.0;
+    const Simulation::EntityId a_ = spawnGuard(sim_, 470.0, 240.0, 0.0, brain_);
+    const Simulation::EntityId b_ = spawnGuard(sim_, 488.0, 256.0, 0.0, brain_);
+    const Simulation::EntityId c_ = spawnGuard(sim_, 470.0, 272.0, 0.0, brain_);
+    for (int i_ = 0; i_ < 60; ++i_) {
+        sim_.tick({});
+        for (Simulation::EntityId id_ : {a_, b_, c_}) {
+            const Simulation::Transform* pose_ = sim_.registry().transform(id_);
+            CHECK(pose_ != nullptr);
+            CHECK(pose_->x + 16.0 <= 512.0 + 1.0e-3);
+            CHECK(pose_->x - 16.0 >= -1.0e-3);
+            CHECK(pose_->y + 16.0 <= 512.0 + 1.0e-3);
+            CHECK(pose_->y - 16.0 >= -1.0e-3);
+        }
+    }
 }
 
 TEST(BodyEnteringLineCancelsAiShotWithoutAmmo)
@@ -657,25 +736,37 @@ TEST(BodyEnteringLineCancelsAiShotWithoutAmmo)
     idle(sim_, 10);
     const Simulation::Weapon* weapon_ = sim_.registry().weapon(guard_);
     CHECK(weapon_ != nullptr);
-    const int ammoBefore_ = weapon_->ammo;
-    CHECK(ammoBefore_ < 80);
+    CHECK(weapon_->ammo < 80);
 
+    // Wait until the guard is ready to fire again, then insert a blocker that
+    // starts off the line and moves into it after the AI decision.
+    while (sim_.registry().weapon(guard_)->cooldownTicks > 0) {
+        sim_.tick({});
+    }
     Simulation::SpawnRequest blocker_;
-    blocker_.transform = {160.0, 128.0, 0.0, 0.0};
+    blocker_.transform = {160.0, 168.0, 0.0, 0.0};
     blocker_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    blocker_.motion = Simulation::Motion{};
+    blocker_.motion->velocityY = -4800.0;
     Simulation::Health hp_;
     hp_.maximum = 30.0;
     hp_.current = 30.0;
     blocker_.health = hp_;
     const Simulation::EntityId ally_ = sim_.spawnEntity(blocker_);
-    const int ammoAtBlock_ = sim_.registry().weapon(guard_)->ammo;
-    idle(sim_, 20);
+    const int ammoBefore_ = sim_.registry().weapon(guard_)->ammo;
+    const int cooldownBefore_ = sim_.registry().weapon(guard_)->cooldownTicks;
+    CHECK_EQ(cooldownBefore_, 0);
+    sim_.tick({});
     weapon_ = sim_.registry().weapon(guard_);
     CHECK(weapon_ != nullptr);
-    CHECK_EQ(weapon_->ammo, ammoAtBlock_);
+    CHECK_EQ(weapon_->ammo, ammoBefore_);
+    CHECK_EQ(weapon_->cooldownTicks, 0);
     const Simulation::Health* allyHealth_ = sim_.registry().health(ally_);
     CHECK(allyHealth_ != nullptr);
     CHECK_EQ(allyHealth_->current, 30.0);
+    const Simulation::Transform* allyPose_ = sim_.registry().transform(ally_);
+    CHECK(allyPose_ != nullptr);
+    CHECK(std::abs(allyPose_->y - 128.0) < 20.0);
 }
 
 TEST(SlopedSightRayHitsCylinderVolume)
@@ -719,6 +810,80 @@ TEST(DeadCorpseKeepsGravityAndSettles)
     const Simulation::Transform* pose_ = sim_.registry().transform(guard_);
     CHECK(pose_ != nullptr);
     CHECK(pose_->z < 1.0);
+}
+
+TEST(DeadScriptedEnemyStopsPatrolling)
+{
+    Simulation::Simulator sim_ = makeAiSim(Geom::closedRoom(512.0));
+    CHECK(sim_.spawn(300.0, 300.0, 0.0));
+    Simulation::SpawnRequest request_;
+    request_.transform = {80.0, 80.0, 0.0, 0.0};
+    request_.collider = Simulation::Collider{12.0, 40.0, true, false};
+    request_.motion = Simulation::Motion{};
+    request_.motion->gravity = true;
+    Simulation::Health hp_;
+    hp_.maximum = 10.0;
+    hp_.current = 10.0;
+    request_.health = hp_;
+    Simulation::Script script_;
+    script_.kind = Simulation::ScriptKind::Patrol;
+    script_.speed = 80.0;
+    script_.points = {{80.0, 80.0}, {180.0, 80.0}};
+    request_.script = script_;
+    const Simulation::EntityId id_ = sim_.spawnEntity(request_);
+    idle(sim_, 20);
+    const Simulation::Transform* moving_ = sim_.registry().transform(id_);
+    CHECK(moving_ != nullptr);
+    CHECK(moving_->x > 82.0);
+    Simulation::Health* health_ = sim_.registry().health(id_);
+    CHECK(health_ != nullptr);
+    health_->alive = false;
+    health_->current = 0.0;
+    const double x_ = sim_.registry().transform(id_)->x;
+    const double y_ = sim_.registry().transform(id_)->y;
+    idle(sim_, 40);
+    const Simulation::Transform* pose_ = sim_.registry().transform(id_);
+    CHECK(pose_ != nullptr);
+    CHECK(std::abs(pose_->x - x_) < 1.0e-6);
+    CHECK(std::abs(pose_->y - y_) < 1.0e-6);
+}
+
+TEST(AiCaptureSkippedWithoutLiveAi)
+{
+    Simulation::Simulator sim_ = makeAiSim(Geom::closedRoom(256.0));
+    CHECK(sim_.spawn(64.0, 64.0, 0.0));
+    idle(sim_, 8);
+    CHECK_EQ(sim_.aiSnapshot().version, 0u);
+    (void)spawnGuard(sim_, 120.0, 120.0, 0.0);
+    idle(sim_, 2);
+    CHECK(sim_.aiSnapshot().version > 0u);
+}
+
+TEST(VerticalSeparationDoesNotPushStackedBodies)
+{
+    Simulation::Simulator sim_ = makeAiSim(Geom::closedRoom(512.0));
+    CHECK(sim_.spawn(64.0, 64.0, 0.0));
+    Simulation::AiBrain brain_ = guardBrain();
+    brain_.moveSpeed = 0.0;
+    brain_.sightRange = 1.0;
+    const Simulation::EntityId low_ = spawnGuard(sim_, 200.0, 200.0, 0.0, brain_);
+    const Simulation::EntityId high_ = spawnGuard(sim_, 208.0, 200.0, 0.0, brain_);
+    if (Simulation::Transform* pose_ = sim_.registry().transform(high_)) {
+        pose_->z = 80.0;
+    }
+    if (Simulation::Collider* body_ = sim_.registry().collider(high_)) {
+        body_->height = 20.0;
+    }
+    if (Simulation::Motion* motion_ = sim_.registry().motion(high_)) {
+        motion_->gravity = false;
+        motion_->grounded = false;
+    }
+    idle(sim_, 6);
+    const Simulation::Transform* lowPose_ = sim_.registry().transform(low_);
+    const Simulation::Transform* highPose_ = sim_.registry().transform(high_);
+    CHECK(lowPose_ != nullptr && highPose_ != nullptr);
+    CHECK(std::abs(lowPose_->x - 200.0) < 1.0e-6);
+    CHECK(std::abs(highPose_->x - 208.0) < 1.0e-6);
 }
 
 TEST(AiDefinitionRejectsNegativeAndNonFiniteValues)

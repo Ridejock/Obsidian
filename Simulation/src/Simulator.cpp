@@ -947,7 +947,9 @@ void Simulator::tick(const MoveCommand& command)
     publishHeightSnapshot(m_world);
     m_registry.publishSnapshot(m_entitySnapshot);
     publishCombat();
-    publishAi();
+    if (hasAi_) {
+        publishAi();
+    }
     pullPlayerFromRegistry();
     ++m_simTick;
 }

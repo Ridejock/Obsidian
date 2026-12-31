@@ -11,7 +11,8 @@ perception parameters, the current state, last known player position and
 fire intent. There is no virtual update and no behaviour tree.
 
 Dead enemies take no AI step. They do not chase, fire or perceive.
-Horizontal corpse velocity is cleared, and gravity still settles the body.
+Horizontal corpse velocity is cleared, gravity still settles the body, and
+dead scripted actors do not resume patrol.
 
 ## States and transitions
 
@@ -78,7 +79,8 @@ Every 120 Hz tick runs in this order:
    non-player bodies. Each result is stored and written back after the
    loop. Remaining overlaps are separated only when vertical ranges
    overlap, and the push uses `slideMove` so a body is not shoved through
-   a wall.
+   a wall. Entity-versus-entity depenetration also routes the push through
+   `slideMove` and reverts if the body would enter a wall.
 9. Record M10 crossing-trigger events for the next tick.
 10. Detect overlap events.
 11. Combat. Cooldowns advance. The player and then each enemy with fire
