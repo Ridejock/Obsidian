@@ -4,6 +4,7 @@
 #include <Simulation/Ai.h>
 
 #include <Simulation/Hitscan.h>
+#include <Simulation/Projectile.h>
 
 #include <algorithm>
 #include <cmath>
@@ -116,16 +117,14 @@ void steerFromSense(const AiSense& sense, const AiBrain& brain, const Transform&
     if (sense_.perception.seen) {
         goalX_ = sense_.perception.seenAt.x;
         goalY_ = sense_.perception.seenAt.y;
-        sense_.centerYaw =
-            yawToward(actor.transform.x, actor.transform.y, goalX_, goalY_);
-        sense_.clearShot = actor.hasWeapon &&
-                           hasClearShot(view, actor.id, actor.brain, sense_.perception.seenAt,
-                                        sense_.centerYaw);
+        sense_.centerYaw = yawToward(actor.transform.x, actor.transform.y, goalX_, goalY_);
+        sense_.clearShot =
+            actor.hasWeapon &&
+            hasClearShot(view, actor.id, actor.brain, sense_.perception.seenAt, sense_.centerYaw);
     } else if (actor.brain.hasLastKnown) {
         goalX_ = actor.brain.lastKnownX;
         goalY_ = actor.brain.lastKnownY;
-        sense_.centerYaw =
-            yawToward(actor.transform.x, actor.transform.y, goalX_, goalY_);
+        sense_.centerYaw = yawToward(actor.transform.x, actor.transform.y, goalX_, goalY_);
     } else {
         sense_.centerYaw = actor.transform.yaw;
     }
@@ -187,10 +186,10 @@ void decideFromSense(const AiSelfState& self, const AiSense& sense, AiIntent& in
         --intent.brain.alertRemaining;
     }
 
-    const double seenDist_ =
-        perception_.seen ? distanceXY(self.transform.x, self.transform.y, perception_.seenAt.x,
-                                      perception_.seenAt.y)
-                         : 0.0;
+    const double seenDist_ = perception_.seen
+                                 ? distanceXY(self.transform.x, self.transform.y,
+                                              perception_.seenAt.x, perception_.seenAt.y)
+                                 : 0.0;
     const bool inAttackRange_ =
         perception_.seen && seenDist_ <= intent.brain.attackRange + kYawEpsilon;
     const double faceYaw_ = perception_.seen ? sense.centerYaw : intent.yaw;
@@ -434,8 +433,23 @@ bool hasClearShot(const AiWorldView& view, EntityId observer, const AiBrain& bra
     query_.range = self_->shotRange;
     query_.shooter = observer;
     query_.contactTolerance = 1.0e-4;
-    const HitscanHit hit_ = traceHitscan(view.world, view.bodies, query_);
     (void)seenAt;
+    if (self_->projectileWeapon && self_->shotRadius > 0.0) {
+        ProjectileSweepQuery sweep_;
+        sweep_.originX = query_.originX;
+        sweep_.originY = query_.originY;
+        sweep_.originZ = query_.originZ - self_->shotHeight * 0.5;
+        const double rad_ = yaw * (std::numbers::pi / 180.0);
+        sweep_.dirX = std::cos(rad_);
+        sweep_.dirY = std::sin(rad_);
+        sweep_.distance = self_->shotRange;
+        sweep_.radius = self_->shotRadius;
+        sweep_.height = self_->shotHeight > 0.0 ? self_->shotHeight : 8.0;
+        sweep_.owner = observer;
+        sweep_.contactTolerance = 1.0e-4;
+        return projectileClearShot(view.world, view.bodies, sweep_, view.player);
+    }
+    const HitscanHit hit_ = traceHitscan(view.world, view.bodies, query_);
     return hit_.hit && hit_.target == view.player;
 }
 

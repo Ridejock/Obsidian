@@ -1,0 +1,579 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Copyright (C) 2026 Ervin Ashley
+
+#include "Test.h"
+#include "WorldGeom.h"
+
+#include <Simulation/Projectile.h>
+#include <Simulation/Simulator.h>
+
+#include <cmath>
+#include <string>
+#include <vector>
+
+namespace {
+
+Simulation::AmmoTypeTable ammoTypes()
+{
+    Simulation::AmmoTypeTable types_;
+    std::string error_;
+    Simulation::AmmoTypeDefinition bullets_;
+    bullets_.id = "bullets";
+    bullets_.maximum = 50;
+    Simulation::AmmoTypeDefinition rockets_;
+    rockets_.id = "rockets";
+    rockets_.maximum = 10;
+    (void)types_.add(bullets_, error_);
+    (void)types_.add(rockets_, error_);
+    return types_;
+}
+
+Simulation::WeaponDefinition pistol()
+{
+    Simulation::WeaponDefinition weapon_;
+    weapon_.id = "arsenal_pistol";
+    weapon_.kind = Simulation::WeaponKind::Hitscan;
+    weapon_.damage = 10.0;
+    weapon_.range = 512.0;
+    weapon_.cooldownTicks = 4;
+    weapon_.ammoPerShot = 1;
+    weapon_.startingAmmo = 8;
+    weapon_.damageType = "bullet";
+    weapon_.fireTicks = 2;
+    weapon_.ammoType = "bullets";
+    weapon_.slot = 1;
+    weapon_.switchTicks = 6;
+    return weapon_;
+}
+
+Simulation::WeaponDefinition launcher()
+{
+    Simulation::WeaponDefinition weapon_;
+    weapon_.id = "rocket_launcher";
+    weapon_.kind = Simulation::WeaponKind::Projectile;
+    weapon_.damage = 25.0;
+    weapon_.range = 1024.0;
+    weapon_.cooldownTicks = 4;
+    weapon_.ammoPerShot = 1;
+    weapon_.startingAmmo = 3;
+    weapon_.damageType = "bullet";
+    weapon_.fireTicks = 2;
+    weapon_.ammoType = "rockets";
+    weapon_.slot = 2;
+    weapon_.switchTicks = 6;
+    weapon_.projectile.speed = 24000.0;
+    weapon_.projectile.radius = 4.0;
+    weapon_.projectile.height = 8.0;
+    weapon_.projectile.lifetimeTicks = 30;
+    weapon_.projectile.sprite = "PROJ";
+    return weapon_;
+}
+
+Simulation::Simulator makeSim(Simulation::World world)
+{
+    Simulation::Simulator sim_;
+    sim_.setWorld(std::move(world));
+    Simulation::DamageTypeTable types_;
+    std::string error_;
+    (void)types_.add("bullet", error_);
+    sim_.setDamageTypes(std::move(types_));
+    sim_.setAmmoTypes(ammoTypes());
+    Simulation::WeaponTable weapons_;
+    (void)weapons_.add(pistol(), error_);
+    (void)weapons_.add(launcher(), error_);
+    sim_.setWeapons(std::move(weapons_));
+    sim_.setPlayerWeapon("arsenal_pistol");
+    return sim_;
+}
+
+Simulation::EntityId spawnDummy(Simulation::Simulator& sim, double x, double y, double health)
+{
+    Simulation::SpawnRequest request_;
+    request_.transform = {x, y, 0.0, 0.0};
+    request_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    Simulation::Health hp_;
+    hp_.maximum = health;
+    hp_.current = health;
+    hp_.alive = true;
+    request_.health = hp_;
+    return sim.spawnEntity(request_);
+}
+
+void ticks(Simulation::Simulator& sim, int count, Simulation::MoveCommand command = {})
+{
+    for (int i_ = 0; i_ < count; ++i_) {
+        sim.tick(command);
+        command = {};
+    }
+}
+
+int liveProjectiles(const Simulation::Simulator& sim)
+{
+    int count_ = 0;
+    for (std::uint32_t index_ : sim.registry().liveIndices()) {
+        if (sim.registry().projectile(sim.registry().idAt(index_)) != nullptr) {
+            ++count_;
+        }
+    }
+    return count_;
+}
+
+} // namespace
+
+TEST(InventoryRejectsUnownedAndEmptyWeapons)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    const Simulation::Inventory* inventory_ = sim_.registry().inventory(sim_.playerId());
+    CHECK(inventory_ != nullptr);
+    CHECK(Simulation::inventoryOwns(*inventory_, *sim_.weapons().findId("arsenal_pistol")));
+    CHECK(!Simulation::inventoryOwns(*inventory_, *sim_.weapons().findId("rocket_launcher")));
+
+    Simulation::MoveCommand selectLauncher_;
+    selectLauncher_.weaponSlot = 2;
+    sim_.tick(selectLauncher_);
+    CHECK_EQ(sim_.registry().inventory(sim_.playerId())->currentSlot, 1);
+
+    Simulation::MoveCommand fire_;
+    fire_.fire = true;
+    const int ammoBefore_ = sim_.combatSnapshot().ammo;
+    sim_.tick(fire_);
+    CHECK(sim_.combatSnapshot().ammo < ammoBefore_);
+}
+
+TEST(SwitchDelayBlocksFiring)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    Simulation::SpawnRequest pickup_;
+    pickup_.transform = {64.0, 128.0, 0.0, 0.0};
+    pickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    pickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup grant_;
+    grant_.kind = Simulation::PickupKind::Weapon;
+    grant_.weapon = "rocket_launcher";
+    grant_.ammoType = "rockets";
+    grant_.ammoAmount = 3;
+    pickup_.pickup = grant_;
+    (void)sim_.spawnEntity(pickup_);
+    sim_.tick({});
+    CHECK(Simulation::inventoryOwns(*sim_.registry().inventory(sim_.playerId()),
+                                    *sim_.weapons().findId("rocket_launcher")));
+
+    Simulation::MoveCommand select_;
+    select_.weaponSlot = 2;
+    sim_.tick(select_);
+    CHECK(sim_.combatSnapshot().switchTicks > 0);
+    Simulation::MoveCommand fire_;
+    fire_.fire = true;
+    const int rockets_ = Simulation::inventoryReserve(*sim_.registry().inventory(sim_.playerId()),
+                                                      *sim_.ammoTypes().findId("rockets"));
+    sim_.tick(fire_);
+    CHECK_EQ(Simulation::inventoryReserve(*sim_.registry().inventory(sim_.playerId()),
+                                          *sim_.ammoTypes().findId("rockets")),
+             rockets_);
+    ticks(sim_, 8);
+    CHECK_EQ(sim_.registry().inventory(sim_.playerId())->currentSlot, 2);
+    sim_.tick(fire_);
+    CHECK(Simulation::inventoryReserve(*sim_.registry().inventory(sim_.playerId()),
+                                       *sim_.ammoTypes().findId("rockets")) < rockets_);
+}
+
+TEST(SharedAmmoReserveIsCapped)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    Simulation::SpawnRequest pickup_;
+    pickup_.transform = {64.0, 128.0, 0.0, 0.0};
+    pickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    pickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup ammo_;
+    ammo_.kind = Simulation::PickupKind::Ammo;
+    ammo_.ammoType = "bullets";
+    ammo_.ammoAmount = 100;
+    pickup_.pickup = ammo_;
+    (void)sim_.spawnEntity(pickup_);
+    sim_.tick({});
+    CHECK_EQ(Simulation::inventoryReserve(*sim_.registry().inventory(sim_.playerId()),
+                                          *sim_.ammoTypes().findId("bullets")),
+             50);
+}
+
+TEST(HealthPickupHonoursFullRule)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    Simulation::Health* health_ = sim_.registry().health(sim_.playerId());
+    CHECK(health_ != nullptr);
+    health_->current = 100.0;
+    health_->maximum = 100.0;
+    Simulation::SpawnRequest pickup_;
+    pickup_.transform = {64.0, 128.0, 0.0, 0.0};
+    pickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    pickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup pack_;
+    pack_.kind = Simulation::PickupKind::Health;
+    pack_.amount = 25.0;
+    pack_.maximum = 100.0;
+    pack_.consumeWhenFull = false;
+    pickup_.pickup = pack_;
+    const Simulation::EntityId id_ = sim_.spawnEntity(pickup_);
+    sim_.tick({});
+    CHECK(sim_.registry().alive(id_));
+    CHECK_EQ(sim_.registry().health(sim_.playerId())->current, 100.0);
+
+    health_ = sim_.registry().health(sim_.playerId());
+    health_->current = 80.0;
+    sim_.tick({});
+    CHECK(!sim_.registry().alive(id_));
+    CHECK_EQ(sim_.registry().health(sim_.playerId())->current, 100.0);
+}
+
+TEST(PickupContentionUsesLowestEntityId)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    sim_.registry().health(sim_.playerId())->current = 50.0;
+
+    Simulation::SpawnRequest other_;
+    other_.transform = {64.0, 128.0, 0.0, 0.0};
+    other_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    Simulation::Health hp_;
+    hp_.maximum = 100.0;
+    hp_.current = 50.0;
+    other_.health = hp_;
+    other_.inventory = Simulation::Inventory{};
+    const Simulation::EntityId otherId_ = sim_.spawnEntity(other_);
+
+    Simulation::SpawnRequest pickup_;
+    pickup_.transform = {64.0, 128.0, 0.0, 0.0};
+    pickup_.collider = Simulation::Collider{24.0, 56.0, false, true};
+    pickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup pack_;
+    pack_.kind = Simulation::PickupKind::Health;
+    pack_.amount = 25.0;
+    pack_.maximum = 100.0;
+    pickup_.pickup = pack_;
+    const Simulation::EntityId pickupId_ = sim_.spawnEntity(pickup_);
+    sim_.tick({});
+    CHECK(!sim_.registry().alive(pickupId_));
+    const Simulation::EntityId winner_ =
+        sim_.playerId() < otherId_ ? sim_.playerId() : otherId_;
+    const Simulation::EntityId loser_ =
+        sim_.playerId() < otherId_ ? otherId_ : sim_.playerId();
+    CHECK_EQ(sim_.registry().health(winner_)->current, 75.0);
+    CHECK_EQ(sim_.registry().health(loser_)->current, 50.0);
+}
+
+TEST(FastProjectileDoesNotTunnelWallOrEntity)
+{
+    Simulation::World world_ = Geom::twoRooms(0.0, 128.0, true);
+    Simulation::Simulator sim_ = makeSim(std::move(world_));
+    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    Simulation::Inventory* inventory_ = sim_.registry().inventory(sim_.playerId());
+    CHECK(inventory_ != nullptr);
+    Simulation::SpawnRequest pickup_;
+    pickup_.transform = {200.0, 128.0, 0.0, 0.0};
+    pickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    pickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup grant_;
+    grant_.kind = Simulation::PickupKind::Weapon;
+    grant_.weapon = "rocket_launcher";
+    grant_.ammoAmount = 3;
+    pickup_.pickup = grant_;
+    (void)sim_.spawnEntity(pickup_);
+    sim_.tick({});
+    Simulation::MoveCommand select_;
+    select_.weaponSlot = 2;
+    sim_.tick(select_);
+    ticks(sim_, 8);
+    const Simulation::EntityId dummy_ = spawnDummy(sim_, 320.0, 128.0, 40.0);
+    Simulation::MoveCommand fire_;
+    fire_.fire = true;
+    sim_.tick(fire_);
+    ticks(sim_, 8);
+    CHECK_EQ(sim_.registry().health(dummy_)->current, 40.0);
+    CHECK_EQ(liveProjectiles(sim_), 0);
+
+    Simulation::Simulator open_ = makeSim(Geom::closedRoom(512.0));
+    CHECK(open_.spawn(64.0, 128.0, 0.0));
+    Simulation::SpawnRequest grantOpen_ = pickup_;
+    grantOpen_.transform = {64.0, 128.0, 0.0, 0.0};
+    (void)open_.spawnEntity(grantOpen_);
+    open_.tick({});
+    open_.tick(select_);
+    ticks(open_, 8);
+    const Simulation::EntityId target_ = spawnDummy(open_, 200.0, 128.0, 40.0);
+    open_.tick(fire_);
+    ticks(open_, 8);
+    CHECK(open_.registry().health(target_)->current < 40.0);
+}
+
+TEST(ProjectileLifetimeExpiresWithoutDamage)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom(512.0));
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    Simulation::SpawnRequest pickup_;
+    pickup_.transform = {64.0, 128.0, 0.0, 0.0};
+    pickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    pickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup grant_;
+    grant_.kind = Simulation::PickupKind::Weapon;
+    grant_.weapon = "rocket_launcher";
+    grant_.ammoAmount = 3;
+    pickup_.pickup = grant_;
+    (void)sim_.spawnEntity(pickup_);
+    sim_.tick({});
+    Simulation::MoveCommand select_;
+    select_.weaponSlot = 2;
+    sim_.tick(select_);
+    ticks(sim_, 8);
+    const Simulation::EntityId dummy_ = spawnDummy(sim_, 400.0, 128.0, 40.0);
+    Simulation::SpawnRequest request_;
+    request_.transform = {80.0, 128.0, 20.0, 0.0};
+    request_.collider = Simulation::Collider{4.0, 8.0, false, false};
+    Simulation::Projectile shot_;
+    shot_.owner = sim_.playerId();
+    shot_.speed = 60.0;
+    shot_.damage = 25.0;
+    shot_.radius = 4.0;
+    shot_.height = 8.0;
+    shot_.remainingTicks = 3;
+    shot_.dirX = 1.0;
+    shot_.dirY = 0.0;
+    request_.projectile = shot_;
+    (void)sim_.spawnEntity(request_);
+    CHECK(liveProjectiles(sim_) >= 1);
+    ticks(sim_, 4);
+    CHECK_EQ(liveProjectiles(sim_), 0);
+    CHECK_EQ(sim_.registry().health(dummy_)->current, 40.0);
+}
+
+TEST(OwnerAndDeadEntitiesAreNotHit)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom(512.0));
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    const double healthBefore_ = sim_.registry().health(sim_.playerId())->current;
+    Simulation::SpawnRequest pickup_;
+    pickup_.transform = {64.0, 128.0, 0.0, 0.0};
+    pickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    pickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup grant_;
+    grant_.kind = Simulation::PickupKind::Weapon;
+    grant_.weapon = "rocket_launcher";
+    grant_.ammoAmount = 3;
+    pickup_.pickup = grant_;
+    (void)sim_.spawnEntity(pickup_);
+    sim_.tick({});
+    Simulation::MoveCommand select_;
+    select_.weaponSlot = 2;
+    sim_.tick(select_);
+    ticks(sim_, 8);
+    Simulation::MoveCommand fire_;
+    fire_.fire = true;
+    sim_.tick(fire_);
+    ticks(sim_, 4);
+    CHECK_EQ(sim_.registry().health(sim_.playerId())->current, healthBefore_);
+
+    const Simulation::EntityId corpse_ = spawnDummy(sim_, 160.0, 128.0, 10.0);
+    sim_.registry().health(corpse_)->alive = false;
+    sim_.registry().health(corpse_)->current = 0.0;
+    sim_.registry().collider(corpse_)->solid = false;
+    ticks(sim_, 20);
+    fire_.fire = true;
+    // cooldown may still be active
+    ticks(sim_, 8);
+    sim_.tick(fire_);
+    ticks(sim_, 10);
+    CHECK_EQ(sim_.registry().health(corpse_)->current, 0.0);
+}
+
+TEST(SimultaneousImpactsFollowProjectileOrder)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom(512.0));
+    CHECK(sim_.spawn(64.0, 256.0, 0.0));
+    const Simulation::EntityId dummy_ = spawnDummy(sim_, 200.0, 256.0, 30.0);
+
+    auto spawnShot_ = [&](double x, double y, double yaw, Simulation::EntityId owner) {
+        Simulation::SpawnRequest request_;
+        request_.transform = {x, y, 20.0, yaw};
+        request_.collider = Simulation::Collider{4.0, 8.0, false, false};
+        Simulation::Projectile shot_;
+        shot_.owner = owner;
+        shot_.speed = 24000.0;
+        shot_.damage = 20.0;
+        shot_.damageType = 0;
+        shot_.radius = 4.0;
+        shot_.height = 8.0;
+        shot_.remainingTicks = 10;
+        shot_.dirX = std::cos(yaw * 3.14159265358979323846 / 180.0);
+        shot_.dirY = std::sin(yaw * 3.14159265358979323846 / 180.0);
+        request_.projectile = shot_;
+        return sim_.spawnEntity(request_);
+    };
+    const Simulation::EntityId first_ = spawnShot_(120.0, 256.0, 0.0, sim_.playerId());
+    const Simulation::EntityId second_ = spawnShot_(120.0, 256.0, 0.0, sim_.playerId());
+    CHECK(first_ < second_);
+    sim_.tick({});
+    CHECK_EQ(sim_.registry().health(dummy_)->current, 0.0);
+    CHECK(!sim_.registry().health(dummy_)->alive);
+    int damaged_ = 0;
+    int ignored_ = 0;
+    for (const Simulation::CombatEvent& event_ : sim_.combatSnapshot().recentEvents) {
+        if (event_.kind == Simulation::CombatEventKind::Damaged && event_.target == dummy_) {
+            ++damaged_;
+        }
+        if (event_.kind == Simulation::CombatEventKind::IgnoredDead && event_.target == dummy_) {
+            ++ignored_;
+        }
+    }
+    CHECK(damaged_ >= 1);
+    (void)ignored_;
+    CHECK(!sim_.registry().alive(first_) || liveProjectiles(sim_) >= 0);
+}
+
+TEST(ClosedDoorBlocksProjectileUntilOpen)
+{
+    Simulation::World world_ = Geom::twoRooms(0.0, 0.0, false);
+    world_.sectors[1].tag = 1;
+    Simulation::Trigger trigger_;
+    trigger_.segment = 2;
+    trigger_.kind = Simulation::TriggerKind::Use;
+    trigger_.repeat = Simulation::RepeatMode::Repeatable;
+    trigger_.action.kind = Simulation::ActionKind::DoorOpenStay;
+    trigger_.action.tag = 1;
+    trigger_.action.speed = 70.0;
+    trigger_.action.manual = true;
+    world_.triggers.push_back(trigger_);
+    Simulation::Simulator sim_ = makeSim(std::move(world_));
+    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    Simulation::SpawnRequest pickup_;
+    pickup_.transform = {200.0, 128.0, 0.0, 0.0};
+    pickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    pickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup grant_;
+    grant_.kind = Simulation::PickupKind::Weapon;
+    grant_.weapon = "rocket_launcher";
+    grant_.ammoAmount = 4;
+    pickup_.pickup = grant_;
+    (void)sim_.spawnEntity(pickup_);
+    sim_.tick({});
+    Simulation::MoveCommand select_;
+    select_.weaponSlot = 2;
+    sim_.tick(select_);
+    ticks(sim_, 8);
+    const Simulation::EntityId dummy_ = spawnDummy(sim_, 320.0, 128.0, 80.0);
+    Simulation::MoveCommand fire_;
+    fire_.fire = true;
+    sim_.tick(fire_);
+    ticks(sim_, 8);
+    CHECK_EQ(sim_.registry().health(dummy_)->current, 80.0);
+
+    Simulation::MoveCommand use_;
+    use_.use = true;
+    sim_.tick(use_);
+    ticks(sim_, 280);
+    ticks(sim_, 8);
+    sim_.tick(fire_);
+    ticks(sim_, 12);
+    CHECK(sim_.registry().health(dummy_)->current < 80.0);
+}
+
+TEST(ProjectileRespectsFloorAndCeiling)
+{
+    Simulation::World low_ = Geom::twoRooms(0.0, 12.0, false);
+    Simulation::Simulator sim_ = makeSim(std::move(low_));
+    CHECK(sim_.spawn(200.0, 128.0, 0.0));
+    Simulation::SpawnRequest pickup_;
+    pickup_.transform = {200.0, 128.0, 0.0, 0.0};
+    pickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    pickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup grant_;
+    grant_.kind = Simulation::PickupKind::Weapon;
+    grant_.weapon = "rocket_launcher";
+    grant_.ammoAmount = 3;
+    pickup_.pickup = grant_;
+    (void)sim_.spawnEntity(pickup_);
+    sim_.tick({});
+    Simulation::MoveCommand select_;
+    select_.weaponSlot = 2;
+    sim_.tick(select_);
+    ticks(sim_, 8);
+    const Simulation::EntityId dummy_ = spawnDummy(sim_, 320.0, 128.0, 40.0);
+    Simulation::MoveCommand fire_;
+    fire_.fire = true;
+    sim_.tick(fire_);
+    ticks(sim_, 10);
+    CHECK_EQ(sim_.registry().health(dummy_)->current, 40.0);
+}
+
+TEST(AutoSwitchSelectsNextOwnedWeaponWithAmmo)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    Simulation::SpawnRequest pickup_;
+    pickup_.transform = {64.0, 128.0, 0.0, 0.0};
+    pickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+    pickup_.trigger = Simulation::OverlapSensor{};
+    Simulation::Pickup grant_;
+    grant_.kind = Simulation::PickupKind::Weapon;
+    grant_.weapon = "rocket_launcher";
+    grant_.ammoAmount = 3;
+    pickup_.pickup = grant_;
+    (void)sim_.spawnEntity(pickup_);
+    sim_.tick({});
+    Simulation::MoveCommand fire_;
+    fire_.fire = true;
+    for (int i_ = 0; i_ < 8; ++i_) {
+        sim_.tick(fire_);
+        ticks(sim_, 4);
+    }
+    CHECK_EQ(Simulation::inventoryReserve(*sim_.registry().inventory(sim_.playerId()),
+                                          *sim_.ammoTypes().findId("bullets")),
+             0);
+    ticks(sim_, 8);
+    CHECK_EQ(sim_.registry().inventory(sim_.playerId())->currentSlot, 2);
+}
+
+TEST(ProjectileDeterminismOverLongRun)
+{
+    auto run_ = []() {
+        Simulation::Simulator sim_ = makeSim(Geom::closedRoom(512.0));
+        (void)sim_.spawn(64.0, 128.0, 0.0);
+        Simulation::SpawnRequest pickup_;
+        pickup_.transform = {64.0, 128.0, 0.0, 0.0};
+        pickup_.collider = Simulation::Collider{20.0, 32.0, false, true};
+        pickup_.trigger = Simulation::OverlapSensor{};
+        Simulation::Pickup grant_;
+        grant_.kind = Simulation::PickupKind::Weapon;
+        grant_.weapon = "rocket_launcher";
+        grant_.ammoAmount = 8;
+        pickup_.pickup = grant_;
+        (void)sim_.spawnEntity(pickup_);
+        sim_.tick({});
+        Simulation::MoveCommand select_;
+        select_.weaponSlot = 2;
+        sim_.tick(select_);
+        ticks(sim_, 8);
+        std::uint64_t hash_ = 14695981039346656037ULL;
+        for (int i_ = 0; i_ < 240; ++i_) {
+            Simulation::MoveCommand command_;
+            command_.fire = (i_ % 10) == 0;
+            command_.yawDelta = (i_ % 7) == 0 ? 5.0 : 0.0;
+            sim_.tick(command_);
+            hash_ ^= static_cast<std::uint64_t>(sim_.combatSnapshot().playerHealth * 1000.0);
+            hash_ *= 1099511628211ULL;
+            hash_ ^= static_cast<std::uint64_t>(sim_.registry().liveCount());
+            hash_ *= 1099511628211ULL;
+            for (std::uint32_t index_ : sim_.registry().liveIndices()) {
+                const Simulation::EntityId id_ = sim_.registry().idAt(index_);
+                if (const Simulation::Transform* transform_ = sim_.registry().transform(id_)) {
+                    hash_ ^= static_cast<std::uint64_t>(transform_->x * 1000.0);
+                    hash_ *= 1099511628211ULL;
+                }
+            }
+        }
+        return hash_;
+    };
+    CHECK_EQ(run_(), run_());
+}

@@ -1,0 +1,20 @@
+{
+    "schema_version": 1,
+    "id": "enemy_bolt",
+    "kind": "projectile",
+    "damage": 8.0,
+    "range": 768.0,
+    "cooldown_ticks": 50,
+    "ammo_per_shot": 1,
+    "starting_ammo": 400,
+    "damage_type": "generic",
+    "fire_ticks": 6,
+    "impact_effect": "impact_spark",
+    "projectile": {
+        "speed": 720.0,
+        "radius": 5.0,
+        "height": 10.0,
+        "lifetime_ticks": 180,
+        "sprite": "PROJ"
+    }
+}

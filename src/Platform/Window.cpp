@@ -62,7 +62,8 @@ struct Window::Impl {
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
             closeRequested = true;
         }
-        if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+        if (event.type == SDL_EVENT_WINDOW_RESIZED ||
+            event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
             event.type == SDL_EVENT_WINDOW_EXPOSED || event.type == SDL_EVENT_WINDOW_RESTORED) {
             redrawRequested = true;
         }
@@ -89,7 +90,7 @@ struct Window::Impl {
                 pointer_.wheelY = event.wheel.y;
             } else {
                 pointer_.kind = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? PointerKind::ButtonDown
-                                                                         : PointerKind::ButtonUp;
+                                                                          : PointerKind::ButtonUp;
                 pointer_.x = static_cast<int>(event.button.x);
                 pointer_.y = static_cast<int>(event.button.y);
                 pointer_.button = static_cast<int>(event.button.button);
@@ -208,6 +209,36 @@ struct Window::Impl {
             case SDLK_J:
                 mapped_ = Key::J;
                 break;
+            case SDLK_Q:
+                mapped_ = Key::Q;
+                break;
+            case SDLK_1:
+                mapped_ = Key::Digit1;
+                break;
+            case SDLK_2:
+                mapped_ = Key::Digit2;
+                break;
+            case SDLK_3:
+                mapped_ = Key::Digit3;
+                break;
+            case SDLK_4:
+                mapped_ = Key::Digit4;
+                break;
+            case SDLK_5:
+                mapped_ = Key::Digit5;
+                break;
+            case SDLK_6:
+                mapped_ = Key::Digit6;
+                break;
+            case SDLK_7:
+                mapped_ = Key::Digit7;
+                break;
+            case SDLK_8:
+                mapped_ = Key::Digit8;
+                break;
+            case SDLK_9:
+                mapped_ = Key::Digit9;
+                break;
             default:
                 break;
             }
@@ -249,8 +280,7 @@ struct Window::Impl {
     }
 };
 
-Window::Window(const WindowConfig& config)
-    : m_impl(std::make_unique<Impl>())
+Window::Window(const WindowConfig& config) : m_impl(std::make_unique<Impl>())
 {
     if (config.width <= 0 || config.height <= 0) {
         throw std::runtime_error("Window size must be positive");
@@ -437,9 +467,9 @@ bool Window::draw(const RasterForge::Framebuffer& framebuffer)
     }
 
     m_impl->ensureTexture(framebuffer.width(), framebuffer.height());
-    checkSdl(SDL_UpdateTexture(m_impl->texture, nullptr, framebuffer.pixels(),
-                               framebuffer.pitchBytes()),
-             "SDL_UpdateTexture failed");
+    checkSdl(
+        SDL_UpdateTexture(m_impl->texture, nullptr, framebuffer.pixels(), framebuffer.pitchBytes()),
+        "SDL_UpdateTexture failed");
     checkSdl(SDL_SetRenderDrawColor(m_impl->renderer, 0, 0, 0, 255),
              "SDL_SetRenderDrawColor failed");
     checkSdl(SDL_RenderClear(m_impl->renderer), "SDL_RenderClear failed");
@@ -496,9 +526,9 @@ bool Window::presentTimed(const RasterForge::Framebuffer& framebuffer, PresentTi
 
     m_impl->ensureTexture(framebuffer.width(), framebuffer.height());
     const auto uploadStart_ = std::chrono::steady_clock::now();
-    checkSdl(SDL_UpdateTexture(m_impl->texture, nullptr, framebuffer.pixels(),
-                               framebuffer.pitchBytes()),
-             "SDL_UpdateTexture failed");
+    checkSdl(
+        SDL_UpdateTexture(m_impl->texture, nullptr, framebuffer.pixels(), framebuffer.pitchBytes()),
+        "SDL_UpdateTexture failed");
     timing.uploadMs =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - uploadStart_)
             .count();
@@ -509,8 +539,8 @@ bool Window::presentTimed(const RasterForge::Framebuffer& framebuffer, PresentTi
     checkSdl(SDL_RenderClear(m_impl->renderer), "SDL_RenderClear failed");
     checkSdl(SDL_RenderTexture(m_impl->renderer, m_impl->texture, nullptr, nullptr),
              "SDL_RenderTexture failed");
-    timing.compositeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
-                                                                  compositeStart_)
+    timing.compositeMs = std::chrono::duration<double, std::milli>(
+                             std::chrono::steady_clock::now() - compositeStart_)
                              .count();
 
     const auto presentStart_ = std::chrono::steady_clock::now();

@@ -11,8 +11,11 @@
 #include <Simulation/Config.h>
 #include <Simulation/Entity.h>
 #include <Simulation/Hitscan.h>
+#include <Simulation/Inventory.h>
 #include <Simulation/Mover.h>
+#include <Simulation/Pickup.h>
 #include <Simulation/Player.h>
+#include <Simulation/Projectile.h>
 #include <Simulation/Registry.h>
 #include <Simulation/World.h>
 
@@ -40,6 +43,8 @@ public:
     [[nodiscard]] const WeaponTable& weapons() const { return m_weapons; }
     void setDamageTypes(DamageTypeTable types);
     [[nodiscard]] const DamageTypeTable& damageTypes() const { return m_damageTypes; }
+    void setAmmoTypes(AmmoTypeTable types);
+    [[nodiscard]] const AmmoTypeTable& ammoTypes() const { return m_ammoTypes; }
     void setPlayerWeapon(std::string_view contentId);
     [[nodiscard]] const CombatSnapshot& combatSnapshot() const { return m_combatSnapshot; }
     [[nodiscard]] const AiSnapshot& aiSnapshot() const { return m_aiSnapshot; }
@@ -93,7 +98,12 @@ private:
     void runCombat(const MoveCommand& command);
     void fireWeapon(EntityId shooter, double originX, double originY, double originZ, double yaw,
                     bool recordRay);
+    void spawnProjectile(EntityId shooter, const WeaponDefinition& definition, double originX,
+                         double originY, double originZ, double yaw);
+    void runProjectiles();
     void applyDamageQueue();
+    void equipPlayerInventory();
+    void syncPlayerWeaponFromInventory();
     void publishCombat();
     void publishAi();
     void recordCombatEvent(CombatEvent event);
@@ -111,6 +121,7 @@ private:
     DefinitionTable m_definitions;
     WeaponTable m_weapons;
     DamageTypeTable m_damageTypes;
+    AmmoTypeTable m_ammoTypes;
     std::string m_playerWeapon;
     EntityRegistry m_registry;
     EntitySnapshot m_entitySnapshot;
@@ -126,6 +137,7 @@ private:
     std::uint64_t m_ignoredDeadDamage = 0;
     std::uint64_t m_rejectedInvalidDamage = 0;
     std::uint64_t m_simTick = 0;
+    std::uint32_t m_projectileSequence = 0;
     std::vector<std::uint32_t> m_damageSequence;
     struct PeriodicEffect {
         DefinitionId definition = kInvalidDefinition;

@@ -86,6 +86,9 @@ struct AiActorView {
     bool player = false;
     bool hasWeapon = false;
     double shotRange = 0.0;
+    double shotRadius = 0.0;
+    double shotHeight = 0.0;
+    bool projectileWeapon = false;
     AiBrain brain;
     bool hasBrain = false;
 };

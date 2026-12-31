@@ -182,7 +182,7 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
     }
     if (!rejectUnknown(*comps_,
                        {"collider", "motion", "visual", "lifetime", "trigger", "attach", "script",
-                        "health", "weapon", "ai"},
+                        "health", "weapon", "ai", "pickup"},
                        file, path + ".components", result)) {
         return false;
     }
@@ -239,8 +239,8 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
         Simulation::VisualDef def_;
         if (!readString(*body_, "sprite", true, def_.sprite, file, path + ".components.visual",
                         result) ||
-            !readString(*body_, "animation", false, def_.animation, file, path + ".components.visual",
-                        result) ||
+            !readString(*body_, "animation", false, def_.animation, file,
+                        path + ".components.visual", result) ||
             !readBool(*body_, "full_bright", false, def_.fullBright, file,
                       path + ".components.visual", result) ||
             !readIntegral(*body_, "ticks_per_frame", false, 1, 1024, def_.ticksPerFrame, file,
@@ -347,7 +347,8 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
             const double* x_ = asNumber((*pair_)[0]);
             const double* y_ = asNumber((*pair_)[1]);
             if (x_ == nullptr || y_ == nullptr) {
-                addDiag(result, file, path + ".components.script.points", "point values must be numbers");
+                addDiag(result, file, path + ".components.script.points",
+                        "point values must be numbers");
                 return false;
             }
             def_.points.push_back({*x_, *y_});
@@ -423,6 +424,51 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
             return false;
         }
         out.ai = def_;
+    }
+    if (const auto pickup_ = comps_->find("pickup"); pickup_ != comps_->end()) {
+        const JsonObject* body_ = asObject(pickup_->second);
+        if (body_ == nullptr) {
+            addDiag(result, file, path + ".components.pickup", "pickup must be an object");
+            return false;
+        }
+        if (!rejectUnknown(*body_,
+                           {"kind", "amount", "ammo_amount", "maximum", "ammo_maximum",
+                            "consume_when_full", "overheal", "weapon", "ammo_type"},
+                           file, path + ".components.pickup", result)) {
+            return false;
+        }
+        Simulation::PickupDef def_;
+        std::string kind_;
+        if (!readString(*body_, "kind", true, kind_, file, path + ".components.pickup", result) ||
+            !readNumber(*body_, "amount", false, def_.amount, file, path + ".components.pickup",
+                        result) ||
+            !readIntegral(*body_, "ammo_amount", false, 0, 1'000'000, def_.ammoAmount, file,
+                          path + ".components.pickup", result) ||
+            !readNumber(*body_, "maximum", false, def_.maximum, file, path + ".components.pickup",
+                        result) ||
+            !readIntegral(*body_, "ammo_maximum", false, 0, 1'000'000, def_.ammoMaximum, file,
+                          path + ".components.pickup", result) ||
+            !readBool(*body_, "consume_when_full", false, def_.consumeWhenFull, file,
+                      path + ".components.pickup", result) ||
+            !readBool(*body_, "overheal", false, def_.overheal, file, path + ".components.pickup",
+                      result) ||
+            !readString(*body_, "weapon", false, def_.weapon, file, path + ".components.pickup",
+                        result) ||
+            !readString(*body_, "ammo_type", false, def_.ammoType, file,
+                        path + ".components.pickup", result)) {
+            return false;
+        }
+        if (kind_ == "health") {
+            def_.kind = Simulation::PickupKind::Health;
+        } else if (kind_ == "ammo") {
+            def_.kind = Simulation::PickupKind::Ammo;
+        } else if (kind_ == "weapon") {
+            def_.kind = Simulation::PickupKind::Weapon;
+        } else {
+            addDiag(result, file, path + ".components.pickup.kind", "unknown pickup kind");
+            return false;
+        }
+        out.pickup = def_;
     }
     std::string error_;
     if (!Simulation::definitionValid(out, error_)) {

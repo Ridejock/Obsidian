@@ -1,0 +1,16 @@
+{
+    "schema_version": 1,
+    "id": "rocket_pickup",
+    "components": {
+        "trigger": { "radius": 18.0, "height": 32.0 },
+        "visual": { "sprite": "LAUN", "animation": "idle", "full_bright": true },
+        "attach": { "floor": true },
+        "pickup": {
+            "kind": "weapon",
+            "weapon": "rocket_launcher",
+            "ammo_type": "rockets",
+            "ammo_amount": 5,
+            "consume_when_full": true
+        }
+    }
+}

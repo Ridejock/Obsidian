@@ -239,24 +239,34 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
 {
     m_resources = Resources::ResourceManager{};
     Resources::WadError wadError_;
-    if (config.syntheticAi) {
+    if (config.syntheticArsenal) {
+        if (!m_resources.loadMemory(buildArsenalWad(), wadError_)) {
+            error =
+                std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            return false;
+        }
+    } else if (config.syntheticAi) {
         if (!m_resources.loadMemory(buildAiWad(), wadError_)) {
-            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            error =
+                std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
             return false;
         }
     } else if (config.syntheticCombat) {
         if (!m_resources.loadMemory(buildCombatWad(), wadError_)) {
-            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            error =
+                std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
             return false;
         }
     } else if (config.syntheticEntities) {
         if (!m_resources.loadMemory(buildEntityWad(), wadError_)) {
-            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            error =
+                std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
             return false;
         }
     } else if (config.synthetic) {
         if (!m_resources.loadMemory(buildInteractiveWad(), wadError_)) {
-            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            error =
+                std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
             return false;
         }
     } else if (!m_resources.loadFile(config.wadPath, wadError_)) {
@@ -593,6 +603,36 @@ void MapViewerSession::handle(MapViewerKey key)
     case MapViewerKey::ToggleAiDebug:
         m_showAiDebug = !m_showAiDebug;
         break;
+    case MapViewerKey::SelectWeapon1:
+        m_pendingWeaponSlot = 1;
+        break;
+    case MapViewerKey::SelectWeapon2:
+        m_pendingWeaponSlot = 2;
+        break;
+    case MapViewerKey::SelectWeapon3:
+        m_pendingWeaponSlot = 3;
+        break;
+    case MapViewerKey::SelectWeapon4:
+        m_pendingWeaponSlot = 4;
+        break;
+    case MapViewerKey::SelectWeapon5:
+        m_pendingWeaponSlot = 5;
+        break;
+    case MapViewerKey::SelectWeapon6:
+        m_pendingWeaponSlot = 6;
+        break;
+    case MapViewerKey::SelectWeapon7:
+        m_pendingWeaponSlot = 7;
+        break;
+    case MapViewerKey::SelectWeapon8:
+        m_pendingWeaponSlot = 8;
+        break;
+    case MapViewerKey::SelectWeapon9:
+        m_pendingWeaponSlot = 9;
+        break;
+    case MapViewerKey::CycleWeapon:
+        m_pendingCycleWeapon = true;
+        break;
     case MapViewerKey::TogglePartitions:
         m_showPartitions = !m_showPartitions;
         break;
@@ -706,7 +746,8 @@ void MapViewerSession::setPlayerMode(bool enabled)
         if (m_entityWorld && !m_maps.maps().empty() &&
             m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "ENTITIES" &&
             m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "COMBAT" &&
-            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "AI") {
+            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "AI" &&
+            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "ARSENAL") {
             m_sprites = m_staticSprites;
             m_scene.setSprites(m_sprites);
         }
@@ -805,7 +846,8 @@ void MapViewerSession::loadEntityDefinitions()
     if (!doomDefs_.empty()) {
         Content::LoadResult loaded_ = Content::loadDefinitionsFile(doomDefs_);
         if (loaded_.ok) {
-            for (const Simulation::EntityDefinition& definition_ : loaded_.definitions.definitions()) {
+            for (const Simulation::EntityDefinition& definition_ :
+                 loaded_.definitions.definitions()) {
                 std::string error_;
                 if (!m_entityDefinitions.add(definition_, error_) && !error_.empty()) {
                     std::cerr << error_ << '\n';
@@ -859,8 +901,23 @@ void MapViewerSession::loadCombatDefinitions()
             }
         }
     }
+    m_ammoTypes.clear();
+    const std::filesystem::path ammo_ = resolveDataFile({}, "ammo-types.json");
+    if (!ammo_.empty()) {
+        const Content::AmmoTypeLoadResult loaded_ = Content::loadAmmoTypesFile(ammo_);
+        if (loaded_.ok) {
+            m_ammoTypes = loaded_.types;
+        } else {
+            for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
+                std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
+                                         diagnostic_.reason);
+            }
+        }
+    }
     m_weapons.resolveDamageTypes(m_damageTypes);
+    m_weapons.resolveAmmoTypes(m_ammoTypes);
     m_simulator.setDamageTypes(m_damageTypes);
+    m_simulator.setAmmoTypes(m_ammoTypes);
     m_simulator.setWeapons(m_weapons);
     m_simulator.setPlayerWeapon("test_pistol");
 }
@@ -954,6 +1011,32 @@ void MapViewerSession::spawnWorldEntities()
         spawn_("ai_guard", 180.0, 176.0, 180.0);
         spawn_("ai_guard", 400.0, 128.0, 180.0);
         spawn_("ai_pillar", 128.0, 192.0, 0.0);
+        m_simulator.publishEntities();
+        applyEntitySprites();
+        return;
+    }
+    if (level_.name() == "ARSENAL") {
+        m_entityWorld = true;
+        m_entitiesSpawned = true;
+        m_simulator.setPlayerWeapon("arsenal_pistol");
+        auto spawn_ = [&](std::string_view id, double x, double y, double yaw) {
+            Simulation::Transform transform_;
+            transform_.x = x;
+            transform_.y = y;
+            transform_.yaw = yaw;
+            if (const auto sector_ = Map::findSector(level_, x, y)) {
+                if (*sector_ < level_.sectors().size()) {
+                    transform_.z = static_cast<double>(level_.sectors()[*sector_].floorHeight);
+                }
+            }
+            (void)m_simulator.spawnDefinition(id, transform_);
+        };
+        spawn_("health_pack", 96.0, 80.0, 0.0);
+        spawn_("ammo_pack", 96.0, 176.0, 0.0);
+        spawn_("rocket_pickup", 140.0, 128.0, 0.0);
+        spawn_("arsenal_guard", 400.0, 80.0, 180.0);
+        spawn_("arsenal_guard", 400.0, 176.0, 180.0);
+        spawn_("ai_pillar", 180.0, 192.0, 0.0);
         m_simulator.publishEntities();
         applyEntitySprites();
         return;
@@ -1083,6 +1166,10 @@ void MapViewerSession::tickPlayer(double dtSeconds, bool forward, bool back, boo
     command_.run = run;
     command_.use = use;
     command_.fire = fire;
+    command_.weaponSlot = m_pendingWeaponSlot;
+    command_.cycleWeapon = m_pendingCycleWeapon;
+    m_pendingWeaponSlot = 0;
+    m_pendingCycleWeapon = false;
     const double tickTurn_ =
         View::kDefaultTurnSpeed * Simulation::tickDuration(m_simulator.config());
     double keyYaw_ = 0.0;
@@ -1442,12 +1529,12 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
                  kText);
         const Simulation::CombatSnapshot& combat_ = m_simulator.combatSnapshot();
         drawText(framebuffer, 8, playerY_ + 24,
-                 std::format("hp {:.0f}/{:.0f} ammo {} cd {} flash {} aimed {} {:.0f}/{:.0f}",
-                             combat_.playerHealth, combat_.playerMaxHealth, combat_.ammo,
-                             combat_.cooldownTicks, combat_.damageFlashTicks,
-                             combat_.aimedTarget.valid() ? static_cast<int>(combat_.aimedTarget.index)
-                                                         : -1,
-                             combat_.aimedHealth, combat_.aimedMaxHealth),
+                 std::format(
+                     "hp {:.0f}/{:.0f} ammo {} cd {} flash {} aimed {} {:.0f}/{:.0f}",
+                     combat_.playerHealth, combat_.playerMaxHealth, combat_.ammo,
+                     combat_.cooldownTicks, combat_.damageFlashTicks,
+                     combat_.aimedTarget.valid() ? static_cast<int>(combat_.aimedTarget.index) : -1,
+                     combat_.aimedHealth, combat_.aimedMaxHealth),
                  kText);
         if (combat_.lastRay.valid) {
             drawText(framebuffer, 8, playerY_ + 36,
@@ -1522,13 +1609,14 @@ void MapViewerSession::drawAiDebug(RasterForge::Framebuffer& framebuffer)
             (void)RasterForge::drawLine(framebuffer, toScreenCoord(left_.x), toScreenCoord(left_.y),
                                         toScreenCoord(right_.x), toScreenCoord(right_.y), kCone);
             if (agent_.hasLastKnown) {
-                const ScreenPoint known_ = m_view.worldToScreen(agent_.lastKnownX, agent_.lastKnownY);
+                const ScreenPoint known_ =
+                    m_view.worldToScreen(agent_.lastKnownX, agent_.lastKnownY);
                 framebuffer.setPixel(toScreenCoord(known_.x), toScreenCoord(known_.y), kKnown);
             }
         } else if (m_mode == ViewerMode::Perspective) {
             const double eyeZ_ = agent_.z + agent_.eyeHeight;
-            (void)drawProjectedEdge(framebuffer, m_camera, agent_.x, agent_.y, eyeZ_, leftX_, leftY_,
-                                    eyeZ_, kCone);
+            (void)drawProjectedEdge(framebuffer, m_camera, agent_.x, agent_.y, eyeZ_, leftX_,
+                                    leftY_, eyeZ_, kCone);
             (void)drawProjectedEdge(framebuffer, m_camera, agent_.x, agent_.y, eyeZ_, rightX_,
                                     rightY_, eyeZ_, kCone);
         }
@@ -1591,7 +1679,11 @@ void MapViewerSession::drawCombatOverlay(RasterForge::Framebuffer& framebuffer)
         }
     }
     drawText(framebuffer, 8, framebuffer.height() - 16,
-             std::format("hp {:.0f}  ammo {}", combat_.playerHealth, combat_.ammo), kText);
+             std::format("hp {:.0f}  {}  ammo {}/{}  slot {}{}", combat_.playerHealth,
+                         combat_.weaponId.empty() ? "weapon" : combat_.weaponId, combat_.ammo,
+                         combat_.reserve, combat_.weaponSlot,
+                         combat_.switchTicks > 0 ? "  switching" : ""),
+             kText);
 }
 
 std::vector<Simulation::EntityId> MapViewerSession::liveEntityIds() const
@@ -1759,6 +1851,8 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
                 config.syntheticCombat = true;
             } else if (std::string_view(value_) == "ai") {
                 config.syntheticAi = true;
+            } else if (std::string_view(value_) == "arsenal") {
+                config.syntheticArsenal = true;
             } else {
                 error = "invalid --synthetic";
                 return false;
@@ -1808,7 +1902,7 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
         }
     }
     if (config.wadPath.empty() && !config.synthetic && !config.syntheticEntities &&
-        !config.syntheticCombat && !config.syntheticAi) {
+        !config.syntheticCombat && !config.syntheticAi && !config.syntheticArsenal) {
         error = "missing WAD path";
         return false;
     }

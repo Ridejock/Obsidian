@@ -1,0 +1,16 @@
+{
+    "schema_version": 1,
+    "id": "health_pack",
+    "components": {
+        "trigger": { "radius": 16.0, "height": 32.0 },
+        "visual": { "sprite": "HLTH", "animation": "idle", "full_bright": true },
+        "attach": { "floor": true },
+        "pickup": {
+            "kind": "health",
+            "amount": 25.0,
+            "maximum": 100.0,
+            "consume_when_full": false,
+            "overheal": false
+        }
+    }
+}

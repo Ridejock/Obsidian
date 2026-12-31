@@ -147,8 +147,9 @@ bool parseWeapon(const JsonValue& value, const std::string& file, const std::str
         return false;
     }
     if (!rejectUnknown(*object_,
-                       {"schema_version", "id", "damage", "range", "cooldown_ticks", "ammo_per_shot",
-                        "starting_ammo", "damage_type", "fire_ticks", "impact_effect"},
+                       {"schema_version", "id", "damage", "range", "cooldown_ticks",
+                        "ammo_per_shot", "starting_ammo", "damage_type", "fire_ticks",
+                        "impact_effect", "kind", "ammo_type", "slot", "switch_ticks", "projectile"},
                        file, path, diagnostics)) {
         return false;
     }
@@ -174,8 +175,50 @@ bool parseWeapon(const JsonValue& value, const std::string& file, const std::str
         !readString(*object_, "damage_type", true, out.damageType, file, path, diagnostics) ||
         !readIntegral(*object_, "fire_ticks", false, 1, 1024, out.fireTicks, file, path,
                       diagnostics) ||
-        !readString(*object_, "impact_effect", false, out.impactEffect, file, path, diagnostics)) {
+        !readString(*object_, "impact_effect", false, out.impactEffect, file, path, diagnostics) ||
+        !readString(*object_, "ammo_type", false, out.ammoType, file, path, diagnostics) ||
+        !readIntegral(*object_, "slot", false, 0, 9, out.slot, file, path, diagnostics) ||
+        !readIntegral(*object_, "switch_ticks", false, 0, 1'000'000, out.switchTicks, file, path,
+                      diagnostics)) {
         return false;
+    }
+    std::string kind_;
+    if (!readString(*object_, "kind", false, kind_, file, path, diagnostics)) {
+        return false;
+    }
+    if (!kind_.empty()) {
+        if (kind_ == "hitscan") {
+            out.kind = Simulation::WeaponKind::Hitscan;
+        } else if (kind_ == "projectile") {
+            out.kind = Simulation::WeaponKind::Projectile;
+        } else {
+            addDiag(diagnostics, file, path + ".kind", "unknown weapon kind");
+            return false;
+        }
+    }
+    if (const auto projectile_ = object_->find("projectile"); projectile_ != object_->end()) {
+        const JsonObject* body_ = asObject(projectile_->second);
+        if (body_ == nullptr) {
+            addDiag(diagnostics, file, path + ".projectile", "projectile must be an object");
+            return false;
+        }
+        if (!rejectUnknown(*body_, {"speed", "radius", "height", "lifetime_ticks", "sprite"}, file,
+                           path + ".projectile", diagnostics)) {
+            return false;
+        }
+        if (!readNumber(*body_, "speed", true, out.projectile.speed, file, path + ".projectile",
+                        diagnostics) ||
+            !readNumber(*body_, "radius", false, out.projectile.radius, file, path + ".projectile",
+                        diagnostics) ||
+            !readNumber(*body_, "height", false, out.projectile.height, file, path + ".projectile",
+                        diagnostics) ||
+            !readIntegral(*body_, "lifetime_ticks", true, 1, 1'000'000,
+                          out.projectile.lifetimeTicks, file, path + ".projectile", diagnostics) ||
+            !readString(*body_, "sprite", true, out.projectile.sprite, file, path + ".projectile",
+                        diagnostics)) {
+            return false;
+        }
+        out.kind = Simulation::WeaponKind::Projectile;
     }
     std::string error_;
     if (!Simulation::weaponDefinitionValid(out, error_)) {
@@ -204,7 +247,8 @@ bool ingestWeapons(const JsonValue& value, const std::string& file, WeaponLoadRe
     }
     const JsonObject* object_ = asObject(value);
     if (object_ != nullptr && object_->find("weapons") != object_->end()) {
-        if (!rejectUnknown(*object_, {"schema_version", "weapons"}, file, "$", result.diagnostics)) {
+        if (!rejectUnknown(*object_, {"schema_version", "weapons"}, file, "$",
+                           result.diagnostics)) {
             return false;
         }
         const auto version_ = object_->find("schema_version");
@@ -256,7 +300,8 @@ std::string readFile(const std::filesystem::path& path, LoadLimits limits, std::
 
 } // namespace
 
-WeaponLoadResult loadWeaponsText(std::string_view text, std::string_view fileName, LoadLimits limits)
+WeaponLoadResult loadWeaponsText(std::string_view text, std::string_view fileName,
+                                 LoadLimits limits)
 {
     WeaponLoadResult staged_;
     if (text.size() > limits.maxBytes) {
@@ -360,7 +405,8 @@ DamageTypeLoadResult loadDamageTypesText(std::string_view text, std::string_view
     }
     const auto types_ = object_->find("damage_types");
     if (types_ == object_->end()) {
-        addDiag(staged_.diagnostics, std::string(fileName), "$.damage_types", "missing damage_types");
+        addDiag(staged_.diagnostics, std::string(fileName), "$.damage_types",
+                "missing damage_types");
         return staged_;
     }
     const JsonArray* array_ = asArray(types_->second);
@@ -399,6 +445,91 @@ DamageTypeLoadResult loadDamageTypesFile(const std::filesystem::path& path, Load
         return result_;
     }
     return loadDamageTypesText(text_, path.string(), limits);
+}
+
+AmmoTypeLoadResult loadAmmoTypesText(std::string_view text, std::string_view fileName,
+                                     LoadLimits limits)
+{
+    AmmoTypeLoadResult staged_;
+    if (text.size() > limits.maxBytes) {
+        addDiag(staged_.diagnostics, std::string(fileName), "$", "document exceeds maximum size");
+        return staged_;
+    }
+    const JsonParse parsed_ = parseJson(text, toJsonLimits(limits));
+    if (!parsed_.ok) {
+        addDiag(staged_.diagnostics, std::string(fileName), parsed_.path, parsed_.reason);
+        return staged_;
+    }
+    const JsonObject* object_ = asObject(parsed_.value);
+    if (object_ == nullptr) {
+        addDiag(staged_.diagnostics, std::string(fileName), "$", "ammo types must be an object");
+        return staged_;
+    }
+    if (!rejectUnknown(*object_, {"schema_version", "ammo_types"}, std::string(fileName), "$",
+                       staged_.diagnostics)) {
+        return staged_;
+    }
+    const auto version_ = object_->find("schema_version");
+    if (version_ == object_->end() || asNumber(version_->second) == nullptr ||
+        *asNumber(version_->second) != 1.0) {
+        addDiag(staged_.diagnostics, std::string(fileName), "$.schema_version",
+                "missing or unsupported schema_version");
+        return staged_;
+    }
+    const auto types_ = object_->find("ammo_types");
+    if (types_ == object_->end()) {
+        addDiag(staged_.diagnostics, std::string(fileName), "$.ammo_types", "missing ammo_types");
+        return staged_;
+    }
+    const JsonArray* array_ = asArray(types_->second);
+    if (array_ == nullptr) {
+        addDiag(staged_.diagnostics, std::string(fileName), "$.ammo_types",
+                "ammo_types must be an array");
+        return staged_;
+    }
+    for (std::size_t i_ = 0; i_ < array_->size(); ++i_) {
+        const std::string path_ = "$.ammo_types[" + std::to_string(i_) + "]";
+        const JsonObject* body_ = asObject((*array_)[i_]);
+        if (body_ == nullptr) {
+            addDiag(staged_.diagnostics, std::string(fileName), path_,
+                    "ammo type must be an object");
+            staged_.types.clear();
+            return staged_;
+        }
+        if (!rejectUnknown(*body_, {"id", "maximum"}, std::string(fileName), path_,
+                           staged_.diagnostics)) {
+            staged_.types.clear();
+            return staged_;
+        }
+        Simulation::AmmoTypeDefinition type_;
+        if (!readString(*body_, "id", true, type_.id, std::string(fileName), path_,
+                        staged_.diagnostics) ||
+            !readIntegral(*body_, "maximum", true, 1, 1'000'000, type_.maximum,
+                          std::string(fileName), path_, staged_.diagnostics)) {
+            staged_.types.clear();
+            return staged_;
+        }
+        std::string error_;
+        if (!staged_.types.add(std::move(type_), error_)) {
+            addDiag(staged_.diagnostics, std::string(fileName), path_ + ".id", error_);
+            staged_.types.clear();
+            return staged_;
+        }
+    }
+    staged_.ok = true;
+    return staged_;
+}
+
+AmmoTypeLoadResult loadAmmoTypesFile(const std::filesystem::path& path, LoadLimits limits)
+{
+    std::string error_;
+    const std::string text_ = readFile(path, limits, error_);
+    if (!error_.empty()) {
+        AmmoTypeLoadResult result_;
+        addDiag(result_.diagnostics, path.string(), "$", error_);
+        return result_;
+    }
+    return loadAmmoTypesText(text_, path.string(), limits);
 }
 
 } // namespace Content

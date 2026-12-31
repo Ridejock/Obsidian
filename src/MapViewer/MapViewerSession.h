@@ -4,6 +4,7 @@
 #pragma once
 
 #include "AiMap.h"
+#include "ArsenalMap.h"
 #include "CollisionWorld.h"
 #include "CombatMap.h"
 #include "EntityMap.h"
@@ -53,6 +54,16 @@ enum class MapViewerKey {
     Use,
     ToggleHitscanRays,
     ToggleAiDebug,
+    SelectWeapon1,
+    SelectWeapon2,
+    SelectWeapon3,
+    SelectWeapon4,
+    SelectWeapon5,
+    SelectWeapon6,
+    SelectWeapon7,
+    SelectWeapon8,
+    SelectWeapon9,
+    CycleWeapon,
 };
 
 enum class ViewerMode {
@@ -89,6 +100,7 @@ struct MapViewerConfig {
     bool syntheticEntities = false;
     bool syntheticCombat = false;
     bool syntheticAi = false;
+    bool syntheticArsenal = false;
     double useReach = 64.0;
 };
 
@@ -187,6 +199,8 @@ private:
     bool m_showStats = false;
     bool m_showHitscanRays = false;
     bool m_showAiDebug = false;
+    int m_pendingWeaponSlot = 0;
+    bool m_pendingCycleWeapon = false;
     bool m_sceneReady = false;
     std::string m_sceneError;
     double m_lastRenderMs = 0.0;
@@ -202,6 +216,7 @@ private:
     Simulation::DefinitionTable m_entityDefinitions;
     Simulation::WeaponTable m_weapons;
     Simulation::DamageTypeTable m_damageTypes;
+    Simulation::AmmoTypeTable m_ammoTypes;
     std::unordered_map<int, std::string> m_doomEntityThings;
     bool m_entityWorld = false;
     bool m_entitiesSpawned = false;

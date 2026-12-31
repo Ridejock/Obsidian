@@ -43,6 +43,9 @@ MoveCommand clampCommand(MoveCommand command)
     } else if (command.strafe < -1.0) {
         command.strafe = -1.0;
     }
+    if (command.weaponSlot < 0 || command.weaponSlot > 9) {
+        command.weaponSlot = 0;
+    }
     return command;
 }
 
@@ -83,10 +86,9 @@ CameraPose interpolatePose(const CameraPose& previous, const CameraPose& current
 bool playerStatesEqual(const PlayerState& a, const PlayerState& b)
 {
     return a.id == b.id && a.x == b.x && a.y == b.y && a.z == b.z && a.yaw == b.yaw &&
-           a.velocityZ == b.velocityZ &&
-           a.grounded == b.grounded && a.sector == b.sector && a.floorHeight == b.floorHeight &&
-           a.ceilingHeight == b.ceilingHeight && a.eyeOffset == b.eyeOffset &&
-           a.eyeOffsetRate == b.eyeOffsetRate;
+           a.velocityZ == b.velocityZ && a.grounded == b.grounded && a.sector == b.sector &&
+           a.floorHeight == b.floorHeight && a.ceilingHeight == b.ceilingHeight &&
+           a.eyeOffset == b.eyeOffset && a.eyeOffsetRate == b.eyeOffsetRate;
 }
 
 void CommandLog::clear()

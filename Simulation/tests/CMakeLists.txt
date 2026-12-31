@@ -10,6 +10,7 @@ add_executable(SimulationTests
     EntityTests.cpp
     CombatTests.cpp
     AiTests.cpp
+    InventoryTests.cpp
 )
 target_link_libraries(SimulationTests PRIVATE Obsidian::Simulation)
 obsidian_set_warnings(SimulationTests)

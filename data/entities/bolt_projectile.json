@@ -1,0 +1,14 @@
+{
+    "schema_version": 1,
+    "id": "bolt_projectile",
+    "components": {
+        "visual": {
+            "sprite": "PROJ",
+            "animation": "idle",
+            "full_bright": true
+        },
+        "attach": {
+            "floor": false
+        }
+    }
+}

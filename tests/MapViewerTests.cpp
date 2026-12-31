@@ -832,6 +832,22 @@ TEST(SyntheticMapSkipsMissingAnimationsQuietly)
     CHECK(err_.find("missing sky SKY1, using procedural sky") != std::string::npos);
 }
 
+TEST(SyntheticArsenalMapLoads)
+{
+    Obsidian::MapViewerConfig config_;
+    config_.syntheticArsenal = true;
+    config_.framebufferWidth = 320;
+    config_.framebufferHeight = 200;
+    config_.mode = Obsidian::ViewerMode::Textured;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    CHECK(session_.maps().find("ARSENAL") != nullptr);
+    session_.setPlayerMode(true);
+    CHECK(session_.playerMode());
+    CHECK(session_.liveEntityCount() > 1);
+}
+
 TEST(SyntheticAiMapLoads)
 {
     Obsidian::MapViewerConfig config_;

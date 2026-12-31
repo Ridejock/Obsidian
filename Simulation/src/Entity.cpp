@@ -143,6 +143,37 @@ bool definitionValid(const EntityDefinition& definition, std::string& error)
             return false;
         }
     }
+    if (definition.pickup) {
+        const PickupDef& pickup_ = *definition.pickup;
+        if (!std::isfinite(pickup_.amount) || pickup_.amount < 0.0 || pickup_.amount > 1.0e6) {
+            error = "pickup.amount is out of range";
+            return false;
+        }
+        if (pickup_.ammoAmount < 0 || pickup_.ammoAmount > 1'000'000) {
+            error = "pickup.ammo_amount is out of range";
+            return false;
+        }
+        if (!std::isfinite(pickup_.maximum) || pickup_.maximum < 0.0 || pickup_.maximum > 1.0e6) {
+            error = "pickup.maximum is out of range";
+            return false;
+        }
+        if (pickup_.ammoMaximum < 0 || pickup_.ammoMaximum > 1'000'000) {
+            error = "pickup.ammo_maximum is out of range";
+            return false;
+        }
+        if (pickup_.kind == PickupKind::Weapon && pickup_.weapon.empty()) {
+            error = "pickup.weapon is empty";
+            return false;
+        }
+        if (pickup_.kind == PickupKind::Ammo && pickup_.ammoType.empty()) {
+            error = "pickup.ammo_type is empty";
+            return false;
+        }
+        if (!definition.trigger) {
+            error = "pickup requires a trigger volume";
+            return false;
+        }
+    }
     return true;
 }
 
@@ -221,6 +252,19 @@ SpawnRequest spawnFromDefinition(const EntityDefinition& definition, DefinitionI
             request_.motion = Motion{};
         }
         request_.motion->gravity = true;
+    }
+    if (definition.pickup) {
+        Pickup pickup_;
+        pickup_.kind = definition.pickup->kind;
+        pickup_.amount = definition.pickup->amount;
+        pickup_.ammoAmount = definition.pickup->ammoAmount;
+        pickup_.maximum = definition.pickup->maximum;
+        pickup_.ammoMaximum = definition.pickup->ammoMaximum;
+        pickup_.consumeWhenFull = definition.pickup->consumeWhenFull;
+        pickup_.overheal = definition.pickup->overheal;
+        pickup_.weapon = definition.pickup->weapon;
+        pickup_.ammoType = definition.pickup->ammoType;
+        request_.pickup = pickup_;
     }
     return request_;
 }
