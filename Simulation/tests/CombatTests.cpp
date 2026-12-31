@@ -541,11 +541,21 @@ TEST(RayStartingOnBlockingLineIsBlocked)
     query_.originZ = 41.0;
     query_.yaw = 180.0;
     query_.range = 64.0;
-    const Simulation::HitscanHit onLine_ = Simulation::traceHitscan(world_, registry_, query_);
-    CHECK(onLine_.blocked);
+    const Simulation::HitscanHit intoWall_ = Simulation::traceHitscan(world_, registry_, query_);
+    CHECK(intoWall_.blocked);
     query_.originX = 1.0e-10;
-    const Simulation::HitscanHit nearLine_ = Simulation::traceHitscan(world_, registry_, query_);
-    CHECK(nearLine_.blocked);
+    const Simulation::HitscanHit nearIntoWall_ = Simulation::traceHitscan(world_, registry_, query_);
+    CHECK(nearIntoWall_.blocked);
+
+    query_.originX = 0.0;
+    query_.yaw = 0.0;
+    const Simulation::HitscanHit awayFromWall_ = Simulation::traceHitscan(world_, registry_, query_);
+    CHECK(!awayFromWall_.blocked);
+    CHECK(!awayFromWall_.hit);
+    query_.originX = 1.0e-10;
+    const Simulation::HitscanHit nearAway_ = Simulation::traceHitscan(world_, registry_, query_);
+    CHECK(!nearAway_.blocked);
+    CHECK(!nearAway_.hit);
 }
 
 TEST(WallWinsEqualDistanceEntityTie)
@@ -625,6 +635,10 @@ TEST(SameSourceDamageOrderKillsOnce)
 
 TEST(ShuffledMultiSourceDamageIsDeterministic)
 {
+    struct Outcome {
+        std::uint64_t hash = 0;
+        std::vector<Simulation::CombatEvent> damaged;
+    };
     auto run_ = [](bool shuffle) {
         Simulation::Simulator sim_ = makeCombatSim(Geom::closedRoom());
         CHECK(sim_.spawn(64.0, 128.0, 0.0));
@@ -646,18 +660,42 @@ TEST(ShuffledMultiSourceDamageIsDeterministic)
         three_.amount = 2.0;
         three_.tick = 1;
         if (shuffle) {
+            // Keep each source's fire order. Only the interleaving across
+            // sources changes.
             sim_.queueDamage(two_);
-            sim_.queueDamage(three_);
             sim_.queueDamage(one_);
+            sim_.queueDamage(three_);
         } else {
             sim_.queueDamage(one_);
             sim_.queueDamage(two_);
             sim_.queueDamage(three_);
         }
         sim_.tick({});
-        return combatHash(sim_);
+        Outcome out_;
+        out_.hash = combatHash(sim_);
+        for (const Simulation::CombatEvent& event_ : sim_.combatSnapshot().recentEvents) {
+            if (event_.kind == Simulation::CombatEventKind::Damaged) {
+                out_.damaged.push_back(event_);
+            }
+        }
+        CHECK_EQ(out_.damaged.size(), 3u);
+        if (out_.damaged.size() == 3u) {
+            CHECK(out_.damaged[0].source == a_);
+            CHECK(out_.damaged[0].target == b_);
+            CHECK(out_.damaged[0].amount == 3.0);
+            CHECK(out_.damaged[1].source == a_);
+            CHECK(out_.damaged[1].target == a_);
+            CHECK(out_.damaged[1].amount == 2.0);
+            CHECK(out_.damaged[2].source == b_);
+            CHECK(out_.damaged[2].target == a_);
+            CHECK(out_.damaged[2].amount == 5.0);
+        }
+        return out_;
     };
-    CHECK_EQ(run_(false), run_(true));
+    const Outcome first_ = run_(false);
+    const Outcome second_ = run_(true);
+    CHECK_EQ(first_.hash, second_.hash);
+    CHECK_EQ(first_.damaged.size(), second_.damaged.size());
 }
 
 TEST(MovingDoorAndLiftStressMatchesReferenceAndReplay)

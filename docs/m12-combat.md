@@ -69,8 +69,9 @@ Every 120 Hz tick runs in this order:
 9. Combat. Cooldowns and weapon animation advance. Fire is processed once.
    Hitscan queues `DamageEvent` values. Damage is applied in tick order,
    then source `EntityId`, then the per-source sequence number assigned
-   when the event is queued, then target `EntityId`. Insertion order
-   across systems is never used. Health clamps at 0. Death
+   when the event is queued, then target `EntityId`. That sequence is the
+   source's fire order. Insertion order across systems is never used.
+   Health clamps at 0. Death
    fires exactly once, emits a death event, and makes the collider
    non-solid in this same phase. The corpse stays as a non-solid visual.
    Further damage to a dead entity is ignored and counted.
@@ -93,8 +94,9 @@ floor and the lower ceiling.
 Entities are vertical cylinders. The ray hits a cylinder only when the hit
 point's `z` is inside `[z, z+height]`. Tangent contact is not a hit; a
 graze is rejected with the solver `contactTolerance` band. A ray that
-starts on, or numerically at, a blocking line and points into it is
-blocked at `t = 0`. The nearest hit along the ray wins. When a wall or
+starts on, or numerically at, a blocking line is blocked at `t = 0` only
+when it points into the blocking side. A ray fired away from that line
+into free space is not blocked. The nearest hit along the ray wins. When a wall or
 door and an entity meet at the same distance within `1e-9`, the wall
 wins. Equal entity `t` values break ties by lower `EntityId` (index, then
 generation). The shooter never hits itself. Corpses, non-solid entities

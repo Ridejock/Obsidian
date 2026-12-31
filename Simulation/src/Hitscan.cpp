@@ -52,6 +52,16 @@ struct SegmentHit {
     return dx_ * dx_ + dy_ * dy_;
 }
 
+[[nodiscard]] bool pointsIntoBlockingSide(const Segment& segment, Vec2 dir)
+{
+    // Classic front is the negative-cross side. The blocking side of a
+    // one-sided or closed line is the back, where the cross product grows.
+    const double sx_ = segment.b.x - segment.a.x;
+    const double sy_ = segment.b.y - segment.a.y;
+    const double crossDir_ = sx_ * dir.y - sy_ * dir.x;
+    return crossDir_ > kParallelEps;
+}
+
 [[nodiscard]] bool rayHitsSegment(Vec2 origin, Vec2 dir, double maxT, const Segment& segment,
                                   double contactTolerance, double& tHit)
 {
@@ -61,19 +71,14 @@ struct SegmentHit {
     const double denom_ = dir.x * sy_ - dir.y * sx_;
     const double distSq_ = distancePointSegmentSq(origin, segment);
     if (distSq_ <= band_ * band_) {
-        // Origin is on, or numerically at, the line. A shot that points into
-        // the line, or sits on it, is a t = 0 crossing. A shot that leaves
-        // the line into free space is not.
-        if (std::abs(denom_) < kParallelEps) {
-            tHit = 0.0;
-            return true;
+        // Origin is on, or numerically at, the line. Block or cross only when
+        // the ray points into the blocking side. A shot fired away into free
+        // space is not a t = 0 hit.
+        if (!pointsIntoBlockingSide(segment, dir)) {
+            return false;
         }
-        const double side_ = (origin.x - segment.a.x) * sy_ - (origin.y - segment.a.y) * sx_;
-        const double toward_ = dir.x * sy_ - dir.y * sx_;
-        if (side_ * toward_ <= 0.0 || std::abs(side_) <= band_) {
-            tHit = 0.0;
-            return true;
-        }
+        tHit = 0.0;
+        return true;
     }
     if (std::abs(denom_) < kParallelEps) {
         return false;
@@ -84,6 +89,9 @@ struct SegmentHit {
     const double tSeg_ = (qx_ * dir.y - qy_ * dir.x) / denom_;
     if (tRay_ < -band_ || tRay_ > maxT + kHitscanEpsilon || tSeg_ < -kHitscanEpsilon ||
         tSeg_ > 1.0 + kHitscanEpsilon) {
+        return false;
+    }
+    if (tRay_ <= band_ && !pointsIntoBlockingSide(segment, dir)) {
         return false;
     }
     tHit = tRay_ < 0.0 ? 0.0 : tRay_;
