@@ -47,6 +47,10 @@ struct SimulationConfig {
     // Seconds after a Use retrigger before another Use may reverse the same
     // door. 0 matches classic Doom and is the default.
     double retriggerCooldown = 0.0;
+    // Player combat defaults used when the player entity is spawned.
+    double playerMaxHealth = 100.0;
+    int damageFlashTicks = 18;
+    int combatEventCapacity = 16;
     PlayerConfig player;
 };
 

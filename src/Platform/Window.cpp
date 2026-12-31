@@ -40,6 +40,7 @@ struct Window::Impl {
     bool closeRequested = false;
     bool redrawRequested = false;
     bool focusLost = false;
+    bool focusChanged = false;
     std::vector<KeyEvent> keyEvents;
     std::vector<PointerEvent> pointerEvents;
 
@@ -67,6 +68,10 @@ struct Window::Impl {
         }
         if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
             focusLost = true;
+            focusChanged = true;
+        }
+        if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+            focusChanged = true;
         }
         if (event.type == SDL_EVENT_MOUSE_MOTION || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
             event.type == SDL_EVENT_MOUSE_BUTTON_UP || event.type == SDL_EVENT_MOUSE_WHEEL) {
@@ -191,6 +196,15 @@ struct Window::Impl {
             case SDLK_RSHIFT:
                 mapped_ = Key::RightShift;
                 break;
+            case SDLK_LCTRL:
+                mapped_ = Key::LeftCtrl;
+                break;
+            case SDLK_RCTRL:
+                mapped_ = Key::RightCtrl;
+                break;
+            case SDLK_H:
+                mapped_ = Key::H;
+                break;
             default:
                 break;
             }
@@ -305,6 +319,13 @@ bool Window::takeFocusLost()
     const bool lost_ = m_impl->focusLost;
     m_impl->focusLost = false;
     return lost_;
+}
+
+bool Window::takeFocusChanged()
+{
+    const bool changed_ = m_impl->focusChanged;
+    m_impl->focusChanged = false;
+    return changed_;
 }
 
 bool Window::mapToFramebuffer(int windowX, int windowY, int& framebufferX, int& framebufferY) const

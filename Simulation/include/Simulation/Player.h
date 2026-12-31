@@ -20,6 +20,7 @@ struct MoveCommand {
     double yawDelta = 0.0;
     bool run = false;
     bool use = false;
+    bool fire = false;
 };
 
 struct PlayerState {

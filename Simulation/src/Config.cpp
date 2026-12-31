@@ -29,7 +29,9 @@ bool simulationConfigValid(const SimulationConfig& config)
            std::isfinite(config.useReach) && config.useReach > 0.0 &&
            std::isfinite(config.useConeDegrees) && config.useConeDegrees >= 0.0 &&
            config.useConeDegrees <= 180.0 && std::isfinite(config.retriggerCooldown) &&
-           config.retriggerCooldown >= 0.0 && playerConfigValid(config.player);
+           config.retriggerCooldown >= 0.0 && std::isfinite(config.playerMaxHealth) &&
+           config.playerMaxHealth > 0.0 && config.damageFlashTicks >= 0 &&
+           config.combatEventCapacity > 0 && playerConfigValid(config.player);
 }
 
 double tickDuration(const SimulationConfig& config)

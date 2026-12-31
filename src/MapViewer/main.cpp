@@ -32,11 +32,12 @@ void printUsage(std::FILE* out)
         "                       [--view map|perspective|textured] [--camera X Y Z] [--yaw DEG]\n");
     std::fprintf(out, "                       [--tick N] [--sprites path] [--anims path]\n");
     std::fprintf(out, "                       [--mouse-sensitivity DEG_PER_PIXEL]\n");
-    std::fprintf(out, "                       [--synthetic interactive|entities] [--use-reach N]\n");
+    std::fprintf(out, "                       [--synthetic interactive|entities|combat] [--use-reach N]\n");
     std::fprintf(out, "                       [--headless] [--output path.ppm] [--frames N]\n");
     std::fprintf(out, "                       [--present-bench] [--warmup N] [--version] [--help]\n");
     std::fprintf(out, "Controls: WASD move, Left/Right turn, PageUp/PageDown height, Tab view,\n");
-    std::fprintf(out, "          G player/spectator, Shift run, E use, M mouse capture, mouse yaw,\n");
+    std::fprintf(out, "          G player/spectator, Shift run, E use, Ctrl/mouse fire, H hitscan rays,\n");
+    std::fprintf(out, "          M mouse capture, mouse yaw,\n");
     std::fprintf(out, "          [/] maps, drag or Shift+arrows pan, wheel/+/- zoom, F fit,\n");
     std::fprintf(out, "          Home map reset, R camera reset, P partitions, B boxes,\n");
     std::fprintf(out, "          T traversal, comma/period step, I statistics, Escape quit.\n");
@@ -57,11 +58,16 @@ struct HeldKeys {
     bool panDown = false;
     bool run = false;
     bool use = false;
+    bool fireLeftCtrl = false;
+    bool fireRightCtrl = false;
+    bool fireMouse = false;
+
+    [[nodiscard]] bool fire() const { return fireLeftCtrl || fireRightCtrl || fireMouse; }
 
     [[nodiscard]] bool moving() const
     {
         return forward || back || strafeLeft || strafeRight || turnLeft || turnRight || up ||
-               down || panLeft || panRight || panUp || panDown || use;
+               down || panLeft || panRight || panUp || panDown || use || fire();
     }
 
     void clear() { *this = HeldKeys{}; }
@@ -226,9 +232,11 @@ int main(int argc, char** argv)
             if (window_.takeRedrawRequest()) {
                 dirty_ = true;
             }
-            if (window_.takeFocusLost()) {
+            if (window_.takeFocusChanged()) {
                 held_.clear();
                 dragging_ = false;
+            }
+            if (window_.takeFocusLost()) {
                 window_.setRelativeMouseMode(false);
             }
 
@@ -344,6 +352,8 @@ int main(int argc, char** argv)
                     session_.handle(Obsidian::MapViewerKey::ToggleStats);
                     break;
                 case Obsidian::Key::G:
+                    held_.clear();
+                    dragging_ = false;
                     session_.handle(Obsidian::MapViewerKey::TogglePlayer);
                     if (session_.playerMode()) {
                         window_.setRelativeMouseMode(true);
@@ -353,6 +363,15 @@ int main(int argc, char** argv)
                     break;
                 case Obsidian::Key::E:
                     held_.use = down_;
+                    break;
+                case Obsidian::Key::LeftCtrl:
+                    held_.fireLeftCtrl = down_;
+                    break;
+                case Obsidian::Key::RightCtrl:
+                    held_.fireRightCtrl = down_;
+                    break;
+                case Obsidian::Key::H:
+                    session_.handle(Obsidian::MapViewerKey::ToggleHitscanRays);
                     break;
                 case Obsidian::Key::M:
                     if (session_.playerMode()) {
@@ -369,7 +388,13 @@ int main(int argc, char** argv)
                 int fbY_ = event_.y;
                 (void)window_.mapToFramebuffer(event_.x, event_.y, fbX_, fbY_);
                 dirty_ = true;
-                if (event_.kind == Obsidian::PointerKind::ButtonDown && event_.button == 1) {
+                if (event_.kind == Obsidian::PointerKind::ButtonDown && event_.button == 1 &&
+                    session_.playerMode()) {
+                    held_.fireMouse = true;
+                } else if (event_.kind == Obsidian::PointerKind::ButtonUp && event_.button == 1 &&
+                           session_.playerMode()) {
+                    held_.fireMouse = false;
+                } else if (event_.kind == Obsidian::PointerKind::ButtonDown && event_.button == 1) {
                     dragging_ = true;
                     lastX_ = fbX_;
                     lastY_ = fbY_;
@@ -398,7 +423,7 @@ int main(int argc, char** argv)
             if (session_.playerMode()) {
                 session_.tickPlayer(dt_, held_.forward, held_.back, held_.strafeLeft,
                                     held_.strafeRight, held_.turnLeft, held_.turnRight, held_.run,
-                                    held_.use);
+                                    held_.use, held_.fire());
                 dirty_ = true;
             } else if (held_.moving()) {
                 session_.tick(dt_, held_.forward, held_.back, held_.strafeLeft, held_.strafeRight,

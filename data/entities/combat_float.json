@@ -1,0 +1,23 @@
+{
+    "schema_version": 1,
+    "id": "combat_float",
+    "components": {
+        "collider": {
+            "radius": 14.0,
+            "height": 24.0,
+            "solid": true
+        },
+        "health": {
+            "maximum": 24.0,
+            "death_animation": "death"
+        },
+        "visual": {
+            "sprite": "DUMF",
+            "animation": "idle",
+            "full_bright": true
+        },
+        "attach": {
+            "floor": false
+        }
+    }
+}

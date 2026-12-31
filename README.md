@@ -2,7 +2,7 @@
 
 Obsidian v0.1.0 is the rendering foundation. It is a modern C++20, software-rendered 2.5D game engine inspired by classic BSP-based rendering technology. The approach is hybrid: proven rendering algorithms combined with a modern architecture.
 
-The libraries load locally supplied WAD archives, decode indexed graphics and classic maps, and draw a first-person textured view with walls, planes, sky, masked surfaces, and sprites. This branch adds M11 entities: a data-driven registry, collision against solid decorations, and a synthetic entity playground. Combat, AI, audio, and inventory remain out of scope. Commercial WADs are not included and must be supplied by the user. The per-milestone history is in [CHANGELOG.md](CHANGELOG.md).
+The libraries load locally supplied WAD archives, decode indexed graphics and classic maps, and draw a first-person textured view with walls, planes, sky, masked surfaces, and sprites. This branch adds M12 combat: data-driven health, weapons, hitscan attacks, and a synthetic combat arena. AI, audio, and inventory remain out of scope. Commercial WADs are not included and must be supplied by the user. The per-milestone history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Architecture
 
@@ -70,7 +70,7 @@ cmake --build build/render
 ctest --test-dir build/render --output-on-failure
 ```
 
-**Simulation** (`Obsidian::Simulation`) is a standalone static library. It has no SDL, RasterForge, Resources, Graphics, Map, View, Render, or JSON dependency, so movement, collision, interactive sector motion, and entities can be tested headless. The static map stays immutable. Dynamic floor and ceiling heights live in `Simulation::World` and are published as a read-only snapshot each tick. Entity definitions are plain C++ structs. See `docs/m10-interactive-world.md` and `docs/m11-entities.md`.
+**Simulation** (`Obsidian::Simulation`) is a standalone static library. It has no SDL, RasterForge, Resources, Graphics, Map, View, Render, or JSON dependency, so movement, collision, interactive sector motion, entities, and combat can be tested headless. The static map stays immutable. Dynamic floor and ceiling heights live in `Simulation::World` and are published as a read-only snapshot each tick. Entity and weapon definitions are plain C++ structs. See `docs/m10-interactive-world.md`, `docs/m11-entities.md`, and `docs/m12-combat.md`.
 
 **Content** (`Obsidian::Content`) loads versioned entity definitions. JSON parsing stays in the `.cpp` files. Public headers contain no JSON types.
 

@@ -28,6 +28,7 @@ endif()
 add_library(ObsidianContent STATIC
     src/Json.cpp
     src/Definitions.cpp
+    src/Combat.cpp
 )
 add_library(Obsidian::Content ALIAS ObsidianContent)
 

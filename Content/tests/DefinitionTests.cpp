@@ -138,3 +138,52 @@ TEST(FailedLoadIsTransactional)
     const std::size_t before_ = sim_.registry().liveCount();
     CHECK_EQ(sim_.registry().liveCount(), before_);
 }
+
+TEST(WeaponAndDamageTypeLoadsAreStrict)
+{
+    const Content::DamageTypeLoadResult types_ = Content::loadDamageTypesText(R"({
+        "schema_version": 1,
+        "damage_types": ["generic", "bullet"]
+    })");
+    CHECK(types_.ok);
+    CHECK_EQ(types_.types.size(), 2u);
+    const Content::WeaponLoadResult weapon_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "test_pistol",
+        "damage": 12.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 40,
+        "damage_type": "bullet"
+    })");
+    CHECK(weapon_.ok);
+    CHECK(weapon_.weapons.findId("test_pistol").has_value());
+    const Content::WeaponLoadResult unknown_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "bad",
+        "damage": 12.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 40,
+        "damage_type": "bullet",
+        "extra": 1
+    })");
+    CHECK(!unknown_.ok);
+    CHECK_EQ(unknown_.weapons.size(), 0u);
+    const Content::LoadResult health_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "dummy",
+        "components": { "health": { "maximum": 20.0 }, "weapon": { "id": "test_pistol" } }
+    })");
+    CHECK(health_.ok);
+    const Content::WeaponLoadResult negative_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "bad_damage",
+        "damage": -1.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 40,
+        "damage_type": "bullet"
+    })");
+    CHECK(!negative_.ok);
+}

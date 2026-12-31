@@ -181,7 +181,8 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
         return false;
     }
     if (!rejectUnknown(*comps_,
-                       {"collider", "motion", "visual", "lifetime", "trigger", "attach", "script"},
+                       {"collider", "motion", "visual", "lifetime", "trigger", "attach", "script",
+                        "health", "weapon"},
                        file, path + ".components", result)) {
         return false;
     }
@@ -352,6 +353,42 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
             def_.points.push_back({*x_, *y_});
         }
         out.script = def_;
+    }
+    if (const auto health_ = comps_->find("health"); health_ != comps_->end()) {
+        const JsonObject* body_ = asObject(health_->second);
+        if (body_ == nullptr) {
+            addDiag(result, file, path + ".components.health", "health must be an object");
+            return false;
+        }
+        if (!rejectUnknown(*body_, {"maximum", "death_animation", "death_sprite"}, file,
+                           path + ".components.health", result)) {
+            return false;
+        }
+        Simulation::HealthDef def_;
+        if (!readNumber(*body_, "maximum", true, def_.maximum, file, path + ".components.health",
+                        result) ||
+            !readString(*body_, "death_animation", false, def_.deathAnimation, file,
+                        path + ".components.health", result) ||
+            !readString(*body_, "death_sprite", false, def_.deathSprite, file,
+                        path + ".components.health", result)) {
+            return false;
+        }
+        out.health = def_;
+    }
+    if (const auto weapon_ = comps_->find("weapon"); weapon_ != comps_->end()) {
+        const JsonObject* body_ = asObject(weapon_->second);
+        if (body_ == nullptr) {
+            addDiag(result, file, path + ".components.weapon", "weapon must be an object");
+            return false;
+        }
+        if (!rejectUnknown(*body_, {"id"}, file, path + ".components.weapon", result)) {
+            return false;
+        }
+        Simulation::WeaponDefRef def_;
+        if (!readString(*body_, "id", true, def_.id, file, path + ".components.weapon", result)) {
+            return false;
+        }
+        out.weapon = def_;
     }
     std::string error_;
     if (!Simulation::definitionValid(out, error_)) {

@@ -1,0 +1,20 @@
+{
+    "schema_version": 1,
+    "id": "combat_short",
+    "components": {
+        "collider": {
+            "radius": 14.0,
+            "height": 24.0,
+            "solid": true
+        },
+        "health": {
+            "maximum": 24.0,
+            "death_animation": "death"
+        },
+        "visual": {
+            "sprite": "DUMS",
+            "animation": "idle",
+            "full_bright": false
+        }
+    }
+}

@@ -91,6 +91,29 @@ struct Script {
     int target = 0;
 };
 
+struct Health {
+    double current = 0.0;
+    double maximum = 0.0;
+    bool alive = true;
+    bool deathFired = false;
+    std::string deathAnimation;
+    std::string deathSprite;
+};
+
+enum class WeaponAnim {
+    Idle,
+    Fire,
+    Cooldown,
+};
+
+struct Weapon {
+    std::uint32_t definition = 0xffffffffu;
+    int ammo = 0;
+    int cooldownTicks = 0;
+    WeaponAnim anim = WeaponAnim::Idle;
+    int animTicks = 0;
+};
+
 struct ColliderDef {
     double radius = 16.0;
     double height = 56.0;
@@ -130,6 +153,16 @@ struct ScriptDef {
     std::vector<Vec2> points;
 };
 
+struct HealthDef {
+    double maximum = 1.0;
+    std::string deathAnimation;
+    std::string deathSprite;
+};
+
+struct WeaponDefRef {
+    std::string id;
+};
+
 // Immutable after load. Instances copy the fields they need into runtime
 // components. The engine understands components; it does not special-case
 // definition identifiers.
@@ -142,6 +175,8 @@ struct EntityDefinition {
     std::optional<TriggerDef> trigger;
     std::optional<AttachDef> attach;
     std::optional<ScriptDef> script;
+    std::optional<HealthDef> health;
+    std::optional<WeaponDefRef> weapon;
 };
 
 struct SpawnRequest {
@@ -154,6 +189,8 @@ struct SpawnRequest {
     std::optional<OverlapSensor> trigger;
     std::optional<Attach> attach;
     std::optional<Script> script;
+    std::optional<Health> health;
+    std::optional<Weapon> weapon;
     bool player = false;
 };
 

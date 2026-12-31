@@ -1,0 +1,19 @@
+{
+    "schema_version": 1,
+    "id": "impact_spark",
+    "components": {
+        "visual": {
+            "sprite": "IMPK",
+            "animation": "idle",
+            "full_bright": true,
+            "ticks_per_frame": 4,
+            "frame_count": 2
+        },
+        "lifetime": {
+            "ticks": 24
+        },
+        "attach": {
+            "floor": false
+        }
+    }
+}
