@@ -50,6 +50,28 @@ struct PerceptionResult {
 enum class AiProcessOrder {
     Forward,
     Reverse,
+    Shuffle,
+};
+
+// Minimal static data the decision function may read. It does not contain
+// the player entity or any live pose other than the deciding actor.
+struct AiSelfState {
+    EntityId id;
+    Transform transform;
+    bool alive = true;
+    bool hasWeapon = false;
+};
+
+struct AiSense {
+    PerceptionResult perception;
+    EntityId seenTarget;
+    bool clearShot = false;
+    bool feelerCenterBlocked = false;
+    bool feelerLeftBlocked = false;
+    bool feelerRightBlocked = false;
+    double centerYaw = 0.0;
+    double leftYaw = 0.0;
+    double rightYaw = 0.0;
 };
 
 // Frozen previous-tick actors. AI reads this view so iteration order cannot
@@ -100,13 +122,14 @@ void captureAiWorldView(const World& world, const EntityRegistry& registry, AiWo
                                 const Transform& seenAt, double yaw);
 
 // Decide from the frozen view only. Writes intents; does not mutate actors.
-void decideAi(const AiWorldView& view, AiProcessOrder order, std::vector<AiIntent>& intents);
+void decideAi(const AiWorldView& view, AiProcessOrder order, std::uint32_t shuffleSeed,
+              std::vector<AiIntent>& intents);
 
 // Apply collected intents in ascending EntityId order.
 void applyAiIntents(EntityRegistry& registry, std::span<const AiIntent> intents);
 
 void updateAi(const AiWorldView& view, EntityRegistry& registry, const SimulationConfig& config,
-              AiProcessOrder order = AiProcessOrder::Forward);
+              AiProcessOrder order = AiProcessOrder::Forward, std::uint32_t shuffleSeed = 1);
 
 void publishAiSnapshot(const EntityRegistry& registry, AiSnapshot& snapshot);
 

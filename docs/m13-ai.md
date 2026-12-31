@@ -10,7 +10,8 @@ An entity with an `ai` component receives an `AiBrain`. The brain stores
 perception parameters, the current state, last known player position and
 fire intent. There is no virtual update and no behaviour tree.
 
-Dead enemies take no AI step. They do not move, fire or perceive.
+Dead enemies take no AI step. They do not chase, fire or perceive.
+Horizontal corpse velocity is cleared, and gravity still settles the body.
 
 ## States and transitions
 
@@ -38,10 +39,16 @@ that step is seen. Solid cylinders other than the observer and the player
 block sight.
 
 The AI decision input is a perception result: seen yes/no, plus the seen
-position only when seen is true. When the player is not perceived, the
-brain has no access to the player's current position. Investigate walks
-only toward the stored last-known position. Memory updates only when sight
-is regained.
+position only when seen is true. The decision function receives that
+result, the actor's own brain and pose, and local feeler/clear-shot flags.
+It does not receive the frozen world view or the player entity. When the
+player is not perceived, the brain has no access to the player's current
+position. Investigate walks only toward the stored last-known position.
+Memory updates only when sight is regained.
+
+Sight against solid cylinders tests the sloped ray against the whole XY
+entry/exit interval, so a ray that enters above a body and later crosses
+its volume is blocked.
 
 ## Clear shot
 
@@ -68,21 +75,27 @@ Every 120 Hz tick runs in this order:
    ascending `EntityId` order.
 8. Player movement, then other entity motion through the existing
    collision solver. AI movers collide against pre-tick poses of other
-   non-player bodies. Remaining overlaps are resolved by pushing the
-   higher `EntityId`.
+   non-player bodies. Each result is stored and written back after the
+   loop. Remaining overlaps are separated only when vertical ranges
+   overlap, and the push uses `slideMove` so a body is not shoved through
+   a wall.
 9. Record M10 crossing-trigger events for the next tick.
 10. Detect overlap events.
 11. Combat. Cooldowns advance. The player and then each enemy with fire
     intent shoot through M12 hitscan, cooldowns, damage events and death.
-    Wall ties still beat entities. Damage order is unchanged.
+    Just before an enemy shot, the live hitscan is traced again. If the
+    first entity hit is not the player, the shot is cancelled and no ammo
+    or cooldown is spent. Wall ties still beat entities. Damage order is
+    unchanged.
 12. Update animation and lifetime counters.
 13. Process destruction requests.
 14. Publish height, entity, combat and AI snapshots.
 
 AI therefore runs before combat and reads the previous tick's world state,
-so the order of entities never changes results. Reversing the internal
-decision order produces the same state hashes. No random numbers are
-used.
+so the order of entities never changes results. Reversing or shuffling
+the internal decision order produces the same state hashes. No random
+numbers are used. Capture of the AI snapshot is skipped when no live AI
+entity exists.
 
 ## Navigation
 

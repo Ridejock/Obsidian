@@ -31,8 +31,10 @@ public:
     [[nodiscard]] const SimulationConfig& config() const { return m_config; }
 
     void setWorld(World world);
-    [[nodiscard]] World& world() { return m_world; }
     [[nodiscard]] const World& world() const { return m_world; }
+    // Test seam for constructing blocked geometry after spawn. Production
+    // code never mutates the world through this accessor.
+    [[nodiscard]] World& debugWorld() { return m_world; }
     [[nodiscard]] const HeightSnapshot& snapshot() const { return m_world.snapshot; }
 
     void setDefinitions(DefinitionTable definitions);
@@ -45,6 +47,7 @@ public:
     [[nodiscard]] const CombatSnapshot& combatSnapshot() const { return m_combatSnapshot; }
     [[nodiscard]] const AiSnapshot& aiSnapshot() const { return m_aiSnapshot; }
     void setAiProcessOrder(AiProcessOrder order) { m_aiOrder = order; }
+    void setAiShuffleSeed(std::uint32_t seed) { m_aiShuffleSeed = seed; }
     [[nodiscard]] AiProcessOrder aiProcessOrder() const { return m_aiOrder; }
     void queueDamage(DamageEvent event);
     [[nodiscard]] EntityRegistry& registry() { return m_registry; }
@@ -118,6 +121,7 @@ private:
     AiSnapshot m_aiSnapshot;
     AiWorldView m_aiView;
     AiProcessOrder m_aiOrder = AiProcessOrder::Forward;
+    std::uint32_t m_aiShuffleSeed = 1;
     std::vector<DamageEvent> m_pendingDamage;
     std::vector<CombatEvent> m_combatEvents;
     HitscanDebug m_lastRay;

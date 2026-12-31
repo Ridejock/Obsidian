@@ -212,6 +212,59 @@ struct SegmentHit {
     return true;
 }
 
+[[nodiscard]] bool discSqInside(double distSq, double radiusSq)
+{
+    return distSq < radiusSq;
+}
+
+// XY entry/exit of a ray against a cylinder. Tangent grazes are rejected.
+[[nodiscard]] bool rayCylinderInterval(Vec2 origin, Vec2 dir, double range, const Transform& transform,
+                                       const Collider& collider, double contactTolerance,
+                                       double& tEnter, double& tExit)
+{
+    const double ox_ = origin.x - transform.x;
+    const double oy_ = origin.y - transform.y;
+    const double a_ = dir.x * dir.x + dir.y * dir.y;
+    const double distSq_ = ox_ * ox_ + oy_ * oy_;
+    const double radiusSq_ = collider.radius * collider.radius;
+    if (a_ <= kParallelEps) {
+        return false;
+    }
+    const double b_ = 2.0 * (ox_ * dir.x + oy_ * dir.y);
+    const double c_ = distSq_ - radiusSq_;
+    const double band_ = contactBand(contactTolerance);
+    const double grazeDisc_ = 4.0 * a_ * (2.0 * collider.radius * band_ + band_ * band_);
+    const double disc_ = b_ * b_ - 4.0 * a_ * c_;
+    if (discSqInside(distSq_, radiusSq_)) {
+        tEnter = 0.0;
+        const double sqrtDisc_ = disc_ > 0.0 ? std::sqrt(disc_) : 0.0;
+        tExit = (-b_ + sqrtDisc_) / (2.0 * a_);
+        if (tExit < 0.0) {
+            return false;
+        }
+        if (tExit > range) {
+            tExit = range;
+        }
+        return true;
+    }
+    if (disc_ <= grazeDisc_) {
+        return false;
+    }
+    const double sqrtDisc_ = std::sqrt(disc_);
+    tEnter = (-b_ - sqrtDisc_) / (2.0 * a_);
+    tExit = (-b_ + sqrtDisc_) / (2.0 * a_);
+    if (tExit < 0.0 || tEnter > range + kHitscanEpsilon) {
+        return false;
+    }
+    if (tEnter < 0.0) {
+        tEnter = 0.0;
+    }
+    if (tExit > range) {
+        tExit = range;
+    }
+    return tEnter <= tExit + kHitscanEpsilon;
+}
+
 [[nodiscard]] bool betterEntity(double t, EntityId id, double bestT, EntityId bestId, bool haveBest)
 {
     if (!haveBest) {
@@ -446,21 +499,26 @@ bool traceSight(const World& world, std::span<const HitscanBody> bodies, const S
         if (!body_.blocking) {
             continue;
         }
-        double tHit_ = 0.0;
-        // Hitscan cylinders are tested at a constant z. Sight interpolates z
-        // along the 3D segment, so the XY hit is reused and the height test
-        // uses the ray height at that t.
-        if (!rayHitsCylinder(origin_, dir_, dist_, body_.transform, body_.collider,
-                             body_.transform.z + body_.collider.height * 0.5,
-                             query.contactTolerance, tHit_)) {
+        double tEnter_ = 0.0;
+        double tExit_ = 0.0;
+        // A sloped sight ray can enter above a cylinder and still pass
+        // through its volume later. Test z overlap across the whole XY
+        // interval, not only at the footprint entry.
+        if (!rayCylinderInterval(origin_, dir_, dist_, body_.transform, body_.collider,
+                                 query.contactTolerance, tEnter_, tExit_)) {
             continue;
         }
-        const double z_ = query.originZ + (query.targetZ - query.originZ) * (tHit_ / dist_);
-        if (z_ + kHitscanEpsilon < body_.transform.z ||
-            z_ - kHitscanEpsilon > body_.transform.z + body_.collider.height) {
+        const double zEnter_ =
+            query.originZ + (query.targetZ - query.originZ) * (tEnter_ / dist_);
+        const double zExit_ = query.originZ + (query.targetZ - query.originZ) * (tExit_ / dist_);
+        const double zMin_ = std::min(zEnter_, zExit_);
+        const double zMax_ = std::max(zEnter_, zExit_);
+        const double bottom_ = body_.transform.z;
+        const double top_ = body_.transform.z + body_.collider.height;
+        if (zMax_ + kHitscanEpsilon < bottom_ || zMin_ - kHitscanEpsilon > top_) {
             continue;
         }
-        if (tHit_ < dist_ - kHitscanEpsilon) {
+        if (tEnter_ < dist_ - kHitscanEpsilon) {
             return false;
         }
     }

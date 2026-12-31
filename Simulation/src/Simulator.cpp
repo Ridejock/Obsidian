@@ -647,7 +647,7 @@ void Simulator::runAi()
             actor_.shotRange = def_->range;
         }
     }
-    updateAi(m_aiView, m_registry, m_config, m_aiOrder);
+    updateAi(m_aiView, m_registry, m_config, m_aiOrder, m_aiShuffleSeed);
 }
 
 void Simulator::fireWeapon(EntityId shooter, double originX, double originY, double originZ,
@@ -792,6 +792,13 @@ void Simulator::runCombat(const MoveCommand& command)
         const WeaponDefinition* def_ = m_weapons.find(weapon_->definition);
         const double range_ = def_ != nullptr ? def_->range : 0.0;
         const HitscanQuery query_ = actorHitscanQuery(id_, range_);
+        const HitscanHit preview_ = traceHitscan(m_world, m_registry, query_);
+        // A body may have entered the line after the AI decision. Cancel
+        // without spending ammo or starting cooldown when the first entity
+        // hit is not the player.
+        if (preview_.target.valid() && preview_.target != player_) {
+            continue;
+        }
         fireWeapon(id_, query_.originX, query_.originY, query_.originZ, query_.yaw, false);
     }
 
@@ -856,7 +863,16 @@ void Simulator::tick(const MoveCommand& command)
     // 1. Process queued creation requests, including periodic effects.
     spawnPeriodicEffects();
     m_registry.processCreates();
-    captureAiWorldView(m_world, m_registry, m_aiView);
+    bool hasAi_ = false;
+    for (std::uint32_t index_ : m_registry.liveIndices()) {
+        if (m_registry.ai(m_registry.idAt(index_)) != nullptr) {
+            hasAi_ = true;
+            break;
+        }
+    }
+    if (hasAi_) {
+        captureAiWorldView(m_world, m_registry, m_aiView);
+    }
 
     // 2. Consume player commands.
     const MoveCommand clamped_ = clampCommand(command);
@@ -893,7 +909,9 @@ void Simulator::tick(const MoveCommand& command)
     // 6. AI reads the previous tick's world and actor state, then writes yaw,
     // velocity and fire intent. Iteration is ascending EntityId. Decisions
     // cannot depend on another actor's movement later in this tick.
-    runAi();
+    if (hasAi_) {
+        runAi();
+    }
 
     // 7. Process player movement and gravity, then other entity motion.
     applyHorizontal(clamped_, dt_);

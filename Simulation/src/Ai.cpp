@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <random>
 #include <span>
 
 namespace Simulation {
@@ -76,32 +77,61 @@ constexpr double kYawEpsilon = 1.0e-9;
     return !traceSight(view.world, view.bodies, query_);
 }
 
-void steerToward(const AiWorldView& view, const AiActorView& observer, AiBrain& brain, double& yaw,
-                 double& velocityX, double& velocityY, double goalX, double goalY)
+void steerFromSense(const AiSense& sense, const AiBrain& brain, const Transform& self, double& yaw,
+                    double& velocityX, double& velocityY, double goalX, double goalY)
 {
-    const double dist_ = distanceXY(observer.transform.x, observer.transform.y, goalX, goalY);
+    const double dist_ = distanceXY(self.x, self.y, goalX, goalY);
     if (dist_ <= kArriveDistance) {
         velocityX = 0.0;
         velocityY = 0.0;
         return;
     }
-    yaw = yawToward(observer.transform.x, observer.transform.y, goalX, goalY);
-    if (wallAhead(view, observer, brain, yaw)) {
-        const double left_ = wrapYaw(yaw + 40.0);
-        const double right_ = wrapYaw(yaw - 40.0);
-        const bool leftBlocked_ = wallAhead(view, observer, brain, left_);
-        const bool rightBlocked_ = wallAhead(view, observer, brain, right_);
-        if (!leftBlocked_ && rightBlocked_) {
-            yaw = left_;
-        } else if (!rightBlocked_ && leftBlocked_) {
-            yaw = right_;
-        } else if (!leftBlocked_ && !rightBlocked_) {
-            yaw = left_;
+    yaw = sense.centerYaw;
+    if (sense.feelerCenterBlocked) {
+        if (!sense.feelerLeftBlocked && sense.feelerRightBlocked) {
+            yaw = sense.leftYaw;
+        } else if (!sense.feelerRightBlocked && sense.feelerLeftBlocked) {
+            yaw = sense.rightYaw;
+        } else if (!sense.feelerLeftBlocked && !sense.feelerRightBlocked) {
+            yaw = sense.leftYaw;
         }
     }
     const double rad_ = yaw * (std::numbers::pi / 180.0);
     velocityX = std::cos(rad_) * brain.moveSpeed;
     velocityY = std::sin(rad_) * brain.moveSpeed;
+}
+
+[[nodiscard]] AiSense senseActor(const AiWorldView& view, const AiActorView& actor)
+{
+    AiSense sense_;
+    sense_.perception = perceivePlayer(view, actor.id, actor.brain);
+    if (sense_.perception.seen) {
+        sense_.seenTarget = view.player;
+    }
+    double goalX_ = actor.transform.x;
+    double goalY_ = actor.transform.y;
+    if (sense_.perception.seen) {
+        goalX_ = sense_.perception.seenAt.x;
+        goalY_ = sense_.perception.seenAt.y;
+        sense_.centerYaw =
+            yawToward(actor.transform.x, actor.transform.y, goalX_, goalY_);
+        sense_.clearShot = actor.hasWeapon &&
+                           hasClearShot(view, actor.id, actor.brain, sense_.perception.seenAt,
+                                        sense_.centerYaw);
+    } else if (actor.brain.hasLastKnown) {
+        goalX_ = actor.brain.lastKnownX;
+        goalY_ = actor.brain.lastKnownY;
+        sense_.centerYaw =
+            yawToward(actor.transform.x, actor.transform.y, goalX_, goalY_);
+    } else {
+        sense_.centerYaw = actor.transform.yaw;
+    }
+    sense_.leftYaw = wrapYaw(sense_.centerYaw + 40.0);
+    sense_.rightYaw = wrapYaw(sense_.centerYaw - 40.0);
+    sense_.feelerCenterBlocked = wallAhead(view, actor, actor.brain, sense_.centerYaw);
+    sense_.feelerLeftBlocked = wallAhead(view, actor, actor.brain, sense_.leftYaw);
+    sense_.feelerRightBlocked = wallAhead(view, actor, actor.brain, sense_.rightYaw);
+    return sense_;
 }
 
 void remember(AiBrain& brain, const Transform& seenAt)
@@ -129,27 +159,24 @@ void enterDead(AiBrain& brain)
     brain.wantsFire = false;
 }
 
-void decideOne(const AiWorldView& view, const AiActorView& actor, AiIntent& intent)
+void decideFromSense(const AiSelfState& self, const AiSense& sense, AiIntent& intent)
 {
-    intent.id = actor.id;
-    intent.brain = actor.brain;
-    intent.yaw = actor.transform.yaw;
+    intent.id = self.id;
+    intent.yaw = self.transform.yaw;
     intent.velocityX = 0.0;
     intent.velocityY = 0.0;
     intent.applyYaw = false;
     intent.applyMotion = true;
     intent.brain.wantsFire = false;
 
-    if (!actor.alive || intent.brain.state == AiState::Dead) {
+    if (!self.alive || intent.brain.state == AiState::Dead) {
         enterDead(intent.brain);
         return;
     }
 
-    // Decisions consume only the perception result. When unseen, the current
-    // player pose is not available; last-known memory is the only goal.
-    const PerceptionResult perception_ = perceivePlayer(view, actor.id, intent.brain);
+    const PerceptionResult& perception_ = sense.perception;
     intent.brain.seesTarget = perception_.seen;
-    intent.brain.target = perception_.seen ? view.player : EntityId{};
+    intent.brain.target = perception_.seen ? sense.seenTarget : EntityId{};
 
     if (perception_.seen) {
         remember(intent.brain, perception_.seenAt);
@@ -158,19 +185,13 @@ void decideOne(const AiWorldView& view, const AiActorView& actor, AiIntent& inte
     }
 
     const double seenDist_ =
-        perception_.seen ? distanceXY(actor.transform.x, actor.transform.y, perception_.seenAt.x,
+        perception_.seen ? distanceXY(self.transform.x, self.transform.y, perception_.seenAt.x,
                                       perception_.seenAt.y)
                          : 0.0;
     const bool inAttackRange_ =
         perception_.seen && seenDist_ <= intent.brain.attackRange + kYawEpsilon;
-    double faceYaw_ = intent.yaw;
-    if (perception_.seen) {
-        faceYaw_ = yawToward(actor.transform.x, actor.transform.y, perception_.seenAt.x,
-                             perception_.seenAt.y);
-    }
-    const bool clearShot_ =
-        perception_.seen && actor.hasWeapon &&
-        hasClearShot(view, actor.id, intent.brain, perception_.seenAt, faceYaw_);
+    const double faceYaw_ = perception_.seen ? sense.centerYaw : intent.yaw;
+    const bool clearShot_ = perception_.seen && self.hasWeapon && sense.clearShot;
 
     switch (intent.brain.state) {
     case AiState::Idle:
@@ -201,8 +222,8 @@ void decideOne(const AiWorldView& view, const AiActorView& actor, AiIntent& inte
             if (inAttackRange_ && clearShot_) {
                 intent.brain.state = AiState::Attack;
             } else {
-                steerToward(view, actor, intent.brain, intent.yaw, intent.velocityX,
-                            intent.velocityY, perception_.seenAt.x, perception_.seenAt.y);
+                steerFromSense(sense, intent.brain, self.transform, intent.yaw, intent.velocityX,
+                               intent.velocityY, perception_.seenAt.x, perception_.seenAt.y);
                 intent.applyYaw = true;
             }
         } else {
@@ -213,11 +234,11 @@ void decideOne(const AiWorldView& view, const AiActorView& actor, AiIntent& inte
         if (perception_.seen && inAttackRange_ && clearShot_) {
             intent.yaw = faceYaw_;
             intent.applyYaw = true;
-            intent.brain.wantsFire = actor.hasWeapon;
+            intent.brain.wantsFire = self.hasWeapon;
         } else if (perception_.seen) {
             intent.brain.state = AiState::Chase;
-            steerToward(view, actor, intent.brain, intent.yaw, intent.velocityX, intent.velocityY,
-                        perception_.seenAt.x, perception_.seenAt.y);
+            steerFromSense(sense, intent.brain, self.transform, intent.yaw, intent.velocityX,
+                           intent.velocityY, perception_.seenAt.x, perception_.seenAt.y);
             intent.applyYaw = true;
         } else {
             intent.brain.state = AiState::Investigate;
@@ -233,8 +254,8 @@ void decideOne(const AiWorldView& view, const AiActorView& actor, AiIntent& inte
             break;
         }
         if (intent.brain.hasLastKnown) {
-            steerToward(view, actor, intent.brain, intent.yaw, intent.velocityX, intent.velocityY,
-                        intent.brain.lastKnownX, intent.brain.lastKnownY);
+            steerFromSense(sense, intent.brain, self.transform, intent.yaw, intent.velocityX,
+                           intent.velocityY, intent.brain.lastKnownX, intent.brain.lastKnownY);
             intent.applyYaw = true;
         }
         break;
@@ -414,7 +435,8 @@ bool hasClearShot(const AiWorldView& view, EntityId observer, const AiBrain& bra
     return hit_.hit && hit_.target == view.player;
 }
 
-void decideAi(const AiWorldView& view, AiProcessOrder order, std::vector<AiIntent>& intents)
+void decideAi(const AiWorldView& view, AiProcessOrder order, std::uint32_t shuffleSeed,
+              std::vector<AiIntent>& intents)
 {
     intents.clear();
     std::vector<const AiActorView*> brains_;
@@ -425,11 +447,21 @@ void decideAi(const AiWorldView& view, AiProcessOrder order, std::vector<AiInten
     }
     if (order == AiProcessOrder::Reverse) {
         std::reverse(brains_.begin(), brains_.end());
+    } else if (order == AiProcessOrder::Shuffle) {
+        std::mt19937 rng_(shuffleSeed);
+        std::shuffle(brains_.begin(), brains_.end(), rng_);
     }
     intents.reserve(brains_.size());
     for (const AiActorView* actor_ : brains_) {
+        const AiSense sense_ = senseActor(view, *actor_);
+        AiSelfState self_;
+        self_.id = actor_->id;
+        self_.transform = actor_->transform;
+        self_.alive = actor_->alive;
+        self_.hasWeapon = actor_->hasWeapon;
         AiIntent intent_;
-        decideOne(view, *actor_, intent_);
+        intent_.brain = actor_->brain;
+        decideFromSense(self_, sense_, intent_);
         intents.push_back(intent_);
     }
 }
@@ -458,11 +490,11 @@ void applyAiIntents(EntityRegistry& registry, std::span<const AiIntent> intents)
 }
 
 void updateAi(const AiWorldView& view, EntityRegistry& registry, const SimulationConfig& config,
-              AiProcessOrder order)
+              AiProcessOrder order, std::uint32_t shuffleSeed)
 {
     (void)config;
     std::vector<AiIntent> intents_;
-    decideAi(view, order, intents_);
+    decideAi(view, order, shuffleSeed, intents_);
     applyAiIntents(registry, intents_);
 }
 

@@ -60,7 +60,6 @@ void moveActor(World& world, EntityRegistry& registry, EntityId id, const Simula
             motion_->velocityX = 0.0;
             motion_->velocityY = 0.0;
         }
-        return;
     }
     if (motion_ != nullptr && registry.ai(id) == nullptr) {
         applyScript(registry, id, *transform_, *motion_, dt);
@@ -140,9 +139,9 @@ void updateEntityMotion(World& world, EntityRegistry& registry, const Simulation
         }
     }
 
-    auto restoreOthers_ = [&](EntityId self) {
+    auto restorePreTick_ = [&]() {
         for (const auto& pose_ : preTick_) {
-            if (pose_.first == self || pose_.first == registry.player()) {
+            if (pose_.first == registry.player()) {
                 continue;
             }
             if (Transform* transform_ = registry.transform(pose_.first)) {
@@ -154,16 +153,25 @@ void updateEntityMotion(World& world, EntityRegistry& registry, const Simulation
     };
 
     // AI movers collide against pre-tick poses of other non-player bodies.
-    // Application stays in ascending EntityId order so decision order cannot
-    // change the result. Two bodies that still overlap after independent
-    // moves are separated by pushing the higher EntityId.
+    // Each result is stored, then written back after the loop so an earlier
+    // mover is not rewound by a later one.
+    std::vector<std::pair<EntityId, Transform>> moved_;
     for (std::uint32_t index_ : registry.liveIndices()) {
         const EntityId id_ = registry.idAt(index_);
         if (id_ == registry.player() || registry.ai(id_) == nullptr) {
             continue;
         }
-        restoreOthers_(id_);
+        restorePreTick_();
         moveActor(world, registry, id_, config, dt);
+        if (const Transform* transform_ = registry.transform(id_)) {
+            moved_.push_back({id_, *transform_});
+        }
+    }
+    restorePreTick_();
+    for (const auto& pose_ : moved_) {
+        if (Transform* transform_ = registry.transform(pose_.first)) {
+            *transform_ = pose_.second;
+        }
     }
 
     for (std::uint32_t indexA_ : registry.liveIndices()) {
@@ -189,6 +197,9 @@ void updateEntityMotion(World& world, EntityRegistry& registry, const Simulation
             if (tb_ == nullptr || cb_ == nullptr || !cb_->solid) {
                 continue;
             }
+            if (!intervalsOverlapZ(ta_->z, ca_->height, tb_->z, cb_->height)) {
+                continue;
+            }
             const double dx_ = tb_->x - ta_->x;
             const double dy_ = tb_->y - ta_->y;
             const double dist_ = std::sqrt(dx_ * dx_ + dy_ * dy_);
@@ -196,12 +207,27 @@ void updateEntityMotion(World& world, EntityRegistry& registry, const Simulation
             if (dist_ + 1.0e-9 >= minDist_) {
                 continue;
             }
-            if (dist_ <= 1.0e-9) {
-                tb_->x += minDist_;
-            } else {
-                const double push_ = minDist_ - dist_;
-                tb_->x += dx_ / dist_ * push_;
-                tb_->y += dy_ / dist_ * push_;
+            const Transform before_ = *tb_;
+            Vec2 push_{minDist_, 0.0};
+            if (dist_ > 1.0e-9) {
+                const double amount_ = minDist_ - dist_;
+                push_ = {dx_ / dist_ * amount_, dy_ / dist_ * amount_};
+            }
+            PlayerState body_;
+            body_.x = tb_->x;
+            body_.y = tb_->y;
+            body_.z = tb_->z;
+            SimulationConfig actorConfig_ = config;
+            actorConfig_.player.radius = cb_->radius;
+            actorConfig_.player.height = cb_->height;
+            const SlideResult slide_ = slideMove(world, body_, push_, actorConfig_, &registry, b_);
+            tb_->x = slide_.position.x;
+            tb_->y = slide_.position.y;
+            const Transform* taAfter_ = registry.transform(a_);
+            if (taAfter_ != nullptr &&
+                cylindersOverlapXY(taAfter_->x, taAfter_->y, ca_->radius, tb_->x, tb_->y,
+                                   cb_->radius)) {
+                *tb_ = before_;
             }
         }
     }
