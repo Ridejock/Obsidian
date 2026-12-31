@@ -64,10 +64,10 @@ an entity, matching M12. The owner is never hit. Dead entities and
 non-solid volumes neither hit nor block. Fast shots therefore cannot tunnel
 through a thin linedef.
 
-Tangent contact is not a hit, matching M12. A projectile whose centre
-starts closer than its radius to a wall or cylinder may move away from that
-surface or parallel to it. It is blocked at `t = 0` only when the move
-closes the gap.
+In the contact band, including exact tangency, a wall or cylinder blocks
+only when the motion points toward that wall or cylinder center. Parallel
+or away motion is allowed. Any closing component keeps the surface in the
+sweep, so a projectile that starts just off a wall cannot tunnel through it.
 
 Lifetime expiry destroys the projectile with no damage.
 

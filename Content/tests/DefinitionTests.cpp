@@ -465,6 +465,64 @@ TEST(ContentFileTypesRejectUnknownFieldsAndUnresolvedReferences)
     diagnostics_.clear();
     CHECK(!Content::validateCombatReferences(missingPickupAmmo_.definitions, missingAmmo_.weapons,
                                              types_.types, ammo_.types, diagnostics_));
+
+    const Content::WeaponLoadResult missingEffect_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "sparkless",
+        "damage": 12.0,
+        "range": 1024.0,
+        "cooldown_ticks": 30,
+        "starting_ammo": 10,
+        "damage_type": "bullet",
+        "impact_effect": "missing_spark"
+    })");
+    CHECK(missingEffect_.ok);
+    diagnostics_.clear();
+    CHECK(!Content::validateCombatReferences(Simulation::DefinitionTable{}, missingEffect_.weapons,
+                                             types_.types, ammo_.types, diagnostics_));
+
+    const Content::WeaponLoadResult launcher_ = Content::loadWeaponsText(R"({
+        "schema_version": 1,
+        "id": "rocket_launcher",
+        "kind": "projectile",
+        "damage": 40.0,
+        "range": 2048.0,
+        "cooldown_ticks": 45,
+        "starting_ammo": 5,
+        "damage_type": "bullet",
+        "ammo_type": "bullets",
+        "projectile": {
+            "speed": 960.0,
+            "lifetime_ticks": 240,
+            "sprite": "PROJ"
+        }
+    })");
+    CHECK(launcher_.ok);
+    const Content::LoadResult mismatch_ = Content::loadDefinitionsText(R"({
+        "schema_version": 1,
+        "id": "bad_rocket_pack",
+        "components": {
+            "trigger": { "radius": 16.0, "height": 32.0 },
+            "pickup": {
+                "kind": "weapon",
+                "weapon": "rocket_launcher",
+                "ammo_type": "rockets",
+                "ammo_amount": 5
+            }
+        }
+    })");
+    CHECK(mismatch_.ok);
+    const Content::AmmoTypeLoadResult rockets_ = Content::loadAmmoTypesText(R"({
+        "schema_version": 1,
+        "ammo_types": [
+            { "id": "bullets", "maximum": 50 },
+            { "id": "rockets", "maximum": 10 }
+        ]
+    })");
+    CHECK(rockets_.ok);
+    diagnostics_.clear();
+    CHECK(!Content::validateCombatReferences(mismatch_.definitions, launcher_.weapons, types_.types,
+                                             rockets_.types, diagnostics_));
 }
 
 TEST(AiDefinitionsAreStrictAndTransactional)

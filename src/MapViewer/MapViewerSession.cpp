@@ -328,9 +328,15 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
     m_tickLocked = config.headless || config.tick != 0;
     m_spritesPath = config.spritesPath;
     m_animsPath = config.animsPath;
+    m_dataDir = config.dataDir;
     loadViewerData();
-    loadEntityDefinitions();
-    loadCombatDefinitions();
+    if (!loadEntityDefinitions(error) || !loadCombatDefinitions(error)) {
+        m_simulator.setWeapons({});
+        m_simulator.setDefinitions({});
+        m_simulator.setAmmoTypes({});
+        m_simulator.setDamageTypes({});
+        return false;
+    }
     spawnPlayer();
     prepareScene();
     spawnWorldEntities();
@@ -342,6 +348,12 @@ std::filesystem::path MapViewerSession::resolveDataFile(const std::filesystem::p
 {
     if (!requested.empty()) {
         return requested;
+    }
+    if (!m_dataDir.empty()) {
+        const std::filesystem::path rooted_ = m_dataDir / std::string(fallback);
+        if (std::filesystem::exists(rooted_)) {
+            return rooted_;
+        }
     }
     const std::filesystem::path candidates_[] = {
         std::filesystem::path("data") / std::string(fallback),
@@ -826,32 +838,35 @@ void MapViewerSession::reanchorSprites()
     m_scene.setSprites(m_sprites);
 }
 
-void MapViewerSession::loadEntityDefinitions()
+bool MapViewerSession::loadEntityDefinitions(std::string& error)
 {
-    m_entityDefinitions.clear();
-    m_doomEntityThings.clear();
+    Simulation::DefinitionTable stagedDefs_;
+    std::unordered_map<int, std::string> stagedThings_;
     const std::filesystem::path dir_ = resolveDataFile({}, "entities");
     if (!dir_.empty() && std::filesystem::is_directory(dir_)) {
         const Content::LoadResult loaded_ = Content::loadDefinitionsDirectory(dir_);
-        if (loaded_.ok) {
-            m_entityDefinitions = loaded_.definitions;
-        } else {
+        if (!loaded_.ok) {
+            error = "entity definitions failed to load";
             for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
                 std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
                                          diagnostic_.reason);
             }
+            return false;
         }
+        stagedDefs_ = loaded_.definitions;
     }
     const std::filesystem::path doomDefs_ = resolveDataFile({}, "doom-entities.json");
     if (!doomDefs_.empty()) {
         Content::LoadResult loaded_ = Content::loadDefinitionsFile(doomDefs_);
-        if (loaded_.ok) {
-            for (const Simulation::EntityDefinition& definition_ :
-                 loaded_.definitions.definitions()) {
-                std::string error_;
-                if (!m_entityDefinitions.add(definition_, error_) && !error_.empty()) {
-                    std::cerr << error_ << '\n';
-                }
+        if (!loaded_.ok) {
+            error = "doom entity definitions failed to load";
+            return false;
+        }
+        for (const Simulation::EntityDefinition& definition_ : loaded_.definitions.definitions()) {
+            std::string addError_;
+            if (!stagedDefs_.add(definition_, addError_)) {
+                error = addError_.empty() ? "duplicate entity definition" : addError_;
+                return false;
             }
         }
     }
@@ -867,73 +882,86 @@ void MapViewerSession::loadEntityDefinitions()
             int type_ = 0;
             std::string id_;
             if (row_ >> type_ >> id_) {
-                m_doomEntityThings[type_] = id_;
+                if (!stagedDefs_.findId(id_)) {
+                    error =
+                        std::format("doom entity mapping references unknown definition '{}'", id_);
+                    std::cerr << error << '\n';
+                    return false;
+                }
+                stagedThings_[type_] = id_;
             }
         }
     }
+    m_entityDefinitions = std::move(stagedDefs_);
+    m_doomEntityThings = std::move(stagedThings_);
+    return true;
 }
 
-void MapViewerSession::loadCombatDefinitions()
+bool MapViewerSession::loadCombatDefinitions(std::string& error)
 {
-    m_weapons.clear();
-    m_damageTypes.clear();
+    Simulation::WeaponTable stagedWeapons_;
+    Simulation::DamageTypeTable stagedTypes_;
+    Simulation::AmmoTypeTable stagedAmmo_;
     const std::filesystem::path types_ = resolveDataFile({}, "damage-types.json");
     if (!types_.empty()) {
         const Content::DamageTypeLoadResult loaded_ = Content::loadDamageTypesFile(types_);
-        if (loaded_.ok) {
-            m_damageTypes = loaded_.types;
-        } else {
+        if (!loaded_.ok) {
+            error = "damage types failed to load";
             for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
                 std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
                                          diagnostic_.reason);
             }
+            return false;
         }
+        stagedTypes_ = loaded_.types;
     }
     const std::filesystem::path weapons_ = resolveDataFile({}, "weapons");
     if (!weapons_.empty() && std::filesystem::is_directory(weapons_)) {
         const Content::WeaponLoadResult loaded_ = Content::loadWeaponsDirectory(weapons_);
-        if (loaded_.ok) {
-            m_weapons = loaded_.weapons;
-        } else {
+        if (!loaded_.ok) {
+            error = "weapon definitions failed to load";
             for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
                 std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
                                          diagnostic_.reason);
             }
+            return false;
         }
+        stagedWeapons_ = loaded_.weapons;
     }
-    m_ammoTypes.clear();
     const std::filesystem::path ammo_ = resolveDataFile({}, "ammo-types.json");
     if (!ammo_.empty()) {
         const Content::AmmoTypeLoadResult loaded_ = Content::loadAmmoTypesFile(ammo_);
-        if (loaded_.ok) {
-            m_ammoTypes = loaded_.types;
-        } else {
+        if (!loaded_.ok) {
+            error = "ammo types failed to load";
             for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
                 std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
                                          diagnostic_.reason);
             }
+            return false;
         }
+        stagedAmmo_ = loaded_.types;
     }
-    m_weapons.resolveDamageTypes(m_damageTypes);
-    m_weapons.resolveAmmoTypes(m_ammoTypes);
+    stagedWeapons_.resolveDamageTypes(stagedTypes_);
+    stagedWeapons_.resolveAmmoTypes(stagedAmmo_);
     std::vector<Content::Diagnostic> references_;
-    if (!Content::validateCombatReferences(m_entityDefinitions, m_weapons, m_damageTypes,
-                                           m_ammoTypes, references_)) {
+    if (!Content::validateCombatReferences(m_entityDefinitions, stagedWeapons_, stagedTypes_,
+                                           stagedAmmo_, references_)) {
+        error = "combat content references are unresolved";
         for (const Content::Diagnostic& diagnostic_ : references_) {
             std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
                                      diagnostic_.reason);
         }
-        m_weapons.clear();
-        m_damageTypes.clear();
-        m_ammoTypes.clear();
-        m_entityDefinitions.clear();
-        return;
+        return false;
     }
+    m_weapons = std::move(stagedWeapons_);
+    m_damageTypes = std::move(stagedTypes_);
+    m_ammoTypes = std::move(stagedAmmo_);
     m_simulator.setDamageTypes(m_damageTypes);
     m_simulator.setAmmoTypes(m_ammoTypes);
     m_simulator.setWeapons(m_weapons);
     m_simulator.setDefinitions(m_entityDefinitions);
     m_simulator.setPlayerWeapon("test_pistol");
+    return true;
 }
 
 void MapViewerSession::spawnWorldEntities()
@@ -1074,7 +1102,9 @@ void MapViewerSession::spawnWorldEntities()
                 transform_.z = static_cast<double>(level_.sectors()[*sector_].floorHeight);
             }
         }
-        (void)m_simulator.spawnDefinition(found_->second, transform_);
+        if (!m_simulator.spawnDefinition(found_->second, transform_).valid()) {
+            std::cerr << std::format("failed to spawn mapped entity '{}'\n", found_->second);
+        }
     }
     m_simulator.publishEntities();
     applyEntitySprites();

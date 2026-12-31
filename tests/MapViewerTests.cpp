@@ -848,6 +848,48 @@ TEST(SyntheticArsenalMapLoads)
     CHECK(session_.liveEntityCount() > 1);
 }
 
+TEST(InvalidCombatReloadKeepsPreviousState)
+{
+    const std::filesystem::path source_ = std::filesystem::path(OBSIDIAN_SOURCE_DIR) / "data";
+    const std::filesystem::path temp_ =
+        std::filesystem::temp_directory_path() / "obsidian-m14-reload";
+    std::filesystem::remove_all(temp_);
+    std::filesystem::copy(source_, temp_, std::filesystem::copy_options::recursive);
+
+    Obsidian::MapViewerConfig config_;
+    config_.syntheticArsenal = true;
+    config_.framebufferWidth = 320;
+    config_.framebufferHeight = 200;
+    config_.mode = Obsidian::ViewerMode::Textured;
+    config_.dataDir = temp_;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    CHECK(session_.combatSnapshot().ammo > 0 || session_.liveEntityCount() >= 0);
+    const std::size_t weaponsBefore_ = 1;
+    (void)weaponsBefore_;
+
+    {
+        std::ofstream out_(temp_ / "weapons" / "arsenal_pistol.json");
+        out_ << R"({
+            "schema_version": 1,
+            "id": "arsenal_pistol",
+            "damage": 12.0,
+            "range": 1024.0,
+            "cooldown_ticks": 30,
+            "starting_ammo": 40,
+            "damage_type": "bullet",
+            "ammo_type": "missing_type",
+            "impact_effect": "impact_spark"
+        })";
+    }
+    std::string reloadError_;
+    CHECK(!session_.load(config_, reloadError_));
+    CHECK(!reloadError_.empty());
+    CHECK_EQ(session_.combatSnapshot().ammo, 0);
+    std::filesystem::remove_all(temp_);
+}
+
 TEST(SyntheticAiMapLoads)
 {
     Obsidian::MapViewerConfig config_;

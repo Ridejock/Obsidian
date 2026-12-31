@@ -140,6 +140,31 @@ TEST(InventoryRejectsUnownedAndEmptyWeapons)
     const int ammoBefore_ = sim_.combatSnapshot().ammo;
     sim_.tick(fire_);
     CHECK(sim_.combatSnapshot().ammo < ammoBefore_);
+
+    Simulation::Weapon* weapon_ = sim_.registry().weapon(sim_.playerId());
+    Simulation::Inventory* owned_ = sim_.registry().inventory(sim_.playerId());
+    CHECK(weapon_ != nullptr);
+    CHECK(owned_ != nullptr);
+    owned_->current = *sim_.weapons().findId("rocket_launcher");
+    Simulation::inventorySetReserve(*owned_, *sim_.ammoTypes().findId("rockets"), 5, 10);
+    weapon_->definition = owned_->current;
+    weapon_->cooldownTicks = 0;
+    const int bulletsBefore_ =
+        Simulation::inventoryReserve(*owned_, *sim_.ammoTypes().findId("bullets"));
+    sim_.tick(fire_);
+    CHECK_EQ(Simulation::inventoryReserve(*sim_.registry().inventory(sim_.playerId()),
+                                          *sim_.ammoTypes().findId("rockets")),
+             5);
+    CHECK_EQ(Simulation::inventoryReserve(*sim_.registry().inventory(sim_.playerId()),
+                                          *sim_.ammoTypes().findId("bullets")),
+             bulletsBefore_);
+    int firedCount_ = 0;
+    for (const Simulation::CombatEvent& event_ : sim_.combatSnapshot().recentEvents) {
+        if (event_.kind == Simulation::CombatEventKind::Fired) {
+            ++firedCount_;
+        }
+    }
+    CHECK_EQ(firedCount_, 1);
 }
 
 TEST(SwitchDelayBlocksFiring)
@@ -849,6 +874,92 @@ TEST(TimersAdvanceExactlyOncePerTick)
     ticks(sim_, 3);
     CHECK(sim_.registry().alive(sparkId_));
     CHECK_EQ(sim_.registry().lifetime(sparkId_)->remainingTicks, spark0_ - 3);
+}
+
+TEST(NearWallClosingShotDoesNotTunnel)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    Simulation::SpawnRequest request_;
+    request_.transform = {0.001, 128.0, 20.0, 0.0};
+    request_.collider = Simulation::Collider{4.0, 8.0, false, false};
+    Simulation::Projectile shot_;
+    shot_.owner = sim_.playerId();
+    shot_.speed = 24000.0;
+    shot_.damage = 10.0;
+    shot_.radius = 4.0;
+    shot_.height = 8.0;
+    shot_.remainingTicks = 8;
+    const double len_ = std::sqrt(0.00005 * 0.00005 + 1.0);
+    shot_.dirX = -0.00005 / len_;
+    shot_.dirY = 1.0 / len_;
+    request_.projectile = shot_;
+    const Simulation::EntityId id_ = sim_.spawnEntity(request_);
+    sim_.tick({});
+    CHECK(!sim_.registry().alive(id_));
+    if (const Simulation::Transform* pose_ = sim_.registry().transform(id_)) {
+        CHECK(pose_->x >= 0.0);
+    }
+}
+
+TEST(ContactBandUsesDirectionalRule)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+
+    Simulation::SpawnRequest away_;
+    away_.transform = {4.0, 128.0, 20.0, 0.0};
+    away_.collider = Simulation::Collider{4.0, 8.0, false, false};
+    Simulation::Projectile shot_;
+    shot_.owner = sim_.playerId();
+    shot_.speed = 240.0;
+    shot_.damage = 1.0;
+    shot_.radius = 4.0;
+    shot_.height = 8.0;
+    shot_.remainingTicks = 10;
+    shot_.dirX = 1.0;
+    shot_.dirY = 0.0;
+    away_.projectile = shot_;
+    const Simulation::EntityId wallAway_ = sim_.spawnEntity(away_);
+    sim_.tick({});
+    CHECK(sim_.registry().alive(wallAway_));
+    CHECK(sim_.registry().transform(wallAway_)->x > 4.0);
+
+    const Simulation::EntityId body_ = spawnDummy(sim_, 128.0, 128.0, 40.0);
+    Simulation::SpawnRequest parallel_;
+    parallel_.transform = {128.0, 148.0, 20.0, 0.0};
+    parallel_.collider = Simulation::Collider{4.0, 8.0, false, false};
+    shot_.dirX = 1.0;
+    shot_.dirY = 0.0;
+    parallel_.projectile = shot_;
+    const Simulation::EntityId cylinderParallel_ = sim_.spawnEntity(parallel_);
+    sim_.tick({});
+    CHECK(sim_.registry().alive(cylinderParallel_));
+    CHECK(sim_.registry().transform(cylinderParallel_)->x > 128.0);
+    CHECK_EQ(sim_.registry().health(body_)->current, 40.0);
+}
+
+TEST(EnemyAndPlayerStartingAmmoClampToTypeMaximum)
+{
+    Simulation::Simulator sim_ = makeSim(Geom::closedRoom());
+    Simulation::WeaponDefinition fat_ = pistol();
+    fat_.startingAmmo = 80;
+    Simulation::WeaponTable weapons_;
+    std::string error_;
+    CHECK(weapons_.add(fat_, error_));
+    sim_.setWeapons(std::move(weapons_));
+    sim_.setAmmoTypes(ammoTypes());
+    sim_.setPlayerWeapon("arsenal_pistol");
+    CHECK(sim_.spawn(64.0, 128.0, 0.0));
+    CHECK_EQ(sim_.registry().weapon(sim_.playerId())->ammo, 50);
+
+    Simulation::SpawnRequest enemy_;
+    enemy_.transform = {120.0, 128.0, 0.0, 0.0};
+    enemy_.collider = Simulation::Collider{16.0, 56.0, true, false};
+    enemy_.weapon = Simulation::Weapon{};
+    enemy_.weapon->definition = *sim_.weapons().findId("arsenal_pistol");
+    const Simulation::EntityId guard_ = sim_.spawnEntity(enemy_);
+    CHECK_EQ(sim_.registry().weapon(guard_)->ammo, 50);
 }
 
 TEST(StartingAmmoAndGrantsClampToTypeMaximum)

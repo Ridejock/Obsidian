@@ -559,8 +559,7 @@ bool validateCombatReferences(const Simulation::DefinitionTable& definitions,
                 }
             }
         }
-        if (!weapon_.impactEffect.empty() && definitions.size() > 0 &&
-            !definitions.findId(weapon_.impactEffect)) {
+        if (!weapon_.impactEffect.empty() && !definitions.findId(weapon_.impactEffect)) {
             addDiag(diagnostics, weapon_.id, "impact_effect",
                     "unknown impact effect '" + weapon_.impactEffect + "'");
             ok_ = false;
@@ -585,6 +584,19 @@ bool validateCombatReferences(const Simulation::DefinitionTable& definitions,
             addDiag(diagnostics, definition_.id, "pickup.ammo_type",
                     "unknown ammo type '" + definition_.pickup->ammoType + "'");
             ok_ = false;
+        }
+        if (definition_.pickup->kind == Simulation::PickupKind::Weapon &&
+            !definition_.pickup->ammoType.empty()) {
+            if (const auto weaponId_ = weapons.findId(definition_.pickup->weapon)) {
+                if (const Simulation::WeaponDefinition* weapon_ = weapons.find(*weaponId_)) {
+                    if (!weapon_->ammoType.empty() &&
+                        weapon_->ammoType != definition_.pickup->ammoType) {
+                        addDiag(diagnostics, definition_.id, "pickup.ammo_type",
+                                "pickup ammo type does not match the weapon ammo type");
+                        ok_ = false;
+                    }
+                }
+            }
         }
     }
     return ok_;

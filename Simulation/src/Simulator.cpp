@@ -586,6 +586,11 @@ void Simulator::equipPlayerCombat()
     weapon_.definition = *id_;
     if (const WeaponDefinition* def_ = m_weapons.find(*id_)) {
         weapon_.ammo = def_->startingAmmo;
+        if (const AmmoTypeDefinition* type_ = m_ammoTypes.find(def_->ammoTypeId)) {
+            if (weapon_.ammo > type_->maximum) {
+                weapon_.ammo = type_->maximum;
+            }
+        }
     }
     if (Weapon* existing_ = m_registry.weapon(player_)) {
         *existing_ = weapon_;

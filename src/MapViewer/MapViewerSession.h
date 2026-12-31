@@ -102,6 +102,7 @@ struct MapViewerConfig {
     bool syntheticAi = false;
     bool syntheticArsenal = false;
     double useReach = 64.0;
+    std::filesystem::path dataDir;
 };
 
 class MapViewerSession {
@@ -165,8 +166,8 @@ private:
     void reanchorSprites();
     void applyEntitySprites();
     void loadViewerData();
-    void loadEntityDefinitions();
-    void loadCombatDefinitions();
+    [[nodiscard]] bool loadEntityDefinitions(std::string& error);
+    [[nodiscard]] bool loadCombatDefinitions(std::string& error);
     void spawnWorldEntities();
     void drawCombatOverlay(RasterForge::Framebuffer& framebuffer);
     void drawHitscanRays(RasterForge::Framebuffer& framebuffer);
@@ -226,6 +227,7 @@ private:
     std::uint64_t m_appliedHeightVersion = 0;
     std::filesystem::path m_spritesPath;
     std::filesystem::path m_animsPath;
+    std::filesystem::path m_dataDir;
 };
 
 [[nodiscard]] bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config,

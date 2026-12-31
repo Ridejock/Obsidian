@@ -120,29 +120,25 @@ struct SegmentHit {
     };
 
     const double startDist_ = distancePointSegment(origin, segment);
-    if (startDist_ < radius - band_) {
-        // Already overlapping. Tangent contact is not a hit. Movement away
-        // from the wall or parallel to it is allowed; only a closing move
-        // is blocked at t = 0. Separating contact later in the tick is the
-        // projectile leaving the wall, not a new impact.
+    if (startDist_ <= radius + band_) {
+        // Contact band, including exact tangency. Block only when the motion
+        // points toward the wall. Parallel or away motion is allowed. A tiny
+        // closing component still counts as toward, so a near-wall shot
+        // cannot skip the rest of the sweep and tunnel.
         const Vec2 closest_ = closestPointOnSegment(origin, segment);
         const double awayX_ = origin.x - closest_.x;
         const double awayY_ = origin.y - closest_.y;
         const double awayLen_ = std::sqrt(awayX_ * awayX_ + awayY_ * awayY_);
-        if (awayLen_ <= kParallelEps) {
+        double closing_ = 1.0;
+        if (awayLen_ > kParallelEps) {
+            closing_ = -(dir.x * awayX_ + dir.y * awayY_) / awayLen_;
+        }
+        if (closing_ > 0.0) {
             consider_(0.0);
             tHit = best_;
-            return best_ >= 0.0;
+            return true;
         }
-        const double closing_ = -(dir.x * awayX_ + dir.y * awayY_) / awayLen_;
-        if (closing_ > band_) {
-            consider_(0.0);
-        }
-        if (best_ < 0.0) {
-            return false;
-        }
-        tHit = best_;
-        return true;
+        return false;
     }
     if (std::abs(denom_) > kParallelEps) {
         const double tPos_ = (radius - dist0_) / denom_;
@@ -200,14 +196,16 @@ struct SegmentHit {
     const double radiusSq_ = combined_ * combined_;
     const double band_ = contactBand(contactTolerance);
     double t_ = 0.0;
-    if (distSq_ < radiusSq_ - band_ * band_) {
-        // Same grazing rule as walls: overlap is a hit only when the move
-        // closes the gap. Moving away or parallel is allowed.
+    const double dist_ = std::sqrt(distSq_);
+    if (dist_ <= combined_ + band_) {
+        // Same directional rule as walls, including exact tangency: block
+        // only when the motion points toward the cylinder center.
         const double outward_ = ox_ * dir.x + oy_ * dir.y;
-        if (outward_ > band_) {
+        if (outward_ < 0.0) {
+            t_ = 0.0;
+        } else {
             return false;
         }
-        t_ = 0.0;
     } else if (a_ <= kParallelEps) {
         return false;
     } else {
