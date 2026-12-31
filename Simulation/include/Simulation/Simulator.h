@@ -4,6 +4,7 @@
 #pragma once
 
 #include <Simulation/Activate.h>
+#include <Simulation/Ai.h>
 #include <Simulation/Clock.h>
 #include <Simulation/Collision.h>
 #include <Simulation/Combat.h>
@@ -41,6 +42,10 @@ public:
     [[nodiscard]] const DamageTypeTable& damageTypes() const { return m_damageTypes; }
     void setPlayerWeapon(std::string_view contentId);
     [[nodiscard]] const CombatSnapshot& combatSnapshot() const { return m_combatSnapshot; }
+    [[nodiscard]] const AiSnapshot& aiSnapshot() const { return m_aiSnapshot; }
+    void setAiProcessOrder(AiProcessOrder order) { m_aiOrder = order; }
+    void setAiShuffleSeed(std::uint32_t seed) { m_aiShuffleSeed = seed; }
+    [[nodiscard]] AiProcessOrder aiProcessOrder() const { return m_aiOrder; }
     void queueDamage(DamageEvent event);
     [[nodiscard]] EntityRegistry& registry() { return m_registry; }
     [[nodiscard]] const EntityRegistry& registry() const { return m_registry; }
@@ -84,11 +89,16 @@ private:
     void spawnPeriodicEffects();
     void resolveWeaponLoadout(SpawnRequest& request);
     void equipPlayerCombat();
+    void runAi();
     void runCombat(const MoveCommand& command);
+    void fireWeapon(EntityId shooter, double originX, double originY, double originZ, double yaw,
+                    bool recordRay);
     void applyDamageQueue();
     void publishCombat();
+    void publishAi();
     void recordCombatEvent(CombatEvent event);
     [[nodiscard]] HitscanQuery playerHitscanQuery(double range) const;
+    [[nodiscard]] HitscanQuery actorHitscanQuery(EntityId shooter, double range) const;
 
     SimulationConfig m_config;
     World m_world;
@@ -105,6 +115,10 @@ private:
     EntityRegistry m_registry;
     EntitySnapshot m_entitySnapshot;
     CombatSnapshot m_combatSnapshot;
+    AiSnapshot m_aiSnapshot;
+    AiWorldView m_aiView;
+    AiProcessOrder m_aiOrder = AiProcessOrder::Forward;
+    std::uint32_t m_aiShuffleSeed = 1;
     std::vector<DamageEvent> m_pendingDamage;
     std::vector<CombatEvent> m_combatEvents;
     HitscanDebug m_lastRay;

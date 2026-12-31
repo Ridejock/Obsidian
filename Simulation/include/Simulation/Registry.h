@@ -53,6 +53,8 @@ public:
     [[nodiscard]] const Health* health(EntityId id) const;
     [[nodiscard]] Weapon* weapon(EntityId id);
     [[nodiscard]] const Weapon* weapon(EntityId id) const;
+    [[nodiscard]] AiBrain* ai(EntityId id);
+    [[nodiscard]] const AiBrain* ai(EntityId id) const;
 
     [[nodiscard]] EntityId player() const { return m_player; }
     void setPlayer(EntityId id);
@@ -86,6 +88,7 @@ private:
         std::optional<Script> script;
         std::optional<Health> health;
         std::optional<Weapon> weapon;
+        std::optional<AiBrain> ai;
         bool player = false;
     };
 

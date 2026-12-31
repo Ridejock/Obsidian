@@ -1,0 +1,12 @@
+{
+    "schema_version": 1,
+    "id": "enemy_rifle",
+    "damage": 8.0,
+    "range": 512.0,
+    "cooldown_ticks": 45,
+    "ammo_per_shot": 1,
+    "starting_ammo": 400,
+    "damage_type": "bullet",
+    "fire_ticks": 6,
+    "impact_effect": "impact_spark"
+}

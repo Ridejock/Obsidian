@@ -630,9 +630,28 @@ void depenetrate(const World& world, PlayerState& player, const SimulationConfig
                     away_ = mul(away_, 1.0 / dist_);
                 }
                 const double push_ = combined_ - dist_;
-                player.x += away_.x * push_;
-                player.y += away_.y * push_;
-                pushed_ = true;
+                const double beforeX_ = player.x;
+                const double beforeY_ = player.y;
+                const Vec2 delta_{away_.x * push_, away_.y * push_};
+                const SlideResult slide_ = slideMove(world, player, delta_, config);
+                player.x = slide_.position.x;
+                player.y = slide_.position.y;
+                bool insideWall_ = false;
+                for (const Segment& segment_ : world.segments) {
+                    if (!segmentBlocksPlayer(world, segment_, player, config.player)) {
+                        continue;
+                    }
+                    if (distancePointSegment({player.x, player.y}, segment_) < radius_ - 1.0e-4) {
+                        insideWall_ = true;
+                        break;
+                    }
+                }
+                if (insideWall_) {
+                    player.x = beforeX_;
+                    player.y = beforeY_;
+                } else {
+                    pushed_ = true;
+                }
             }
         }
         if (!pushed_) {

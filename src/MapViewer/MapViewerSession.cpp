@@ -239,7 +239,12 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
 {
     m_resources = Resources::ResourceManager{};
     Resources::WadError wadError_;
-    if (config.syntheticCombat) {
+    if (config.syntheticAi) {
+        if (!m_resources.loadMemory(buildAiWad(), wadError_)) {
+            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            return false;
+        }
+    } else if (config.syntheticCombat) {
         if (!m_resources.loadMemory(buildCombatWad(), wadError_)) {
             error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
             return false;
@@ -585,6 +590,9 @@ void MapViewerSession::handle(MapViewerKey key)
     case MapViewerKey::ToggleHitscanRays:
         m_showHitscanRays = !m_showHitscanRays;
         break;
+    case MapViewerKey::ToggleAiDebug:
+        m_showAiDebug = !m_showAiDebug;
+        break;
     case MapViewerKey::TogglePartitions:
         m_showPartitions = !m_showPartitions;
         break;
@@ -697,7 +705,8 @@ void MapViewerSession::setPlayerMode(bool enabled)
         m_playerMode = false;
         if (m_entityWorld && !m_maps.maps().empty() &&
             m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "ENTITIES" &&
-            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "COMBAT") {
+            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "COMBAT" &&
+            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "AI") {
             m_sprites = m_staticSprites;
             m_scene.setSprites(m_sprites);
         }
@@ -922,6 +931,29 @@ void MapViewerSession::spawnWorldEntities()
         spawn_("combat_dummy", 196.0, 136.0, 0.0, 180.0);
         spawn_("combat_dummy", 400.0, 128.0, 0.0, 180.0);
         spawn_("combat_dummy", 128.0, 320.0, 0.0, 270.0);
+        m_simulator.publishEntities();
+        applyEntitySprites();
+        return;
+    }
+    if (level_.name() == "AI") {
+        m_entityWorld = true;
+        m_entitiesSpawned = true;
+        auto spawn_ = [&](std::string_view id, double x, double y, double yaw) {
+            Simulation::Transform transform_;
+            transform_.x = x;
+            transform_.y = y;
+            transform_.yaw = yaw;
+            if (const auto sector_ = Map::findSector(level_, x, y)) {
+                if (*sector_ < level_.sectors().size()) {
+                    transform_.z = static_cast<double>(level_.sectors()[*sector_].floorHeight);
+                }
+            }
+            (void)m_simulator.spawnDefinition(id, transform_);
+        };
+        spawn_("ai_guard", 180.0, 80.0, 180.0);
+        spawn_("ai_guard", 180.0, 176.0, 180.0);
+        spawn_("ai_guard", 400.0, 128.0, 180.0);
+        spawn_("ai_pillar", 128.0, 192.0, 0.0);
         m_simulator.publishEntities();
         applyEntitySprites();
         return;
@@ -1369,6 +1401,9 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
     if (m_showHitscanRays) {
         drawHitscanRays(framebuffer);
     }
+    if (m_showAiDebug) {
+        drawAiDebug(framebuffer);
+    }
     if (m_playerMode) {
         drawCombatOverlay(framebuffer);
     }
@@ -1456,6 +1491,53 @@ void MapViewerSession::drawHitscanRays(RasterForge::Framebuffer& framebuffer)
     if (m_mode == ViewerMode::Perspective) {
         (void)drawProjectedEdge(framebuffer, m_camera, ray_.originX, ray_.originY, ray_.originZ,
                                 ray_.impactX, ray_.impactY, ray_.impactZ, kRay);
+    }
+}
+
+void MapViewerSession::drawAiDebug(RasterForge::Framebuffer& framebuffer)
+{
+    constexpr RasterForge::Color kCone{90, 200, 240, 255};
+    constexpr RasterForge::Color kKnown{240, 180, 70, 255};
+    constexpr RasterForge::Color kLabel{220, 230, 240, 255};
+    const Simulation::AiSnapshot& snapshot_ = m_simulator.aiSnapshot();
+    int labelY_ = 32;
+    for (const Simulation::AiDebugAgent& agent_ : snapshot_.agents) {
+        const double half_ = agent_.fovDegrees * 0.5;
+        const double leftYaw_ = (agent_.yaw + half_) * 0.017453292519943295;
+        const double rightYaw_ = (agent_.yaw - half_) * 0.017453292519943295;
+        const double leftX_ = agent_.x + std::cos(leftYaw_) * agent_.sightRange;
+        const double leftY_ = agent_.y + std::sin(leftYaw_) * agent_.sightRange;
+        const double rightX_ = agent_.x + std::cos(rightYaw_) * agent_.sightRange;
+        const double rightY_ = agent_.y + std::sin(rightYaw_) * agent_.sightRange;
+        if (m_mode == ViewerMode::Map) {
+            const ScreenPoint origin_ = m_view.worldToScreen(agent_.x, agent_.y);
+            const ScreenPoint left_ = m_view.worldToScreen(leftX_, leftY_);
+            const ScreenPoint right_ = m_view.worldToScreen(rightX_, rightY_);
+            (void)RasterForge::drawLine(framebuffer, toScreenCoord(origin_.x),
+                                        toScreenCoord(origin_.y), toScreenCoord(left_.x),
+                                        toScreenCoord(left_.y), kCone);
+            (void)RasterForge::drawLine(framebuffer, toScreenCoord(origin_.x),
+                                        toScreenCoord(origin_.y), toScreenCoord(right_.x),
+                                        toScreenCoord(right_.y), kCone);
+            (void)RasterForge::drawLine(framebuffer, toScreenCoord(left_.x), toScreenCoord(left_.y),
+                                        toScreenCoord(right_.x), toScreenCoord(right_.y), kCone);
+            if (agent_.hasLastKnown) {
+                const ScreenPoint known_ = m_view.worldToScreen(agent_.lastKnownX, agent_.lastKnownY);
+                framebuffer.setPixel(toScreenCoord(known_.x), toScreenCoord(known_.y), kKnown);
+            }
+        } else if (m_mode == ViewerMode::Perspective) {
+            const double eyeZ_ = agent_.z + agent_.eyeHeight;
+            (void)drawProjectedEdge(framebuffer, m_camera, agent_.x, agent_.y, eyeZ_, leftX_, leftY_,
+                                    eyeZ_, kCone);
+            (void)drawProjectedEdge(framebuffer, m_camera, agent_.x, agent_.y, eyeZ_, rightX_,
+                                    rightY_, eyeZ_, kCone);
+        }
+        drawText(framebuffer, 8, labelY_,
+                 std::format("ai {} {} see {} last {}", agent_.id.index,
+                             Simulation::aiStateName(agent_.state), agent_.seesTarget ? 1 : 0,
+                             agent_.hasLastKnown ? 1 : 0),
+                 kLabel);
+        labelY_ += 12;
     }
 }
 
@@ -1675,6 +1757,8 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
                 config.syntheticEntities = true;
             } else if (std::string_view(value_) == "combat") {
                 config.syntheticCombat = true;
+            } else if (std::string_view(value_) == "ai") {
+                config.syntheticAi = true;
             } else {
                 error = "invalid --synthetic";
                 return false;
@@ -1724,7 +1808,7 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
         }
     }
     if (config.wadPath.empty() && !config.synthetic && !config.syntheticEntities &&
-        !config.syntheticCombat) {
+        !config.syntheticCombat && !config.syntheticAi) {
         error = "missing WAD path";
         return false;
     }

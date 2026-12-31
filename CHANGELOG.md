@@ -6,6 +6,7 @@ All notable changes to Obsidian are recorded here. The format follows [Keep a Ch
 
 ### Added
 
+- **M13 enemy AI and perception**: data-driven sight, FOV, line of sight, Idle/Alert/Investigate/Chase/Attack/Dead states, last-known memory, collision-aware movement and M12 weapon fire. `--synthetic ai` loads the original AI arena. `J` toggles sight-cone debug.
 - **M12 combat foundation**: data-driven health, weapons, damage types, hitscan, death and combat snapshots. `--synthetic combat` loads the original COMBAT arena.
 - Review fixes: tangent grazes miss, wall ties beat entities, damage order is tick/source/sequence/target, and invalid damage is rejected.
 - **M11 entity system**: generational entity handles, plain-data components, validated JSON definitions, brute-force spatial queries, and a read-only render snapshot. The player is an entity; the registry transform is the only authoritative player position.

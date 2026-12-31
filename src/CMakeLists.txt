@@ -58,6 +58,7 @@ add_library(ObsidianMapViewer STATIC
     MapViewer/InteractiveMap.cpp
     MapViewer/EntityMap.cpp
     MapViewer/CombatMap.cpp
+    MapViewer/AiMap.cpp
     Viewer/Font.cpp
 )
 target_include_directories(ObsidianMapViewer

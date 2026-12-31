@@ -73,6 +73,7 @@ enum class Key {
     LeftCtrl,
     RightCtrl,
     H,
+    J,
 };
 
 enum class PointerKind {

@@ -6,6 +6,8 @@
 #include <Simulation/Collision.h>
 #include <Simulation/Query.h>
 
+#include <utility>
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -53,7 +55,15 @@ void moveActor(World& world, EntityRegistry& registry, EntityId id, const Simula
     if (transform_ == nullptr) {
         return;
     }
-    if (motion_ != nullptr) {
+    if (const Health* health_ = registry.health(id); health_ != nullptr && !health_->alive) {
+        if (motion_ != nullptr) {
+            motion_->velocityX = 0.0;
+            motion_->velocityY = 0.0;
+        }
+    }
+    const Health* health_ = registry.health(id);
+    const bool living_ = health_ == nullptr || health_->alive;
+    if (living_ && motion_ != nullptr && registry.ai(id) == nullptr) {
         applyScript(registry, id, *transform_, *motion_, dt);
     }
 
@@ -122,9 +132,111 @@ void moveActor(World& world, EntityRegistry& registry, EntityId id, const Simula
 void updateEntityMotion(World& world, EntityRegistry& registry, const SimulationConfig& config,
                         double dt)
 {
+    std::vector<std::pair<EntityId, Transform>> preTick_;
+    preTick_.reserve(registry.liveCount());
     for (std::uint32_t index_ : registry.liveIndices()) {
         const EntityId id_ = registry.idAt(index_);
-        if (id_ == registry.player()) {
+        if (const Transform* transform_ = registry.transform(id_)) {
+            preTick_.push_back({id_, *transform_});
+        }
+    }
+
+    auto restorePreTick_ = [&]() {
+        for (const auto& pose_ : preTick_) {
+            if (pose_.first == registry.player()) {
+                continue;
+            }
+            if (Transform* transform_ = registry.transform(pose_.first)) {
+                transform_->x = pose_.second.x;
+                transform_->y = pose_.second.y;
+                transform_->z = pose_.second.z;
+            }
+        }
+    };
+
+    // AI movers collide against pre-tick poses of other non-player bodies.
+    // Each result is stored, then written back after the loop so an earlier
+    // mover is not rewound by a later one.
+    std::vector<std::pair<EntityId, Transform>> moved_;
+    for (std::uint32_t index_ : registry.liveIndices()) {
+        const EntityId id_ = registry.idAt(index_);
+        if (id_ == registry.player() || registry.ai(id_) == nullptr) {
+            continue;
+        }
+        restorePreTick_();
+        moveActor(world, registry, id_, config, dt);
+        if (const Transform* transform_ = registry.transform(id_)) {
+            moved_.push_back({id_, *transform_});
+        }
+    }
+    restorePreTick_();
+    for (const auto& pose_ : moved_) {
+        if (Transform* transform_ = registry.transform(pose_.first)) {
+            *transform_ = pose_.second;
+        }
+    }
+
+    for (std::uint32_t indexA_ : registry.liveIndices()) {
+        const EntityId a_ = registry.idAt(indexA_);
+        if (registry.ai(a_) == nullptr) {
+            continue;
+        }
+        const Transform* ta_ = registry.transform(a_);
+        const Collider* ca_ = registry.collider(a_);
+        if (ta_ == nullptr || ca_ == nullptr || !ca_->solid) {
+            continue;
+        }
+        for (std::uint32_t indexB_ : registry.liveIndices()) {
+            if (indexB_ <= indexA_) {
+                continue;
+            }
+            const EntityId b_ = registry.idAt(indexB_);
+            if (registry.ai(b_) == nullptr) {
+                continue;
+            }
+            Transform* tb_ = registry.transform(b_);
+            const Collider* cb_ = registry.collider(b_);
+            if (tb_ == nullptr || cb_ == nullptr || !cb_->solid) {
+                continue;
+            }
+            if (!intervalsOverlapZ(ta_->z, ca_->height, tb_->z, cb_->height)) {
+                continue;
+            }
+            const double dx_ = tb_->x - ta_->x;
+            const double dy_ = tb_->y - ta_->y;
+            const double dist_ = std::sqrt(dx_ * dx_ + dy_ * dy_);
+            const double minDist_ = ca_->radius + cb_->radius;
+            if (dist_ + 1.0e-9 >= minDist_) {
+                continue;
+            }
+            const Transform before_ = *tb_;
+            Vec2 push_{minDist_, 0.0};
+            if (dist_ > 1.0e-9) {
+                const double amount_ = minDist_ - dist_;
+                push_ = {dx_ / dist_ * amount_, dy_ / dist_ * amount_};
+            }
+            PlayerState body_;
+            body_.x = tb_->x;
+            body_.y = tb_->y;
+            body_.z = tb_->z;
+            SimulationConfig actorConfig_ = config;
+            actorConfig_.player.radius = cb_->radius;
+            actorConfig_.player.height = cb_->height;
+            const SlideResult slide_ = slideMove(world, body_, push_, actorConfig_, &registry, b_);
+            tb_->x = slide_.position.x;
+            tb_->y = slide_.position.y;
+            const Transform* taAfter_ = registry.transform(a_);
+            if (taAfter_ != nullptr &&
+                cylindersOverlapXY(taAfter_->x, taAfter_->y, ca_->radius, tb_->x, tb_->y,
+                                   cb_->radius)) {
+                *tb_ = before_;
+            }
+        }
+    }
+
+    for (std::uint32_t index_ : registry.liveIndices()) {
+        const EntityId id_ = registry.idAt(index_);
+        if (id_ == registry.player() || registry.ai(id_) != nullptr) {
             continue;
         }
         moveActor(world, registry, id_, config, dt);

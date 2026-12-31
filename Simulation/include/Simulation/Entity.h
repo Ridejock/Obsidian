@@ -114,6 +114,37 @@ struct Weapon {
     int animTicks = 0;
 };
 
+enum class AiState {
+    Idle,
+    Alert,
+    Investigate,
+    Chase,
+    Attack,
+    Dead,
+};
+
+// Runtime perception, memory and intent. Simulation owns the state machine.
+struct AiBrain {
+    AiState state = AiState::Idle;
+    double sightRange = 256.0;
+    double fovDegrees = 90.0;
+    int alertDurationTicks = 240;
+    int reactionDelayTicks = 24;
+    double moveSpeed = 80.0;
+    double attackRange = 192.0;
+    double eyeHeight = 41.0;
+    double feelerLength = 32.0;
+    int reactionRemaining = 0;
+    int alertRemaining = 0;
+    bool hasLastKnown = false;
+    double lastKnownX = 0.0;
+    double lastKnownY = 0.0;
+    double lastKnownZ = 0.0;
+    bool seesTarget = false;
+    bool wantsFire = false;
+    EntityId target;
+};
+
 struct ColliderDef {
     double radius = 16.0;
     double height = 56.0;
@@ -163,6 +194,18 @@ struct WeaponDefRef {
     std::string id;
 };
 
+// Immutable after load. Copied onto each spawned brain.
+struct AiDef {
+    double sightRange = 256.0;
+    double fovDegrees = 90.0;
+    int alertDurationTicks = 240;
+    int reactionDelayTicks = 24;
+    double moveSpeed = 80.0;
+    double attackRange = 192.0;
+    double eyeHeight = 41.0;
+    double feelerLength = 32.0;
+};
+
 // Immutable after load. Instances copy the fields they need into runtime
 // components. The engine understands components; it does not special-case
 // definition identifiers.
@@ -177,6 +220,7 @@ struct EntityDefinition {
     std::optional<ScriptDef> script;
     std::optional<HealthDef> health;
     std::optional<WeaponDefRef> weapon;
+    std::optional<AiDef> ai;
 };
 
 struct SpawnRequest {
@@ -191,6 +235,7 @@ struct SpawnRequest {
     std::optional<Script> script;
     std::optional<Health> health;
     std::optional<Weapon> weapon;
+    std::optional<AiBrain> ai;
     bool player = false;
 };
 

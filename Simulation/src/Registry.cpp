@@ -31,6 +31,7 @@ void EntityRegistry::reset()
         slot_.script.reset();
         slot_.health.reset();
         slot_.weapon.reset();
+        slot_.ai.reset();
         slot_.player = false;
     }
     m_free.clear();
@@ -74,6 +75,7 @@ EntityId EntityRegistry::create(const SpawnRequest& request)
     slot_.script = request.script;
     slot_.health = request.health;
     slot_.weapon = request.weapon;
+    slot_.ai = request.ai;
     slot_.player = request.player;
     EntityId id_{index_, slot_.generation};
     if (request.player) {
@@ -258,6 +260,18 @@ const Weapon* EntityRegistry::weapon(EntityId id) const
     return slot_ && slot_->weapon ? &*slot_->weapon : nullptr;
 }
 
+AiBrain* EntityRegistry::ai(EntityId id)
+{
+    Slot* slot_ = slot(id);
+    return slot_ && slot_->ai ? &*slot_->ai : nullptr;
+}
+
+const AiBrain* EntityRegistry::ai(EntityId id) const
+{
+    const Slot* slot_ = slot(id);
+    return slot_ && slot_->ai ? &*slot_->ai : nullptr;
+}
+
 void EntityRegistry::setPlayer(EntityId id)
 {
     m_player = alive(id) ? id : EntityId{};
@@ -364,6 +378,7 @@ void EntityRegistry::destroyImmediate(EntityId id)
     slot_->script.reset();
     slot_->health.reset();
     slot_->weapon.reset();
+    slot_->ai.reset();
     slot_->player = false;
     if (slot_->generation == std::numeric_limits<std::uint32_t>::max()) {
         slot_->retired = true;

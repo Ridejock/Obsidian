@@ -3,6 +3,8 @@
 
 #include <Simulation/Entity.h>
 
+#include <Simulation/Ai.h>
+
 #include <cmath>
 #include <format>
 
@@ -136,6 +138,11 @@ bool definitionValid(const EntityDefinition& definition, std::string& error)
             return false;
         }
     }
+    if (definition.ai) {
+        if (!aiDefValid(*definition.ai, error)) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -207,6 +214,13 @@ SpawnRequest spawnFromDefinition(const EntityDefinition& definition, DefinitionI
     }
     if (definition.weapon) {
         request_.weapon = Weapon{};
+    }
+    if (definition.ai) {
+        request_.ai = brainFromDef(*definition.ai);
+        if (!request_.motion) {
+            request_.motion = Motion{};
+        }
+        request_.motion->gravity = true;
     }
     return request_;
 }

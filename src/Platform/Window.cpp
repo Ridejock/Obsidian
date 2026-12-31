@@ -205,6 +205,9 @@ struct Window::Impl {
             case SDLK_H:
                 mapped_ = Key::H;
                 break;
+            case SDLK_J:
+                mapped_ = Key::J;
+                break;
             default:
                 break;
             }

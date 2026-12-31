@@ -182,7 +182,7 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
     }
     if (!rejectUnknown(*comps_,
                        {"collider", "motion", "visual", "lifetime", "trigger", "attach", "script",
-                        "health", "weapon"},
+                        "health", "weapon", "ai"},
                        file, path + ".components", result)) {
         return false;
     }
@@ -389,6 +389,40 @@ bool parseDefinition(const JsonValue& value, const std::string& file, const std:
             return false;
         }
         out.weapon = def_;
+    }
+    if (const auto ai_ = comps_->find("ai"); ai_ != comps_->end()) {
+        const JsonObject* body_ = asObject(ai_->second);
+        if (body_ == nullptr) {
+            addDiag(result, file, path + ".components.ai", "ai must be an object");
+            return false;
+        }
+        if (!rejectUnknown(*body_,
+                           {"sight_range", "fov_degrees", "alert_duration_ticks",
+                            "reaction_delay_ticks", "move_speed", "attack_range", "eye_height",
+                            "feeler_length"},
+                           file, path + ".components.ai", result)) {
+            return false;
+        }
+        Simulation::AiDef def_;
+        if (!readNumber(*body_, "sight_range", true, def_.sightRange, file, path + ".components.ai",
+                        result) ||
+            !readNumber(*body_, "fov_degrees", true, def_.fovDegrees, file, path + ".components.ai",
+                        result) ||
+            !readIntegral(*body_, "alert_duration_ticks", true, 0, 1'000'000,
+                          def_.alertDurationTicks, file, path + ".components.ai", result) ||
+            !readIntegral(*body_, "reaction_delay_ticks", true, 0, 1'000'000,
+                          def_.reactionDelayTicks, file, path + ".components.ai", result) ||
+            !readNumber(*body_, "move_speed", true, def_.moveSpeed, file, path + ".components.ai",
+                        result) ||
+            !readNumber(*body_, "attack_range", true, def_.attackRange, file,
+                        path + ".components.ai", result) ||
+            !readNumber(*body_, "eye_height", false, def_.eyeHeight, file, path + ".components.ai",
+                        result) ||
+            !readNumber(*body_, "feeler_length", false, def_.feelerLength, file,
+                        path + ".components.ai", result)) {
+            return false;
+        }
+        out.ai = def_;
     }
     std::string error_;
     if (!Simulation::definitionValid(out, error_)) {
