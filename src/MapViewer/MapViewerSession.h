@@ -143,6 +143,15 @@ public:
     {
         return m_simulator.combatSnapshot();
     }
+    [[nodiscard]] const Simulation::WeaponTable& weapons() const { return m_simulator.weapons(); }
+    [[nodiscard]] const Simulation::AmmoTypeTable& ammoTypes() const
+    {
+        return m_simulator.ammoTypes();
+    }
+    [[nodiscard]] const Simulation::DefinitionTable& definitions() const
+    {
+        return m_simulator.definitions();
+    }
     [[nodiscard]] std::vector<Simulation::EntityId> liveEntityIds() const;
     [[nodiscard]] std::size_t spriteInstanceCount() const { return m_sprites.size(); }
     [[nodiscard]] int overlapEnterCount() const { return m_overlapEnters; }
