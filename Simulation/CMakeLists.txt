@@ -35,6 +35,8 @@ add_library(ObsidianSimulation STATIC
     src/Registry.cpp
     src/Query.cpp
     src/Systems.cpp
+    src/Combat.cpp
+    src/Hitscan.cpp
     src/Simulator.cpp
 )
 add_library(Obsidian::Simulation ALIAS ObsidianSimulation)

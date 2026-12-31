@@ -1,0 +1,12 @@
+{
+    "schema_version": 1,
+    "id": "test_pistol",
+    "damage": 12.0,
+    "range": 1024.0,
+    "cooldown_ticks": 30,
+    "ammo_per_shot": 1,
+    "starting_ammo": 40,
+    "damage_type": "bullet",
+    "fire_ticks": 8,
+    "impact_effect": "impact_spark"
+}

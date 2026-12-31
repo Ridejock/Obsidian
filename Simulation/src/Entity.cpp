@@ -123,6 +123,19 @@ bool definitionValid(const EntityDefinition& definition, std::string& error)
             }
         }
     }
+    if (definition.health) {
+        if (!std::isfinite(definition.health->maximum) || definition.health->maximum <= 0.0 ||
+            definition.health->maximum > 1.0e6) {
+            error = "health.maximum is out of range";
+            return false;
+        }
+    }
+    if (definition.weapon) {
+        if (definition.weapon->id.empty()) {
+            error = "weapon.id is empty";
+            return false;
+        }
+    }
     return true;
 }
 
@@ -182,6 +195,18 @@ SpawnRequest spawnFromDefinition(const EntityDefinition& definition, DefinitionI
     } else if ((definition.motion && definition.motion->gravity) ||
                (definition.visual && !definition.lifetime && !definition.trigger)) {
         request_.attach = Attach{true};
+    }
+    if (definition.health) {
+        Health health_;
+        health_.maximum = definition.health->maximum;
+        health_.current = definition.health->maximum;
+        health_.alive = true;
+        health_.deathAnimation = definition.health->deathAnimation;
+        health_.deathSprite = definition.health->deathSprite;
+        request_.health = health_;
+    }
+    if (definition.weapon) {
+        request_.weapon = Weapon{};
     }
     return request_;
 }

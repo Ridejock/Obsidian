@@ -70,6 +70,9 @@ enum class Key {
     E,
     LeftShift,
     RightShift,
+    LeftCtrl,
+    RightCtrl,
+    H,
 };
 
 enum class PointerKind {

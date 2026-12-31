@@ -3,8 +3,10 @@
 
 #include <Simulation/Simulator.h>
 
+#include <Simulation/Hitscan.h>
 #include <Simulation/Systems.h>
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <numbers>
@@ -129,6 +131,13 @@ void Simulator::setWorld(World world)
     publishHeightSnapshot(m_world);
     m_registry.reset();
     m_entitySnapshot = {};
+    m_combatSnapshot = {};
+    m_pendingDamage.clear();
+    m_combatEvents.clear();
+    m_lastRay = {};
+    m_damageFlashTicks = 0;
+    m_ignoredDeadDamage = 0;
+    m_simTick = 0;
     m_effects.clear();
     m_player = {};
     m_previous = {};
@@ -139,9 +148,57 @@ void Simulator::setDefinitions(DefinitionTable definitions)
     m_definitions = std::move(definitions);
 }
 
+void Simulator::setWeapons(WeaponTable weapons)
+{
+    m_weapons = std::move(weapons);
+    m_weapons.resolveDamageTypes(m_damageTypes);
+}
+
+void Simulator::setDamageTypes(DamageTypeTable types)
+{
+    m_damageTypes = std::move(types);
+    m_weapons.resolveDamageTypes(m_damageTypes);
+}
+
+void Simulator::setPlayerWeapon(std::string_view contentId)
+{
+    m_playerWeapon = std::string(contentId);
+    equipPlayerCombat();
+}
+
+void Simulator::queueDamage(DamageEvent event)
+{
+    m_pendingDamage.push_back(event);
+}
+
+void Simulator::resolveWeaponLoadout(SpawnRequest& request)
+{
+    if (!request.weapon) {
+        return;
+    }
+    Weapon weapon_ = *request.weapon;
+    if (weapon_.definition == kInvalidWeapon && request.identity) {
+        if (const EntityDefinition* definition_ = m_definitions.find(request.identity->definition)) {
+            if (definition_->weapon) {
+                if (const auto id_ = m_weapons.findId(definition_->weapon->id)) {
+                    weapon_.definition = *id_;
+                }
+            }
+        }
+    }
+    if (const WeaponDefinition* def_ = m_weapons.find(weapon_.definition)) {
+        if (weapon_.ammo <= 0) {
+            weapon_.ammo = def_->startingAmmo;
+        }
+    }
+    request.weapon = weapon_;
+}
+
 EntityId Simulator::spawnEntity(const SpawnRequest& request)
 {
-    return m_registry.create(request);
+    SpawnRequest resolved_ = request;
+    resolveWeaponLoadout(resolved_);
+    return m_registry.create(resolved_);
 }
 
 EntityId Simulator::spawnDefinition(std::string_view contentId, Transform transform)
@@ -154,12 +211,16 @@ EntityId Simulator::spawnDefinition(std::string_view contentId, Transform transf
     if (definition_ == nullptr) {
         return {};
     }
-    return m_registry.create(spawnFromDefinition(*definition_, *id_, transform));
+    SpawnRequest request_ = spawnFromDefinition(*definition_, *id_, transform);
+    resolveWeaponLoadout(request_);
+    return m_registry.create(request_);
 }
 
 void Simulator::queueSpawn(SpawnRequest request)
 {
-    m_registry.queueCreate(std::move(request));
+    SpawnRequest resolved_ = std::move(request);
+    resolveWeaponLoadout(resolved_);
+    m_registry.queueCreate(std::move(resolved_));
 }
 
 void Simulator::queueDestroy(EntityId id)
@@ -217,8 +278,10 @@ void Simulator::spawnPeriodicEffects()
         }
         const EntityDefinition* definition_ = m_definitions.find(effect_.definition);
         if (definition_ != nullptr) {
-            m_registry.queueCreate(
-                spawnFromDefinition(*definition_, effect_.definition, effect_.transform));
+            SpawnRequest request_ =
+                spawnFromDefinition(*definition_, effect_.definition, effect_.transform);
+            resolveWeaponLoadout(request_);
+            m_registry.queueCreate(std::move(request_));
         }
         effect_.remaining = effect_.periodTicks;
     }
@@ -257,6 +320,17 @@ bool Simulator::spawn(double x, double y, double yaw)
     playerSpawn_.transform = Transform{m_player.x, m_player.y, m_player.z, m_player.yaw};
     playerSpawn_.collider = Collider{m_config.player.radius, m_config.player.height, true, false};
     playerSpawn_.motion = Motion{};
+    Health health_;
+    health_.maximum = m_config.playerMaxHealth;
+    health_.current = m_config.playerMaxHealth;
+    playerSpawn_.health = health_;
+    if (!m_playerWeapon.empty()) {
+        playerSpawn_.weapon = Weapon{};
+        if (const auto weaponId_ = m_weapons.findId(m_playerWeapon)) {
+            playerSpawn_.weapon->definition = *weaponId_;
+        }
+        resolveWeaponLoadout(playerSpawn_);
+    }
     const EntityId playerId_ = m_registry.create(playerSpawn_);
     m_player.id = playerId_;
     depenetrate(m_world, m_player, m_config, &m_registry, playerId_);
@@ -273,6 +347,7 @@ bool Simulator::spawn(double x, double y, double yaw)
     refreshSupport();
     m_previous = m_player;
     m_useHeld = false;
+    m_damageFlashTicks = 0;
     m_clock.reset();
     if (m_player.sector < 0 || !pointInsideWorld(m_world, m_player.x, m_player.y)) {
         return false;
@@ -299,12 +374,24 @@ void Simulator::setPlayer(const PlayerState& player)
         playerSpawn_.player = true;
         playerSpawn_.transform = Transform{m_player.x, m_player.y, m_player.z, m_player.yaw};
         playerSpawn_.collider = Collider{m_config.player.radius, m_config.player.height, true, false};
+        Health health_;
+        health_.maximum = m_config.playerMaxHealth;
+        health_.current = m_config.playerMaxHealth;
+        playerSpawn_.health = health_;
+        if (!m_playerWeapon.empty()) {
+            playerSpawn_.weapon = Weapon{};
+            if (const auto weaponId_ = m_weapons.findId(m_playerWeapon)) {
+                playerSpawn_.weapon->definition = *weaponId_;
+            }
+            resolveWeaponLoadout(playerSpawn_);
+        }
         (void)m_registry.create(playerSpawn_);
     }
     pushPlayerToRegistry();
     pullPlayerFromRegistry();
     m_previous = m_player;
     m_useHeld = false;
+    m_damageFlashTicks = 0;
 }
 
 void Simulator::refreshSupport()
@@ -381,6 +468,263 @@ void Simulator::applyHorizontal(const MoveCommand& command, double dt)
     pushPlayerToRegistry();
 }
 
+void Simulator::equipPlayerCombat()
+{
+    const EntityId player_ = m_registry.player();
+    if (!m_registry.alive(player_) || m_playerWeapon.empty()) {
+        return;
+    }
+    const auto id_ = m_weapons.findId(m_playerWeapon);
+    if (!id_) {
+        return;
+    }
+    Weapon weapon_;
+    weapon_.definition = *id_;
+    if (const WeaponDefinition* def_ = m_weapons.find(*id_)) {
+        weapon_.ammo = def_->startingAmmo;
+    }
+    if (Weapon* existing_ = m_registry.weapon(player_)) {
+        *existing_ = weapon_;
+    }
+}
+
+HitscanQuery Simulator::playerHitscanQuery(double range) const
+{
+    HitscanQuery query_;
+    const CameraPose pose_ = cameraFromPlayer(m_player, m_config.player);
+    query_.originX = pose_.x;
+    query_.originY = pose_.y;
+    query_.originZ = pose_.z;
+    query_.yaw = pose_.yaw;
+    query_.range = range;
+    query_.shooter = m_registry.player();
+    return query_;
+}
+
+void Simulator::recordCombatEvent(CombatEvent event)
+{
+    m_combatEvents.push_back(event);
+    const std::size_t cap_ = static_cast<std::size_t>(
+        m_config.combatEventCapacity > 0 ? m_config.combatEventCapacity : 1);
+    if (m_combatEvents.size() > cap_) {
+        m_combatEvents.erase(m_combatEvents.begin(),
+                             m_combatEvents.begin() +
+                                 static_cast<std::ptrdiff_t>(m_combatEvents.size() - cap_));
+    }
+}
+
+void Simulator::applyDamageQueue()
+{
+    std::vector<DamageEvent> pending_ = std::move(m_pendingDamage);
+    m_pendingDamage.clear();
+    std::sort(pending_.begin(), pending_.end(), [](const DamageEvent& a, const DamageEvent& b) {
+        if (a.target.index != b.target.index) {
+            return a.target.index < b.target.index;
+        }
+        if (a.target.generation != b.target.generation) {
+            return a.target.generation < b.target.generation;
+        }
+        if (a.source.index != b.source.index) {
+            return a.source.index < b.source.index;
+        }
+        return a.source.generation < b.source.generation;
+    });
+    for (const DamageEvent& event_ : pending_) {
+        Health* health_ = m_registry.health(event_.target);
+        if (health_ == nullptr) {
+            continue;
+        }
+        CombatEvent recorded_;
+        recorded_.source = event_.source;
+        recorded_.target = event_.target;
+        recorded_.amount = event_.amount;
+        recorded_.type = event_.type;
+        recorded_.hitX = event_.hitX;
+        recorded_.hitY = event_.hitY;
+        recorded_.hitZ = event_.hitZ;
+        recorded_.tick = event_.tick;
+        if (!health_->alive) {
+            ++m_ignoredDeadDamage;
+            recorded_.kind = CombatEventKind::IgnoredDead;
+            recordCombatEvent(recorded_);
+            continue;
+        }
+        health_->current -= event_.amount;
+        if (health_->current < 0.0) {
+            health_->current = 0.0;
+        }
+        recorded_.kind = CombatEventKind::Damaged;
+        recordCombatEvent(recorded_);
+        if (event_.target == m_registry.player() && event_.amount > 0.0) {
+            m_damageFlashTicks = m_config.damageFlashTicks;
+        }
+        if (health_->current <= 0.0 && !health_->deathFired) {
+            health_->alive = false;
+            health_->deathFired = true;
+            health_->current = 0.0;
+            if (Collider* collider_ = m_registry.collider(event_.target)) {
+                collider_->solid = false;
+            }
+            if (Visual* visual_ = m_registry.visual(event_.target)) {
+                if (!health_->deathAnimation.empty()) {
+                    visual_->animation = health_->deathAnimation;
+                }
+                if (!health_->deathSprite.empty()) {
+                    visual_->sprite = health_->deathSprite;
+                }
+                visual_->frame = 0;
+                visual_->animTick = 0;
+            }
+            recorded_.kind = CombatEventKind::Death;
+            recordCombatEvent(recorded_);
+        }
+    }
+}
+
+void Simulator::runCombat(const MoveCommand& command)
+{
+    if (m_damageFlashTicks > 0) {
+        --m_damageFlashTicks;
+    }
+
+    for (std::uint32_t index_ : m_registry.liveIndices()) {
+        const EntityId id_ = m_registry.idAt(index_);
+        Weapon* weapon_ = m_registry.weapon(id_);
+        if (weapon_ == nullptr) {
+            continue;
+        }
+        if (weapon_->cooldownTicks > 0) {
+            --weapon_->cooldownTicks;
+        }
+        if (weapon_->animTicks > 0) {
+            --weapon_->animTicks;
+        }
+        if (weapon_->animTicks <= 0) {
+            weapon_->anim = weapon_->cooldownTicks > 0 ? WeaponAnim::Cooldown : WeaponAnim::Idle;
+        }
+    }
+
+    const EntityId player_ = m_registry.player();
+    Weapon* weapon_ = m_registry.weapon(player_);
+    const Health* playerHealth_ = m_registry.health(player_);
+    if (command.fire && weapon_ != nullptr && (playerHealth_ == nullptr || playerHealth_->alive)) {
+        const WeaponDefinition* def_ = m_weapons.find(weapon_->definition);
+        if (def_ != nullptr && weapon_->cooldownTicks <= 0 && weapon_->ammo >= def_->ammoPerShot) {
+            weapon_->ammo -= def_->ammoPerShot;
+            weapon_->cooldownTicks = def_->cooldownTicks;
+            weapon_->anim = WeaponAnim::Fire;
+            weapon_->animTicks = def_->fireTicks;
+
+            CombatEvent fired_;
+            fired_.kind = CombatEventKind::Fired;
+            fired_.source = player_;
+            fired_.tick = m_simTick;
+            recordCombatEvent(fired_);
+
+            const HitscanQuery query_ = playerHitscanQuery(def_->range);
+            const HitscanHit hit_ = traceHitscan(m_world, m_registry, query_);
+            m_lastRay.valid = true;
+            m_lastRay.originX = query_.originX;
+            m_lastRay.originY = query_.originY;
+            m_lastRay.originZ = query_.originZ;
+            const double rad_ = query_.yaw * (std::numbers::pi / 180.0);
+            m_lastRay.endX = query_.originX + std::cos(rad_) * def_->range;
+            m_lastRay.endY = query_.originY + std::sin(rad_) * def_->range;
+            m_lastRay.endZ = query_.originZ;
+            m_lastRay.impactX = hit_.x;
+            m_lastRay.impactY = hit_.y;
+            m_lastRay.impactZ = hit_.z;
+            m_lastRay.hit = hit_.hit;
+            m_lastRay.target = hit_.target;
+            m_lastRay.segment = hit_.segment;
+
+            CombatEvent shot_;
+            shot_.source = player_;
+            shot_.target = hit_.target;
+            shot_.hitX = hit_.x;
+            shot_.hitY = hit_.y;
+            shot_.hitZ = hit_.z;
+            shot_.type = def_->damageTypeId;
+            shot_.amount = def_->damage;
+            shot_.tick = m_simTick;
+            if (hit_.hit) {
+                shot_.kind = CombatEventKind::Hit;
+                recordCombatEvent(shot_);
+                DamageEvent damage_;
+                damage_.source = player_;
+                damage_.target = hit_.target;
+                damage_.amount = def_->damage;
+                damage_.type = def_->damageTypeId;
+                damage_.hitX = hit_.x;
+                damage_.hitY = hit_.y;
+                damage_.hitZ = hit_.z;
+                damage_.tick = m_simTick;
+                m_pendingDamage.push_back(damage_);
+                if (!def_->impactEffect.empty()) {
+                    if (const auto effectId_ = m_definitions.findId(def_->impactEffect)) {
+                        if (const EntityDefinition* effect_ = m_definitions.find(*effectId_)) {
+                            Transform at_;
+                            at_.x = hit_.x;
+                            at_.y = hit_.y;
+                            at_.z = hit_.z;
+                            SpawnRequest request_ = spawnFromDefinition(*effect_, *effectId_, at_);
+                            resolveWeaponLoadout(request_);
+                            m_registry.queueCreate(std::move(request_));
+                        }
+                    }
+                }
+            } else if (hit_.blocked) {
+                shot_.kind = CombatEventKind::Blocked;
+                recordCombatEvent(shot_);
+            } else {
+                shot_.kind = CombatEventKind::Miss;
+                recordCombatEvent(shot_);
+            }
+        }
+    }
+
+    applyDamageQueue();
+}
+
+void Simulator::publishCombat()
+{
+    CombatSnapshot snapshot_;
+    snapshot_.damageFlashTicks = m_damageFlashTicks;
+    snapshot_.lastRay = m_lastRay;
+    snapshot_.recentEvents = m_combatEvents;
+    snapshot_.ignoredDeadDamage = m_ignoredDeadDamage;
+    const EntityId player_ = m_registry.player();
+    if (const Health* health_ = m_registry.health(player_)) {
+        snapshot_.playerHealth = health_->current;
+        snapshot_.playerMaxHealth = health_->maximum;
+        snapshot_.playerAlive = health_->alive;
+    }
+    if (const Weapon* weapon_ = m_registry.weapon(player_)) {
+        snapshot_.ammo = weapon_->ammo;
+        snapshot_.cooldownTicks = weapon_->cooldownTicks;
+        snapshot_.weaponAnim = weapon_->anim;
+    }
+    if (m_registry.weapon(player_) != nullptr) {
+        double range_ = 1024.0;
+        if (const Weapon* weapon_ = m_registry.weapon(player_)) {
+            if (const WeaponDefinition* def_ = m_weapons.find(weapon_->definition)) {
+                range_ = def_->range;
+            }
+        }
+        const HitscanHit aim_ = traceHitscan(m_world, m_registry, playerHitscanQuery(range_));
+        if (aim_.hit) {
+            snapshot_.aimedTarget = aim_.target;
+            if (const Health* health_ = m_registry.health(aim_.target)) {
+                snapshot_.aimedHealth = health_->current;
+                snapshot_.aimedMaxHealth = health_->maximum;
+                snapshot_.aimedAlive = health_->alive;
+            }
+        }
+    }
+    snapshot_.version = m_combatSnapshot.version + 1;
+    m_combatSnapshot = std::move(snapshot_);
+}
+
 void Simulator::tick(const MoveCommand& command)
 {
     pullPlayerFromRegistry();
@@ -443,17 +787,25 @@ void Simulator::tick(const MoveCommand& command)
     // 8. Detect overlap events from trigger volumes.
     detectOverlapEvents(m_registry);
 
-    // 9. Update animation and lifetime counters.
+    // 9. Combat: cooldowns, one fire per tick, hitscan, queued damage, death.
+    // This sits after movers, movement and triggers, and before animation,
+    // deferred destruction, and snapshot publication. Impact effects queued
+    // here spawn at the next tick's create phase.
+    runCombat(clamped_);
+
+    // 10. Update animation and lifetime counters.
     updateAnimationAndLifetime(m_registry);
 
-    // 10. Process destruction requests.
+    // 11. Process destruction requests.
     m_registry.processDestroys();
     emitDestroyedOverlapExits(m_registry);
 
-    // 11. Publish the completed snapshots. One writer, one copy.
+    // 12. Publish the completed snapshots. One writer, one copy.
     publishHeightSnapshot(m_world);
     m_registry.publishSnapshot(m_entitySnapshot);
+    publishCombat();
     pullPlayerFromRegistry();
+    ++m_simTick;
 }
 
 void Simulator::tick(const MoveCommand& command, CommandLog& log)

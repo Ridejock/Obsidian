@@ -239,7 +239,12 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
 {
     m_resources = Resources::ResourceManager{};
     Resources::WadError wadError_;
-    if (config.syntheticEntities) {
+    if (config.syntheticCombat) {
+        if (!m_resources.loadMemory(buildCombatWad(), wadError_)) {
+            error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
+            return false;
+        }
+    } else if (config.syntheticEntities) {
         if (!m_resources.loadMemory(buildEntityWad(), wadError_)) {
             error = std::format("synthetic map: {} at offset {}", wadError_.reason, wadError_.offset);
             return false;
@@ -291,7 +296,6 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
     fitCurrent();
     spawnCamera();
     rebuildCollisionWorld();
-    spawnPlayer();
     if (config.overrideCamera) {
         m_camera.x = config.cameraX;
         m_camera.y = config.cameraY;
@@ -311,6 +315,8 @@ bool MapViewerSession::load(const MapViewerConfig& config, std::string& error)
     m_animsPath = config.animsPath;
     loadViewerData();
     loadEntityDefinitions();
+    loadCombatDefinitions();
+    spawnPlayer();
     prepareScene();
     spawnWorldEntities();
     return true;
@@ -576,6 +582,9 @@ void MapViewerSession::handle(MapViewerKey key)
     case MapViewerKey::ToggleStats:
         m_showStats = !m_showStats;
         break;
+    case MapViewerKey::ToggleHitscanRays:
+        m_showHitscanRays = !m_showHitscanRays;
+        break;
     case MapViewerKey::TogglePartitions:
         m_showPartitions = !m_showPartitions;
         break;
@@ -687,7 +696,8 @@ void MapViewerSession::setPlayerMode(bool enabled)
     if (!enabled) {
         m_playerMode = false;
         if (m_entityWorld && !m_maps.maps().empty() &&
-            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "ENTITIES") {
+            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "ENTITIES" &&
+            m_maps.maps()[static_cast<std::size_t>(m_index)].name() != "COMBAT") {
             m_sprites = m_staticSprites;
             m_scene.setSprites(m_sprites);
         }
@@ -812,6 +822,40 @@ void MapViewerSession::loadEntityDefinitions()
     }
 }
 
+void MapViewerSession::loadCombatDefinitions()
+{
+    m_weapons.clear();
+    m_damageTypes.clear();
+    const std::filesystem::path types_ = resolveDataFile({}, "damage-types.json");
+    if (!types_.empty()) {
+        const Content::DamageTypeLoadResult loaded_ = Content::loadDamageTypesFile(types_);
+        if (loaded_.ok) {
+            m_damageTypes = loaded_.types;
+        } else {
+            for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
+                std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
+                                         diagnostic_.reason);
+            }
+        }
+    }
+    const std::filesystem::path weapons_ = resolveDataFile({}, "weapons");
+    if (!weapons_.empty() && std::filesystem::is_directory(weapons_)) {
+        const Content::WeaponLoadResult loaded_ = Content::loadWeaponsDirectory(weapons_);
+        if (loaded_.ok) {
+            m_weapons = loaded_.weapons;
+        } else {
+            for (const Content::Diagnostic& diagnostic_ : loaded_.diagnostics) {
+                std::cerr << std::format("{}:{}: {}\n", diagnostic_.file, diagnostic_.path,
+                                         diagnostic_.reason);
+            }
+        }
+    }
+    m_weapons.resolveDamageTypes(m_damageTypes);
+    m_simulator.setDamageTypes(m_damageTypes);
+    m_simulator.setWeapons(m_weapons);
+    m_simulator.setPlayerWeapon("test_pistol");
+}
+
 void MapViewerSession::spawnWorldEntities()
 {
     m_simulator.setDefinitions(m_entityDefinitions);
@@ -848,6 +892,36 @@ void MapViewerSession::spawnWorldEntities()
         spark_.x = 80.0;
         spark_.y = 80.0;
         m_simulator.queueEffect("spark_burst", spark_, 90);
+        m_simulator.publishEntities();
+        applyEntitySprites();
+        return;
+    }
+    if (level_.name() == "COMBAT") {
+        m_entityWorld = true;
+        m_entitiesSpawned = true;
+        auto spawn_ = [&](std::string_view id, double x, double y, double z, double yaw) {
+            Simulation::Transform transform_;
+            transform_.x = x;
+            transform_.y = y;
+            transform_.z = z;
+            transform_.yaw = yaw;
+            if (z == 0.0) {
+                if (const auto sector_ = Map::findSector(level_, x, y)) {
+                    if (*sector_ < level_.sectors().size()) {
+                        transform_.z = static_cast<double>(level_.sectors()[*sector_].floorHeight);
+                    }
+                }
+            }
+            (void)m_simulator.spawnDefinition(id, transform_);
+        };
+        spawn_("combat_short", 160.0, 80.0, 0.0, 180.0);
+        spawn_("combat_dummy", 160.0, 176.0, 0.0, 180.0);
+        spawn_("combat_float", 200.0, 128.0, 52.0, 180.0);
+        spawn_("combat_dummy", 16.0, 128.0, 0.0, 0.0);
+        spawn_("combat_dummy", 188.0, 120.0, 0.0, 180.0);
+        spawn_("combat_dummy", 196.0, 136.0, 0.0, 180.0);
+        spawn_("combat_dummy", 400.0, 128.0, 0.0, 180.0);
+        spawn_("combat_dummy", 128.0, 320.0, 0.0, 270.0);
         m_simulator.publishEntities();
         applyEntitySprites();
         return;
@@ -956,7 +1030,7 @@ void MapViewerSession::applyEntitySprites()
 
 void MapViewerSession::tickPlayer(double dtSeconds, bool forward, bool back, bool strafeLeft,
                                   bool strafeRight, bool turnLeft, bool turnRight, bool run,
-                                  bool use)
+                                  bool use, bool fire)
 {
     if (!m_playerMode) {
         return;
@@ -976,6 +1050,7 @@ void MapViewerSession::tickPlayer(double dtSeconds, bool forward, bool back, boo
     }
     command_.run = run;
     command_.use = use;
+    command_.fire = fire;
     const double tickTurn_ =
         View::kDefaultTurnSpeed * Simulation::tickDuration(m_simulator.config());
     double keyYaw_ = 0.0;
@@ -1291,6 +1366,12 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
                      kText);
         }
     }
+    if (m_showHitscanRays) {
+        drawHitscanRays(framebuffer);
+    }
+    if (m_playerMode) {
+        drawCombatOverlay(framebuffer);
+    }
     if (m_showStats && m_playerMode) {
         const Simulation::PlayerState& player_ = m_simulator.player();
         const int playerY_ = (m_showStats && m_mode == ViewerMode::Textured)
@@ -1324,7 +1405,111 @@ void MapViewerSession::draw(RasterForge::Framebuffer& framebuffer, bool overlayR
                              doorsOpen_, doorsMoving_, liftsMoving_, m_overlapEnters,
                              m_overlapExits),
                  kText);
+        const Simulation::CombatSnapshot& combat_ = m_simulator.combatSnapshot();
+        drawText(framebuffer, 8, playerY_ + 24,
+                 std::format("hp {:.0f}/{:.0f} ammo {} cd {} flash {} aimed {} {:.0f}/{:.0f}",
+                             combat_.playerHealth, combat_.playerMaxHealth, combat_.ammo,
+                             combat_.cooldownTicks, combat_.damageFlashTicks,
+                             combat_.aimedTarget.valid() ? static_cast<int>(combat_.aimedTarget.index)
+                                                         : -1,
+                             combat_.aimedHealth, combat_.aimedMaxHealth),
+                 kText);
+        if (combat_.lastRay.valid) {
+            drawText(framebuffer, 8, playerY_ + 36,
+                     std::format("ray {:.1f},{:.1f},{:.1f} -> {:.1f},{:.1f},{:.1f} hit {}",
+                                 combat_.lastRay.originX, combat_.lastRay.originY,
+                                 combat_.lastRay.originZ, combat_.lastRay.impactX,
+                                 combat_.lastRay.impactY, combat_.lastRay.impactZ,
+                                 combat_.lastRay.hit ? 1 : 0),
+                     kText);
+        }
+        int eventY_ = playerY_ + 48;
+        const std::size_t eventCount_ = combat_.recentEvents.size();
+        const std::size_t start_ = eventCount_ > 4 ? eventCount_ - 4 : 0;
+        for (std::size_t i_ = start_; i_ < eventCount_; ++i_) {
+            const Simulation::CombatEvent& event_ = combat_.recentEvents[i_];
+            drawText(framebuffer, 8, eventY_,
+                     std::format("evt {} src {} tgt {} amt {:.0f}", static_cast<int>(event_.kind),
+                                 event_.source.index, event_.target.index, event_.amount),
+                     kText);
+            eventY_ += 12;
+        }
     }
+}
+
+void MapViewerSession::drawHitscanRays(RasterForge::Framebuffer& framebuffer)
+{
+    const Simulation::HitscanDebug& ray_ = m_simulator.combatSnapshot().lastRay;
+    if (!ray_.valid) {
+        return;
+    }
+    constexpr RasterForge::Color kRay{240, 80, 80, 255};
+    constexpr RasterForge::Color kImpact{250, 220, 70, 255};
+    if (m_mode == ViewerMode::Map) {
+        const ScreenPoint a_ = m_view.worldToScreen(ray_.originX, ray_.originY);
+        const ScreenPoint b_ = m_view.worldToScreen(ray_.impactX, ray_.impactY);
+        (void)RasterForge::drawLine(framebuffer, toScreenCoord(a_.x), toScreenCoord(a_.y),
+                                    toScreenCoord(b_.x), toScreenCoord(b_.y), kRay);
+        framebuffer.setPixel(toScreenCoord(b_.x), toScreenCoord(b_.y), kImpact);
+        return;
+    }
+    if (m_mode == ViewerMode::Perspective) {
+        (void)drawProjectedEdge(framebuffer, m_camera, ray_.originX, ray_.originY, ray_.originZ,
+                                ray_.impactX, ray_.impactY, ray_.impactZ, kRay);
+    }
+}
+
+void MapViewerSession::drawCombatOverlay(RasterForge::Framebuffer& framebuffer)
+{
+    if (m_mode != ViewerMode::Textured) {
+        return;
+    }
+    const Simulation::CombatSnapshot& combat_ = m_simulator.combatSnapshot();
+    if (combat_.damageFlashTicks > 0 && m_simulator.config().damageFlashTicks > 0) {
+        const int strength_ =
+            (combat_.damageFlashTicks * 96) / m_simulator.config().damageFlashTicks;
+        for (int y_ = 0; y_ < framebuffer.height(); ++y_) {
+            for (int x_ = 0; x_ < framebuffer.width(); ++x_) {
+                RasterForge::Color pixel_ = framebuffer.pixel(x_, y_);
+                pixel_.r = static_cast<std::uint8_t>(
+                    std::min(255, static_cast<int>(pixel_.r) + strength_));
+                pixel_.g = static_cast<std::uint8_t>(
+                    std::max(0, static_cast<int>(pixel_.g) - strength_ / 2));
+                framebuffer.setPixel(x_, y_, pixel_);
+            }
+        }
+    }
+    const int gunW_ = 48;
+    const int gunH_ = 28;
+    const int gunX_ = framebuffer.width() / 2 - gunW_ / 2;
+    int gunY_ = framebuffer.height() - gunH_ - 8;
+    if (combat_.weaponAnim == Simulation::WeaponAnim::Fire) {
+        gunY_ -= 6;
+    } else if (combat_.weaponAnim == Simulation::WeaponAnim::Cooldown) {
+        gunY_ -= 2;
+    }
+    const RasterForge::Color body_{70, 74, 82, 255};
+    const RasterForge::Color barrel_{40, 42, 48, 255};
+    const RasterForge::Color flash_{240, 200, 70, 255};
+    for (int y_ = 0; y_ < gunH_; ++y_) {
+        for (int x_ = 0; x_ < gunW_; ++x_) {
+            framebuffer.setPixel(gunX_ + x_, gunY_ + y_, body_);
+        }
+    }
+    for (int y_ = 8; y_ < 16; ++y_) {
+        for (int x_ = gunW_ - 18; x_ < gunW_; ++x_) {
+            framebuffer.setPixel(gunX_ + x_, gunY_ + y_, barrel_);
+        }
+    }
+    if (combat_.weaponAnim == Simulation::WeaponAnim::Fire) {
+        for (int y_ = 6; y_ < 18; ++y_) {
+            for (int x_ = gunW_; x_ < gunW_ + 8; ++x_) {
+                framebuffer.setPixel(gunX_ + x_, gunY_ + y_, flash_);
+            }
+        }
+    }
+    drawText(framebuffer, 8, framebuffer.height() - 16,
+             std::format("hp {:.0f}  ammo {}", combat_.playerHealth, combat_.ammo), kText);
 }
 
 std::vector<Simulation::EntityId> MapViewerSession::liveEntityIds() const
@@ -1488,6 +1673,8 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
                 config.synthetic = true;
             } else if (std::string_view(value_) == "entities") {
                 config.syntheticEntities = true;
+            } else if (std::string_view(value_) == "combat") {
+                config.syntheticCombat = true;
             } else {
                 error = "invalid --synthetic";
                 return false;
@@ -1536,7 +1723,8 @@ bool parseMapViewerArgs(int argc, char** argv, MapViewerConfig& config, std::str
             return false;
         }
     }
-    if (config.wadPath.empty() && !config.synthetic && !config.syntheticEntities) {
+    if (config.wadPath.empty() && !config.synthetic && !config.syntheticEntities &&
+        !config.syntheticCombat) {
         error = "missing WAD path";
         return false;
     }

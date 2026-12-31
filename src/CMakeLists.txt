@@ -57,6 +57,7 @@ add_library(ObsidianMapViewer STATIC
     MapViewer/CollisionWorld.cpp
     MapViewer/InteractiveMap.cpp
     MapViewer/EntityMap.cpp
+    MapViewer/CombatMap.cpp
     Viewer/Font.cpp
 )
 target_include_directories(ObsidianMapViewer
@@ -97,8 +98,12 @@ add_custom_command(TARGET obsidian-mapview POST_BUILD
             ${PROJECT_SOURCE_DIR}/data/doom-anims.txt
             ${PROJECT_SOURCE_DIR}/data/doom-entities.json
             ${PROJECT_SOURCE_DIR}/data/doom-entity-things.txt
+            ${PROJECT_SOURCE_DIR}/data/damage-types.json
             $<TARGET_FILE_DIR:obsidian-mapview>/data
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             ${PROJECT_SOURCE_DIR}/data/entities
             $<TARGET_FILE_DIR:obsidian-mapview>/data/entities
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${PROJECT_SOURCE_DIR}/data/weapons
+            $<TARGET_FILE_DIR:obsidian-mapview>/data/weapons
 )

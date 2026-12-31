@@ -5,6 +5,7 @@
         "components": {
             "collider": { "radius": 10.0, "height": 42.0, "solid": true },
             "motion": { "gravity": true },
+            "health": { "maximum": 20.0, "death_animation": "death" },
             "visual": { "sprite": "BAR1", "animation": "idle", "full_bright": false }
         }
     },
@@ -13,6 +14,7 @@
         "id": "doom_column",
         "components": {
             "collider": { "radius": 16.0, "height": 48.0, "solid": true },
+            "health": { "maximum": 40.0, "death_animation": "death" },
             "visual": { "sprite": "COLU", "animation": "idle", "full_bright": false }
         }
     },
@@ -21,6 +23,7 @@
         "id": "doom_lamp",
         "components": {
             "collider": { "radius": 16.0, "height": 48.0, "solid": true },
+            "health": { "maximum": 40.0, "death_animation": "death" },
             "visual": { "sprite": "COL1", "animation": "idle", "full_bright": false }
         }
     },
@@ -29,6 +32,7 @@
         "id": "doom_tree",
         "components": {
             "collider": { "radius": 16.0, "height": 48.0, "solid": true },
+            "health": { "maximum": 40.0, "death_animation": "death" },
             "visual": { "sprite": "TRE1", "animation": "idle", "full_bright": false }
         }
     },
@@ -37,6 +41,7 @@
         "id": "doom_tall_tree",
         "components": {
             "collider": { "radius": 32.0, "height": 128.0, "solid": true },
+            "health": { "maximum": 60.0, "death_animation": "death" },
             "visual": { "sprite": "TRE2", "animation": "idle", "full_bright": false }
         }
     },
@@ -52,6 +57,7 @@
         "id": "doom_candelabra",
         "components": {
             "collider": { "radius": 16.0, "height": 16.0, "solid": true },
+            "health": { "maximum": 16.0, "death_animation": "death" },
             "visual": { "sprite": "CBRA", "animation": "idle", "full_bright": true }
         }
     },
@@ -60,6 +66,7 @@
         "id": "doom_torch",
         "components": {
             "collider": { "radius": 16.0, "height": 16.0, "solid": true },
+            "health": { "maximum": 16.0, "death_animation": "death" },
             "visual": { "sprite": "TBLU", "animation": "idle", "full_bright": true }
         }
     },
@@ -68,6 +75,7 @@
         "id": "doom_burning_barrel",
         "components": {
             "collider": { "radius": 16.0, "height": 16.0, "solid": true },
+            "health": { "maximum": 16.0, "death_animation": "death" },
             "visual": { "sprite": "FCAN", "animation": "idle", "full_bright": true }
         }
     }

@@ -49,6 +49,10 @@ public:
     [[nodiscard]] const Attach* attach(EntityId id) const;
     [[nodiscard]] Script* script(EntityId id);
     [[nodiscard]] const Script* script(EntityId id) const;
+    [[nodiscard]] Health* health(EntityId id);
+    [[nodiscard]] const Health* health(EntityId id) const;
+    [[nodiscard]] Weapon* weapon(EntityId id);
+    [[nodiscard]] const Weapon* weapon(EntityId id) const;
 
     [[nodiscard]] EntityId player() const { return m_player; }
     void setPlayer(EntityId id);
@@ -80,6 +84,8 @@ private:
         std::optional<OverlapSensor> trigger;
         std::optional<Attach> attach;
         std::optional<Script> script;
+        std::optional<Health> health;
+        std::optional<Weapon> weapon;
         bool player = false;
     };
 

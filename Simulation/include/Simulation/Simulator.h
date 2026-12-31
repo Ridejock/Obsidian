@@ -6,8 +6,10 @@
 #include <Simulation/Activate.h>
 #include <Simulation/Clock.h>
 #include <Simulation/Collision.h>
+#include <Simulation/Combat.h>
 #include <Simulation/Config.h>
 #include <Simulation/Entity.h>
+#include <Simulation/Hitscan.h>
 #include <Simulation/Mover.h>
 #include <Simulation/Player.h>
 #include <Simulation/Registry.h>
@@ -33,6 +35,13 @@ public:
 
     void setDefinitions(DefinitionTable definitions);
     [[nodiscard]] const DefinitionTable& definitions() const { return m_definitions; }
+    void setWeapons(WeaponTable weapons);
+    [[nodiscard]] const WeaponTable& weapons() const { return m_weapons; }
+    void setDamageTypes(DamageTypeTable types);
+    [[nodiscard]] const DamageTypeTable& damageTypes() const { return m_damageTypes; }
+    void setPlayerWeapon(std::string_view contentId);
+    [[nodiscard]] const CombatSnapshot& combatSnapshot() const { return m_combatSnapshot; }
+    void queueDamage(DamageEvent event);
     [[nodiscard]] EntityRegistry& registry() { return m_registry; }
     [[nodiscard]] const EntityRegistry& registry() const { return m_registry; }
     [[nodiscard]] const EntitySnapshot& entitySnapshot() const { return m_entitySnapshot; }
@@ -73,6 +82,13 @@ private:
     void pullPlayerFromRegistry();
     void pushPlayerToRegistry();
     void spawnPeriodicEffects();
+    void resolveWeaponLoadout(SpawnRequest& request);
+    void equipPlayerCombat();
+    void runCombat(const MoveCommand& command);
+    void applyDamageQueue();
+    void publishCombat();
+    void recordCombatEvent(CombatEvent event);
+    [[nodiscard]] HitscanQuery playerHitscanQuery(double range) const;
 
     SimulationConfig m_config;
     World m_world;
@@ -83,8 +99,18 @@ private:
     std::vector<double> m_previousCeilings;
     bool m_useHeld = false;
     DefinitionTable m_definitions;
+    WeaponTable m_weapons;
+    DamageTypeTable m_damageTypes;
+    std::string m_playerWeapon;
     EntityRegistry m_registry;
     EntitySnapshot m_entitySnapshot;
+    CombatSnapshot m_combatSnapshot;
+    std::vector<DamageEvent> m_pendingDamage;
+    std::vector<CombatEvent> m_combatEvents;
+    HitscanDebug m_lastRay;
+    int m_damageFlashTicks = 0;
+    std::uint64_t m_ignoredDeadDamage = 0;
+    std::uint64_t m_simTick = 0;
     struct PeriodicEffect {
         DefinitionId definition = kInvalidDefinition;
         Transform transform;

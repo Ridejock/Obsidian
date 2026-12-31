@@ -6,6 +6,7 @@ All notable changes to Obsidian are recorded here. The format follows [Keep a Ch
 
 ### Added
 
+- **M12 combat foundation**: data-driven health, weapons, damage types, hitscan, death and combat snapshots. `--synthetic combat` loads the original COMBAT arena.
 - **M11 entity system**: generational entity handles, plain-data components, validated JSON definitions, brute-force spatial queries, and a read-only render snapshot. The player is an entity; the registry transform is the only authoritative player position.
 - Solid entity cylinders block movement with the M9 tangent rule. Overlap-only volumes emit events. Grounded entities ride lifts. Solid entities reverse closing doors.
 - `--synthetic entities` loads the original ENTITIES playground. MAP01 decorations spawn from `data/doom-entity-things.txt` in player mode.

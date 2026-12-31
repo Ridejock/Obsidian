@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <Simulation/Combat.h>
 #include <Simulation/Entity.h>
 
 #include <cstddef>
@@ -22,6 +23,18 @@ struct Diagnostic {
 struct LoadResult {
     bool ok = false;
     Simulation::DefinitionTable definitions;
+    std::vector<Diagnostic> diagnostics;
+};
+
+struct WeaponLoadResult {
+    bool ok = false;
+    Simulation::WeaponTable weapons;
+    std::vector<Diagnostic> diagnostics;
+};
+
+struct DamageTypeLoadResult {
+    bool ok = false;
+    Simulation::DamageTypeTable types;
     std::vector<Diagnostic> diagnostics;
 };
 
@@ -45,5 +58,19 @@ inline constexpr LoadLimits kDefaultLoadLimits{};
                                              LoadLimits limits = kDefaultLoadLimits);
 [[nodiscard]] LoadResult loadDefinitionsDirectory(const std::filesystem::path& directory,
                                                   LoadLimits limits = kDefaultLoadLimits);
+
+[[nodiscard]] WeaponLoadResult loadWeaponsText(std::string_view text,
+                                               std::string_view fileName = "<memory>",
+                                               LoadLimits limits = kDefaultLoadLimits);
+[[nodiscard]] WeaponLoadResult loadWeaponsFile(const std::filesystem::path& path,
+                                               LoadLimits limits = kDefaultLoadLimits);
+[[nodiscard]] WeaponLoadResult loadWeaponsDirectory(const std::filesystem::path& directory,
+                                                    LoadLimits limits = kDefaultLoadLimits);
+
+[[nodiscard]] DamageTypeLoadResult loadDamageTypesText(std::string_view text,
+                                                       std::string_view fileName = "<memory>",
+                                                       LoadLimits limits = kDefaultLoadLimits);
+[[nodiscard]] DamageTypeLoadResult loadDamageTypesFile(const std::filesystem::path& path,
+                                                       LoadLimits limits = kDefaultLoadLimits);
 
 } // namespace Content

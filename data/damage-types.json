@@ -1,0 +1,4 @@
+{
+    "schema_version": 1,
+    "damage_types": ["generic", "bullet", "melee"]
+}

@@ -1,0 +1,20 @@
+{
+    "schema_version": 1,
+    "id": "combat_dummy",
+    "components": {
+        "collider": {
+            "radius": 16.0,
+            "height": 56.0,
+            "solid": true
+        },
+        "health": {
+            "maximum": 24.0,
+            "death_animation": "death"
+        },
+        "visual": {
+            "sprite": "DUMY",
+            "animation": "idle",
+            "full_bright": false
+        }
+    }
+}

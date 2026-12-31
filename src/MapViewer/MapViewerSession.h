@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CollisionWorld.h"
+#include "CombatMap.h"
 #include "EntityMap.h"
 #include "InteractiveMap.h"
 #include "MapView.h"
@@ -49,6 +50,7 @@ enum class MapViewerKey {
     ToggleStats,
     TogglePlayer,
     Use,
+    ToggleHitscanRays,
 };
 
 enum class ViewerMode {
@@ -83,6 +85,7 @@ struct MapViewerConfig {
     double mouseSensitivity = 0.15;
     bool synthetic = false;
     bool syntheticEntities = false;
+    bool syntheticCombat = false;
     double useReach = 64.0;
 };
 
@@ -96,7 +99,7 @@ public:
     void tick(double dtSeconds, bool forward, bool back, bool strafeLeft, bool strafeRight,
               bool turnLeft, bool turnRight, bool up, bool down);
     void tickPlayer(double dtSeconds, bool forward, bool back, bool strafeLeft, bool strafeRight,
-                    bool turnLeft, bool turnRight, bool run, bool use);
+                    bool turnLeft, bool turnRight, bool run, bool use, bool fire = false);
     void addLookDelta(double mouseDx);
     void setPlayerMode(bool enabled);
     void setMouseSensitivity(double sensitivity);
@@ -144,7 +147,10 @@ private:
     void applyEntitySprites();
     void loadViewerData();
     void loadEntityDefinitions();
+    void loadCombatDefinitions();
     void spawnWorldEntities();
+    void drawCombatOverlay(RasterForge::Framebuffer& framebuffer);
+    void drawHitscanRays(RasterForge::Framebuffer& framebuffer);
     [[nodiscard]] std::filesystem::path resolveDataFile(const std::filesystem::path& requested,
                                                         std::string_view fallback) const;
 
@@ -171,6 +177,7 @@ private:
     bool m_inspectTraversal = false;
     int m_inspectIndex = 0;
     bool m_showStats = false;
+    bool m_showHitscanRays = false;
     bool m_sceneReady = false;
     std::string m_sceneError;
     double m_lastRenderMs = 0.0;
@@ -184,6 +191,8 @@ private:
     std::vector<int> m_staticThingTypes;
     std::unordered_map<std::string, int> m_spriteIndex;
     Simulation::DefinitionTable m_entityDefinitions;
+    Simulation::WeaponTable m_weapons;
+    Simulation::DamageTypeTable m_damageTypes;
     std::unordered_map<int, std::string> m_doomEntityThings;
     bool m_entityWorld = false;
     bool m_entitiesSpawned = false;
