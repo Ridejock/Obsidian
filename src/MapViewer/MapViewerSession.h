@@ -123,6 +123,10 @@ public:
     [[nodiscard]] const Render::FrameStats& stats() const { return m_stats; }
     [[nodiscard]] std::size_t liveEntityCount() const { return m_simulator.registry().liveCount(); }
     [[nodiscard]] Simulation::EntityId playerId() const { return m_simulator.playerId(); }
+    [[nodiscard]] const Simulation::CombatSnapshot& combatSnapshot() const
+    {
+        return m_simulator.combatSnapshot();
+    }
     [[nodiscard]] std::vector<Simulation::EntityId> liveEntityIds() const;
     [[nodiscard]] std::size_t spriteInstanceCount() const { return m_sprites.size(); }
     [[nodiscard]] int overlapEnterCount() const { return m_overlapEnters; }

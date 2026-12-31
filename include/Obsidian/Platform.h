@@ -119,6 +119,8 @@ public:
     [[nodiscard]] bool takeRedrawRequest();
     // True when the window lost keyboard focus since the last call.
     [[nodiscard]] bool takeFocusLost();
+    // True when the window lost or regained keyboard focus since the last call.
+    [[nodiscard]] bool takeFocusChanged();
     // Convert window coordinates to the last presented framebuffer. Returns
     // false when the point falls in the letterbox.
     [[nodiscard]] bool mapToFramebuffer(int windowX, int windowY, int& framebufferX,

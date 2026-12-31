@@ -232,9 +232,11 @@ int main(int argc, char** argv)
             if (window_.takeRedrawRequest()) {
                 dirty_ = true;
             }
-            if (window_.takeFocusLost()) {
+            if (window_.takeFocusChanged()) {
                 held_.clear();
                 dragging_ = false;
+            }
+            if (window_.takeFocusLost()) {
                 window_.setRelativeMouseMode(false);
             }
 
@@ -350,6 +352,8 @@ int main(int argc, char** argv)
                     session_.handle(Obsidian::MapViewerKey::ToggleStats);
                     break;
                 case Obsidian::Key::G:
+                    held_.clear();
+                    dragging_ = false;
                     session_.handle(Obsidian::MapViewerKey::TogglePlayer);
                     if (session_.playerMode()) {
                         window_.setRelativeMouseMode(true);

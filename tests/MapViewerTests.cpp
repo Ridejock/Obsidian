@@ -848,6 +848,37 @@ TEST(SyntheticCombatMapLoads)
     CHECK(session_.liveEntityCount() > 1);
 }
 
+TEST(PlayerModeIdleDoesNotFire)
+{
+    Obsidian::MapViewerConfig config_;
+    config_.syntheticCombat = true;
+    config_.framebufferWidth = 320;
+    config_.framebufferHeight = 200;
+    config_.mode = Obsidian::ViewerMode::Textured;
+    Obsidian::MapViewerSession session_;
+    std::string error_;
+    CHECK(session_.load(config_, error_));
+    session_.setPlayerMode(true);
+    CHECK(session_.playerMode());
+    session_.tickPlayer(1.0 / 60.0, false, false, false, false, false, false, false, false, false);
+    const int ammo_ = session_.combatSnapshot().ammo;
+    CHECK(ammo_ > 0);
+    for (int i_ = 0; i_ < 30; ++i_) {
+        session_.tickPlayer(1.0 / 60.0, false, false, false, false, false, false, false, false,
+                            false);
+    }
+    const Simulation::CombatSnapshot& combat_ = session_.combatSnapshot();
+    int fired_ = 0;
+    for (const Simulation::CombatEvent& event_ : combat_.recentEvents) {
+        if (event_.kind == Simulation::CombatEventKind::Fired) {
+            ++fired_;
+        }
+    }
+    CHECK_EQ(fired_, 0);
+    CHECK_EQ(combat_.ammo, ammo_);
+    CHECK(combat_.weaponAnim == Simulation::WeaponAnim::Idle);
+}
+
 TEST(MapViewerCliRequiresWad)
 {
     Obsidian::MapViewerConfig config_;
